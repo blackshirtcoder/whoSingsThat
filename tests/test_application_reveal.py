@@ -104,8 +104,8 @@ def awaiting_engine(*tracks: TrackReference, buzz: bool):
     game = engine.create_game("songmaster-token", "Songmaster")
     engine.join_game("player-token", "Player")
     engine.set_browser_audio_capability("songmaster-token", True)
-    engine.select_playlist("songmaster-token", "playlist")
-    engine.start_game("songmaster-token", [resolved_playlist(*tracks)])
+    engine.select_playlist("songmaster-token", resolved_playlist(*tracks))
+    engine.start_game("songmaster-token")
     pending = engine.play_song("songmaster-token")
     engine.record_audio_preparation_ready(
         GAME_ID,

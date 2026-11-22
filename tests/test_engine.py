@@ -535,13 +535,13 @@ def test_lobby_invariant_rejects_disconnected_songmaster_without_overlay() -> No
 @pytest.mark.parametrize(
     ("field_name", "invalid_value", "error_message"),
     [
-        ("deck", (), "cannot have an immutable deck"),
+        ("deck", (), "cannot have a prepared deck"),
         ("deck_pointer", 1, "deck pointer must be zero"),
         ("deck_pointer", False, "deck pointer must be zero"),
-        ("original_deck_size", 1, "original deck size must be zero"),
-        ("original_deck_size", False, "original deck size must be zero"),
-        ("deck_exhausted", True, "deck cannot be exhausted"),
-        ("deck_exhausted", 0, "deck cannot be exhausted"),
+        ("original_deck_size", 1, "zero size and no exhaustion"),
+        ("original_deck_size", False, "zero size and no exhaustion"),
+        ("deck_exhausted", True, "zero size and no exhaustion"),
+        ("deck_exhausted", 0, "zero size and no exhaustion"),
         ("started_at", FIXED_CREATED_AT, "cannot have a game start timestamp"),
         (
             "selected_playlist_snapshots",
@@ -553,7 +553,7 @@ def test_lobby_invariant_rejects_disconnected_songmaster_without_overlay() -> No
                     playlist_song_count=42,
                 ),
             ),
-            "cannot have selected-playlist snapshots",
+            "cannot have playlist metadata",
         ),
     ],
 )

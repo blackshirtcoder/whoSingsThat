@@ -490,44 +490,20 @@ async def test_authoritative_settings_protocol_permissions_warning_and_broadcast
             },
         )
         assert warning["ok"] is True
-        assert warning["result"]["applied"] is False
+        assert warning["result"]["applied"] is True
         warning_facts = warning["result"]["warning"]
-        assert warning_facts["code"] == "multiple_settings_warnings"
+        assert warning_facts["code"] == "duration_ineligible"
         assert warning_facts["remaining_song_count"] == 2
         assert warning_facts["ineligible_song_count"] == 2
-        assert warning_facts["playback_offset_seconds"] == 300
-        assert warning_facts["threshold_seconds"] == 120
-        assert warning_facts["conditions"] == [
-            {
-                "code": "duration_ineligible_majority",
-                "remaining_song_count": 2,
-                "ineligible_song_count": 2,
-            },
-            {
-                "code": "large_playback_offset",
-                "playback_offset_seconds": 300,
-                "threshold_seconds": 120,
-            },
-        ]
+        assert warning_facts["eligible_song_count"] == 0
+        assert "confirmation_token" not in warning_facts
+        assert "conditions" not in warning_facts
         serialized = json.dumps(warning)
         assert "Secret Artist" not in serialized
         assert "Secret Title" not in serialized
         assert "relative_path" not in serialized
         assert "track_id" not in serialized
 
-        confirmed = await _command(
-            songmaster,
-            "set_game_settings",
-            {
-                "playback_offset_seconds": 300,
-                "playback_duration_seconds": 121,
-                "speed_bonus_plateau_percent": 20.5,
-                "duration_warning_confirmation_token": warning_facts[
-                    "confirmation_token"
-                ],
-            },
-        )
-        assert confirmed["result"]["applied"] is True
         exhausted = await _next_state_after(
             contestant,
             started["payload"]["revision"],
@@ -536,6 +512,79 @@ async def test_authoritative_settings_protocol_permissions_warning_and_broadcast
         assert exhausted["payload"]["settings"]["playback_duration_seconds"] == 121
         assert exhausted["payload"]["settings"]["playback_offset_seconds"] == 300
         assert exhausted["payload"]["deck"]["exhausted"] is True
+    finally:
+        await songmaster.close()
+        await contestant.close()
+
+
+@pytest.mark.asyncio
+async def test_playlist_selection_warning_is_informational_and_private_to_request(
+    running_server: RunningServer,
+) -> None:
+    songmaster, contestant, *_ = await _create_two_player_game(running_server)
+    try:
+        initial = await _next_state_after(contestant, state="lobby")
+        settings = await _command(
+            songmaster,
+            "set_game_settings",
+            {
+                "playback_offset_seconds": 10_000,
+                "playback_duration_seconds": 10_000,
+                "speed_bonus_plateau_percent": 10,
+            },
+        )
+        assert settings["result"]["applied"] is True
+        assert "warning" not in settings["result"]
+        settings_state = await _next_state_after(
+            contestant,
+            initial["payload"]["revision"],
+            state="lobby",
+        )
+        playlist_id = _add_secret_playlist(running_server)
+
+        selected = await _command(
+            songmaster,
+            "select_playlist",
+            {"playlist_id": playlist_id},
+        )
+
+        assert selected["result"]["warning"] == {
+            "code": "duration_ineligible",
+            "remaining_song_count": 1,
+            "ineligible_song_count": 1,
+            "eligible_song_count": 0,
+        }
+        selected_state = await _next_state_after(
+            contestant,
+            settings_state["payload"]["revision"],
+            state="lobby",
+        )
+        songmaster_state = await _next_state_after(
+            songmaster,
+            settings_state["payload"]["revision"],
+            state="lobby",
+        )
+        assert selected_state["payload"]["selected_playlists"] == [
+            {
+                "playlist_id": playlist_id,
+                "playlist_name": "Secret Playlist",
+                "playlist_created_at": selected_state["payload"][
+                    "selected_playlists"
+                ][0]["playlist_created_at"],
+                "playlist_song_count": 1,
+            }
+        ]
+        assert "warning" not in selected_state["payload"]
+        assert (
+            "start_game"
+            not in songmaster_state["payload"]["recipient"][
+                "available_songmaster_operations"
+            ]
+        )
+        serialized_state = json.dumps(selected_state)
+        assert "duration_ineligible" not in serialized_state
+        assert "Secret Artist" not in serialized_state
+        assert "track_id" not in serialized_state
     finally:
         await songmaster.close()
         await contestant.close()

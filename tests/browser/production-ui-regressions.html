@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>WST browser regressions: running</title>
+    <link rel="stylesheet" href="/src/who_sings_that/web/static/production.css?v=2">
+    <style>
+      #results { margin: 2rem; padding: 1rem; white-space: pre-wrap; }
+      .pass { color: #22c55e; }
+      .fail { color: #ef4444; }
+    </style>
+  </head>
+  <body>
+    <main id="fixture" class="app-shell"></main>
+    <pre id="results">Running…</pre>
+    <script type="module" src="./production-ui-regressions.mjs"></script>
+  </body>
+</html>

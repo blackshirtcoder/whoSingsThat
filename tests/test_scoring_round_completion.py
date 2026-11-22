@@ -93,8 +93,8 @@ def started_engine(*tracks: TrackReference):
     engine.join_game("winner-token", "Winner")
     engine.join_game("other-token", "Other")
     engine.set_browser_audio_capability("songmaster-token", True)
-    engine.select_playlist("songmaster-token", "playlist")
-    engine.start_game("songmaster-token", [resolved_playlist(*tracks)])
+    engine.select_playlist("songmaster-token", resolved_playlist(*tracks))
+    engine.start_game("songmaster-token")
     return engine, game, monotonic_clock
 
 

@@ -110,8 +110,8 @@ def started_game(
     engine.set_audio_preference("sm", False)
     engine.set_audio_preference("p1", True)
     engine.set_browser_audio_capability("p1", True)
-    engine.select_playlist("sm", "80000000-0000-4000-8000-000000000001")
-    engine.start_game("sm", [resolved_playlist(*tracks)])
+    engine.select_playlist("sm", resolved_playlist(*tracks))
+    engine.start_game("sm")
     return engine, monotonic
 
 
@@ -274,7 +274,8 @@ async def test_failed_finalization_write_retains_finished_game_for_retry_and_clo
     upgrade_database(database_path)
     music_root = tmp_path / "music"
     music_root.mkdir()
-    engine, _ = started_game(TrackReference(1, 5, "Artist", "Title"))
+    engine, _ = started_game(TrackReference(1, 30, "Artist", "Title"))
+    engine.set_game_settings("sm", GameSettings(playback_duration_seconds=10_000))
     controller, database_engine = controller_for(engine, database_path, music_root)
     real_save = controller_module.save_completed_game_history
 

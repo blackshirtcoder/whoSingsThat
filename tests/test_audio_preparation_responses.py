@@ -79,8 +79,8 @@ def prepare_game(
         engine.set_audio_preference(token, True)
     for token in audio_targets:
         engine.set_browser_audio_capability(token, True)
-    engine.select_playlist("songmaster-token", "playlist")
-    engine.start_game("songmaster-token", [resolved_playlist(*tracks)])
+    engine.select_playlist("songmaster-token", resolved_playlist(*tracks))
+    engine.start_game("songmaster-token")
     pending = engine.play_song("songmaster-token")
     return engine, game, pending
 
@@ -513,11 +513,11 @@ def test_default_round_identity_generation_is_unique() -> None:
         )
         game = engine.create_game("songmaster-token", "Songmaster")
         engine.set_browser_audio_capability("songmaster-token", True)
-        engine.select_playlist("songmaster-token", "playlist")
-        engine.start_game(
+        engine.select_playlist(
             "songmaster-token",
-            [resolved_playlist(TrackReference(10, 180))],
+            resolved_playlist(TrackReference(10, 180)),
         )
+        engine.start_game("songmaster-token")
         pending = engine.play_song("songmaster-token")
         engine.record_audio_preparation_ready(
             game.game_session_id,

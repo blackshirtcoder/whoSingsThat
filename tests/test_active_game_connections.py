@@ -114,8 +114,8 @@ def started_engine() -> tuple[GameEngine, MutableMonotonicClock]:
     engine.create_game("songmaster-token", "Songmaster")
     engine.join_game("player-token", "Player")
     engine.set_browser_audio_capability("songmaster-token", True)
-    engine.select_playlist("songmaster-token", "playlist")
-    engine.start_game("songmaster-token", [resolved_playlist()])
+    engine.select_playlist("songmaster-token", resolved_playlist())
+    engine.start_game("songmaster-token")
     return engine, monotonic_clock
 
 
@@ -856,22 +856,20 @@ def test_final_song_playback_loss_waits_for_explicit_transition_k() -> None:
     engine.set_audio_preference("songmaster-token", False)
     engine.set_audio_preference("player-token", True)
     engine.set_browser_audio_capability("player-token", True)
-    engine.select_playlist("songmaster-token", "playlist")
     playlist = resolved_playlist()
-    engine.start_game(
+    engine.select_playlist(
         "songmaster-token",
-        [
-            ResolvedPlaylist(
-                snapshot=SelectedPlaylistSnapshot(
-                    playlist_id=playlist.snapshot.playlist_id,
-                    playlist_name=playlist.snapshot.playlist_name,
-                    playlist_created_at=playlist.snapshot.playlist_created_at,
-                    playlist_song_count=1,
-                ),
-                tracks=playlist.tracks[:1],
-            )
-        ],
+        ResolvedPlaylist(
+            snapshot=SelectedPlaylistSnapshot(
+                playlist_id=playlist.snapshot.playlist_id,
+                playlist_name=playlist.snapshot.playlist_name,
+                playlist_created_at=playlist.snapshot.playlist_created_at,
+                playlist_song_count=1,
+            ),
+            tracks=playlist.tracks[:1],
+        ),
     )
+    engine.start_game("songmaster-token")
     pending = engine.play_song("songmaster-token")
     engine.record_audio_preparation_ready(
         GAME_IDS[0], pending.preparation_id, "player-token"

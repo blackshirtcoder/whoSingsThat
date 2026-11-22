@@ -462,7 +462,9 @@ Scores, deck, and player identity are unaffected.
 
 ### 16.1 Create Game
 
-Creating a game creates a game session, adds the creator as a game member, makes that player Songmaster, copies installation defaults into game settings, and initializes scores and selected playlists.
+Creating a game creates a game session, adds the creator as a game member, makes
+that player Songmaster, copies installation defaults into game settings, and
+initializes scores plus an empty single-playlist selection.
 
 The game enters `LOBBY`.
 
@@ -484,36 +486,27 @@ Starting a game is separate from creating it.
 
 Requirements:
 
-- at least one playlist selected;
-- selected-playlist union contains at least one structurally valid catalog track after deck-build validation.
+- exactly one playlist selected and already prepared;
+- the prepared deck contains at least one entry eligible for the current
+  playback duration.
 
 `Start Game`:
 
-1. resolves selected playlists;
-2. unions their tracks;
-3. removes duplicates;
-4. validates file existence/readability/structural media validity as appropriate;
-5. snapshots selected-playlist metadata;
-6. shuffles the unique track set exactly once;
-7. creates the immutable deck;
-8. initializes the deck pointer at the first deck entry;
-9. records original deck size;
-10. locks playlist selection permanently for this game;
-11. records `started_at`;
-12. enters `ROUND_COMPLETE`.
+1. uses the exact deck already prepared by playlist selection;
+2. does not resolve, rebuild, deduplicate, or reshuffle it;
+3. locks the selected playlist permanently for this game;
+4. records `started_at`;
+5. enters `ROUND_COMPLETE`, whose ordinary entry scan may consume leading
+   duration-ineligible entries.
 
-Track length relative to current playback duration is **not** a Start Game filter. That is handled by `ROUND_COMPLETE`.
-
-If the resulting structural deck is empty, Start Game is rejected and the game remains in `LOBBY`.
-
-If the structural deck is non-empty but every entry is duration-ineligible,
-`ROUND_COMPLETE` entry consumes those entries through the normal skip-record
-scan and remains in `ROUND_COMPLETE` with `deck_exhausted = true`. A later
-authorized Play Song request takes transition K.
+If every prepared entry is duration-ineligible, Start Game is rejected and the
+game remains in `LOBBY` with its playlist and pointer-zero deck intact.
 
 ## 17. Deck Semantics
 
-The deck is immutable after Start Game.
+The deck is immutable from successful playlist selection onward. Selecting a
+different playlist in `LOBBY` atomically replaces it with a newly shuffled
+pointer-zero deck. Start Game only locks the existing selection and deck.
 
 The original deck position is permanent.
 
@@ -561,22 +554,20 @@ They may not change during preparation, playback, reveal, or scoring.
 
 Each round snapshots the effective settings used for that round.
 
-## 19. Playback Duration Warning
+## 19. Remaining-Deck Eligibility Information
 
-When the Songmaster proposes a playback-duration change while a deck exists:
+After a playlist selection/replacement or any settings change, assess exactly
+`deck[deck_pointer:]` with the newly applied settings. The shared assessment
+reports total remaining, duration-ineligible, and eligible counts. Eligibility
+depends only on whether track duration is at least playback duration; configured
+offset and speed plateau do not change it.
 
-1. evaluate the proposed duration against the **remaining unconsumed deck**;
-2. if more than 50% of those remaining tracks are too short, require confirmation.
-
-Example:
-
-> This playback duration is longer than 27 of the 43 songs remaining in the current deck. Those songs will be skipped when encountered. Continue?
-
-Cancel retains the old duration.
-
-Confirm applies the new duration and immediately re-evaluates the current next-candidate selection using the same logic as the `ROUND_COMPLETE` candidate scan.
-
-Already-consumed/skipped entries are never revived.
+The assessment is read-only: it does not advance the pointer, record skips, or
+remove entries. If one or more entries are ineligible, the requesting
+Songmaster receives an informational warning with an **Understood** dismissal.
+There is no confirmation token or second transaction, and repeated operations
+produce repeated warnings. With no prepared deck, settings still apply after
+ordinary numeric validation and there is nothing to assess.
 
 ## 20. Effective Playback Offset
 
@@ -714,7 +705,7 @@ End Game and Songmaster disconnect/failover are global overlays and are intentio
 | ID | From | To | Trigger/condition |
 |---|---|---|---|
 | A | `NO_GAME` | `LOBBY` | Valid player requests Create Game |
-| B | `LOBBY` | `ROUND_COMPLETE` | Songmaster requests Start Game and deck can be built |
+| B | `LOBBY` | `ROUND_COMPLETE` | Songmaster requests Start Game and the prepared deck has an eligible entry |
 | C | `ROUND_COMPLETE` | `AUDIO_PREPARING` | Play Song requested, deck not exhausted, valid audio target exists |
 | D | `AUDIO_PREPARING` | `ROUND_COMPLETE` | No audio target can prepare selected song; SM acknowledges failure |
 | E | `AUDIO_PREPARING` | `PLAYING` | Preparation evaluation finds at least one READY target |
@@ -751,7 +742,7 @@ Transition A actions:
 - assign Songmaster;
 - copy installation-default game settings;
 - initialize scores;
-- initialize selected-playlist set;
+- initialize an empty single-playlist selection;
 - record `created_at`;
 - broadcast new game.
 
@@ -763,14 +754,15 @@ Entry invariants:
 
 - active game exists;
 - exactly one Songmaster;
-- no immutable deck yet;
+- either no playlist and no deck, or exactly one selected playlist with a
+  non-empty immutable pointer-zero prepared deck;
 - no active round;
 - playlist selection editable.
 
 Internal work:
 
 - players join/disconnect/reconnect;
-- Songmaster selects/deselects playlists;
+- Songmaster selects, replaces, or clears the one playlist;
 - Songmaster changes game settings;
 - players change audio preference;
 - voluntary Songmaster transfer allowed.
@@ -779,16 +771,15 @@ Internal work:
 Cancel Game is distinct from End Game. It discards the unstarted session
 without final standings or a retained results state.
 
-Transition B actions:
+Playlist-selection internal action:
 
-- resolve playlist union;
-- de-duplicate tracks;
-- snapshot playlist metadata;
-- shuffle once;
-- create immutable deck;
-- initialize deck pointer;
-- lock playlist selection;
-- record game start.
+- resolve exactly one persistent playlist and validate its structural tracks;
+- deduplicate stable track identities within that playlist;
+- snapshot its name, creation time, and song count;
+- build and shuffle a complete immutable deck;
+- initialize the pointer at zero and atomically replace any prior selection.
+
+Transition B only locks that prepared playlist/deck and records game start.
 
 Target: `ROUND_COMPLETE`.
 
@@ -796,7 +787,9 @@ Target: `ROUND_COMPLETE`.
 
 Meaning:
 
-> There is no active round. Everything about the previous round is final. The system has identified the next playable deck entry or determined that the deck is exhausted.
+> There is no active round. Everything about the previous round is final. On
+> state entry the system identifies the next playable entry or exhaustion; a
+> later settings change remains read-only until Play Song advances gameplay.
 
 ### Entry actions
 
@@ -814,14 +807,17 @@ On every entry:
    - set `deck_exhausted = false`;
    - stop.
 
-After entry completes, either the deck is exhausted or the pointer identifies the next known duration-eligible candidate.
+After entry completes, either the deck is exhausted or the pointer identifies
+the next known duration-eligible candidate. A settings change may invalidate
+that fact without consuming anything; Play Song reruns the same scan once before
+choosing transition C or K.
 An exhausted result remains in `ROUND_COMPLETE`; state entry never finalizes the
 game merely because the scan reached the deck end.
 
 ### Internal work
 
 - change game settings;
-- perform duration-change warning/re-evaluation;
+- perform the read-only remaining-deck eligibility assessment;
 - change player audio preference;
 - voluntary Songmaster transfer;
 - join/disconnect/reconnect;
@@ -1668,10 +1664,11 @@ all skip records with their skip-time settings, and ordered Songmaster events.
 `last_completed_round` and `last_voided_round` remain bounded normal-gameplay
 views. Score correction replaces the matching item in the completed-round
 tuple and applies only its existing scoreboard delta, so the archive contains
-one round with the authoritative final adjudication and award. Start Game
-already copies catalog artist/title into each immutable `TrackReference`, and
-copies selected-playlist metadata into `SelectedPlaylistSnapshot`; finalization
-does not query mutable catalog data or inspect media files.
+one round with the authoritative final adjudication and award. Playlist
+selection already copies catalog artist/title into each immutable
+`TrackReference` and selected-playlist metadata into
+`SelectedPlaylistSnapshot`; Start Game and finalization do not query mutable
+catalog data or inspect media files.
 
 Initial assignment, manual transfer, automatic failover, timely incumbent
 reconnect, and resumption from indefinite suspension are ordered game-local
@@ -1852,12 +1849,17 @@ min multiplier: 1.0x
 3. Songmaster receives no pre-reveal answer information.
 4. Exactly one Songmaster exists while a game is active.
 5. V1 supports one active game per server.
-6. Playlist selection locks at Start Game.
-7. Deck is shuffled once and remains immutable.
-8. Duplicate tracks across selected playlists appear once.
+6. Exactly one playlist may be selected; it is replaceable only in `LOBBY` and
+   locks at Start Game.
+7. Selection immediately creates a pointer-zero deck; it is shuffled once and
+   remains immutable through Start Game and all rounds.
+8. Duplicate stable track identities within the selected playlist appear once.
 9. Deck positions never renumber.
 10. Deck pointer identifies the next unconsumed/current selected entry.
-11. `ROUND_COMPLETE` identifies next duration-eligible candidate or exhaustion before the state is considered fully entered.
+11. Normal `ROUND_COMPLETE` entry identifies the next duration-eligible
+    candidate or exhaustion. A settings change may make the current pointer
+    ineligible without consuming it; Play Song then performs the candidate scan
+    before transition C/K.
 12. Transition C does not occur without a valid audio target; transition K does
     not require an audio target.
 13. No round becomes real until audio preparation succeeds.
@@ -2835,6 +2837,13 @@ that version so browsers request the new assets; do not change it between asset
 replacements. `audioReady` is packaged but deliberately unused until the
 separate D3b music-output enablement workflow.
 
+The production HTML similarly appends a stable UI revision to its stylesheet
+and entry-module URLs, and the entry module applies the same revision to the
+production UI module. Increment that UI revision whenever those production
+assets change so a previously cached stylesheet cannot be paired with newer
+roster markup. This UI revision is independent from `SOUND_ASSET_VERSION` and
+does not invalidate the four WAV files.
+
 Interface sounds default on and have their own local-storage preference and
 header toggle. Every explicit Connect, Create, or Join handler calls the sound
 manager's initialization method before starting asynchronous WebSocket work.
@@ -2858,11 +2867,10 @@ increments. The production page also does not yet consume Prepare/Play/Stop;
 the preserved diagnostic page remains the integration surface for the Phase C2
 mystery-song player until D3b.
 
-## 56. Phase D3a Authoritative Game-Settings Mutation
+## 56. Phase D3c Prepared Deck and Eligibility Contract
 
-Phase D3a adds the protocol operation `set_game_settings`; it does not add the
-production settings sheet. The operation is a current-connection client request
-on the controller's existing serialized FIFO. Its ordinary proposal payload is:
+`set_game_settings` is a current-connection client request on the controller's
+existing serialized FIFO. Its payload is:
 
 ```json
 {
@@ -2881,12 +2889,9 @@ for offset or duration, so D3a does not invent one and in particular does not
 adopt the previously discussed 600-second limit. Installation defaults pass
 the same domain validation before they can be copied into a new game.
 
-Changing the configured playback offset to a value greater than **120 seconds**
-requires explicit Songmaster confirmation. Values from 0 through 120 seconds
-do not produce this warning. The threshold is fixed: it does not use average
-song duration or any other adaptive calculation. The warning is advisory, so a
-confirmed offset has no upper limit. An already-confirmed large offset does not
-warn again when a later proposal leaves the offset unchanged.
+There is no warning threshold or arbitrary maximum for offset. Offset never
+determines duration eligibility; transition C retains the adaptive effective
+offset calculation.
 
 Only the current connected Songmaster may apply settings, and only in `LOBBY`
 or `ROUND_COMPLETE` while Songmaster recovery is not active. The operation is
@@ -2899,43 +2904,32 @@ when the effective value is `min(O, L - D)`, and plateau remains a percentage
 whose scoring fraction is obtained by dividing by 100. Deck construction and
 ordering are never changed by this operation.
 
-When a proposal changes duration after the immutable deck exists, the engine
-counts every entry from the current unconsumed pointer through the end. It does
-not inspect already-consumed entries. If `ineligible_song_count * 2` is greater
-than `remaining_song_count`, the success result has `applied: false` and a safe
-warning object:
+After every settings operation, including an offset-only or plateau-only change,
+the already-applied settings are assessed against every unconsumed entry from
+the current pointer through the end. If one or more are ineligible, the success
+result has `applied: true` and a safe informational warning object:
 
 ```json
 {
-  "code": "duration_ineligible_majority",
-  "confirmation_token": "opaque-uuid",
+  "code": "duration_ineligible",
   "remaining_song_count": 43,
-  "ineligible_song_count": 27
+  "ineligible_song_count": 27,
+  "eligible_song_count": 16
 }
 ```
 
-Large-offset and duration-eligibility warnings share the same opaque token. The
-WebSocket warning includes a `conditions` array of structured, non-secret facts
-with code `large_playback_offset`, `duration_ineligible_majority`, or both. A
-combined warning uses top-level code `multiple_settings_warnings`, and one
-confirmation of the exact proposal satisfies every listed condition. The
-large-offset condition reports only `playback_offset_seconds` and the fixed
-`threshold_seconds: 120`; the duration condition reports only the aggregate
-counts shown above.
-
-No configured setting, deck pointer, skip record, or public projection changes
-at that point. The warning contains no track IDs, metadata, paths, or ordering.
-Exactly half does not warn. To confirm, the Songmaster resubmits the same three
-values and adds `duration_warning_confirmation_token` (the field name is kept
-for D3a protocol compatibility even when the only condition is the offset).
-Inside the serialized dispatch the engine rechecks the current Songmaster,
-legal state, proposed values, warning conditions, deck pointer, remaining
-count, and ineligible count against the warning snapshot. A mismatch returns
-`stale_settings_confirmation` without mutation. Beginning a round also expires
-the pending confirmation. A valid confirmation applies the settings and
-immediately executes the ordinary `ROUND_COMPLETE` candidate scan, permanently
-recording newly duration-ineligible entries under the new settings. Previously
+The warning is returned only to the Songmaster who performed the operation and
+contains no track IDs, metadata, paths, or ordering. It has no token and creates
+no pending server state. Dismissing it performs no command. The assessment is
+read-only and does not advance the pointer or add skip records. Previously
 consumed or skipped entries are never revived.
+
+Playlist selection follows the same assessment after it atomically prepares a
+new deck. Persistent resolution, structural media validation, deduplication,
+shuffle, and eligibility assessment all finish before the prior selection is
+replaced. A construction failure therefore leaves the prior selection and deck
+unchanged. Start Game uses this exact deck without another resolution or
+shuffle and is unavailable when the assessment reports zero eligible entries.
 
 ## 57. Phase D3b Production Lobby and Game Setup
 
@@ -2947,21 +2941,19 @@ page does not render browser tokens, connection IDs, the game UUID, protected
 media URLs, deck entries, future answers, or unrevealed song metadata.
 
 The lobby loads the safe `GET /api/playlists` metadata and presents a
-multi-select control only to the Songmaster. Selection and deselection still use
-the existing individual authoritative commands; projected selected IDs remain
-the source of current lobby selection. After Start Game, the locked
-`selected_playlists` snapshots provide the names and song counts displayed to
-all participants. Duplicate local submissions are suppressed, and command
-rejections remain visible without optimistic selection mutation.
+single-selection control only to the Songmaster. Selecting another playlist
+authoritatively replaces the prior prepared deck. Projected selection and
+`selected_playlists` metadata provide the name and song count to every player
+both before and after Start Game. Duplicate local submissions are suppressed,
+and command rejections remain visible without optimistic selection mutation.
 
 All participants see the current configured playback offset, duration, and
 speed-bonus plateau. Only a Songmaster whose projection includes
 `set_game_settings` sees Edit. The form enforces only the documented value
 shapes and positivity/range rules and imposes no offset or duration maximum.
-An unapplied warning opens one confirmation sheet from the server's structured
-conditions and retains the exact proposal plus its opaque token. One action
-confirms either or both warning conditions. Stale confirmation rejection
-returns to the populated settings form for review and retry.
+An authoritative eligibility warning opens an informational sheet after the
+settings are already visible. It reports remaining and ineligible counts and
+has one **Understood** dismissal; dismissal sends no command.
 
 All participants also receive a separate **Play music on this device** control.
 The creator's authoritative audio preference begins selected and other players
@@ -3001,3 +2993,9 @@ successful start replaces lobby setup actions with a concise temporary
 "Game started" view while continuing to show authoritative roster, locked
 playlist snapshots, settings, and the recipient's own music-output state.
 Buzz, Reveal, Scoring, Play Next, and other complete gameplay views remain D4.
+
+Informational and successful action notifications remain visible for ten
+seconds and then dismiss automatically. Error notifications remain persistent
+until the user takes another action. While either kind is visible, the page
+retains enough bottom scroll clearance that the fixed notification does not
+cover the final content or control.

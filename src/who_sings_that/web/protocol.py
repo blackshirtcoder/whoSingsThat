@@ -71,7 +71,6 @@ class GameSettingsPayload(ProtocolModel):
     playback_offset_seconds: StrictInt
     playback_duration_seconds: StrictInt
     speed_bonus_plateau_percent: StrictInt | StrictFloat
-    duration_warning_confirmation_token: UUID | None = None
 
 
 class AudioCapabilityPayload(ProtocolModel):

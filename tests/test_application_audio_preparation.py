@@ -142,8 +142,8 @@ def prepared_engine(
         engine.set_audio_preference(token, True)
     for token in audio_targets:
         engine.set_browser_audio_capability(token, True)
-    engine.select_playlist("songmaster-token", "playlist")
-    engine.start_game("songmaster-token", [resolved_playlist(*tracks)])
+    engine.select_playlist("songmaster-token", resolved_playlist(*tracks))
+    engine.start_game("songmaster-token")
     return engine
 
 

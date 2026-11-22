@@ -73,8 +73,8 @@ def start_game(
     engine: GameEngine, *tracks: TrackReference
 ):
     game = engine.create_game("songmaster-token", "Songmaster")
-    engine.select_playlist("songmaster-token", "playlist")
-    engine.start_game("songmaster-token", [resolved_playlist(*tracks)])
+    engine.select_playlist("songmaster-token", resolved_playlist(*tracks))
+    engine.start_game("songmaster-token")
     return game
 
 
@@ -112,11 +112,11 @@ def test_each_member_changes_only_their_own_audio_preference_in_legal_states() -
     assert player.audio_enabled is True
     assert game.songmaster.audio_enabled is True
 
-    engine.select_playlist("songmaster-token", "playlist")
-    engine.start_game(
+    engine.select_playlist(
         "songmaster-token",
-        [resolved_playlist(TrackReference(1, 180))],
+        resolved_playlist(TrackReference(1, 180)),
     )
+    engine.start_game("songmaster-token")
     engine.set_audio_preference("player-token", False)
 
     assert player.audio_enabled is False
@@ -231,11 +231,11 @@ def test_unauthorized_play_song_is_rejected_without_mutation() -> None:
     engine = make_engine()
     game = engine.create_game("songmaster-token", "Songmaster")
     engine.join_game("player-token", "Player")
-    engine.select_playlist("songmaster-token", "playlist")
-    engine.start_game(
+    engine.select_playlist(
         "songmaster-token",
-        [resolved_playlist(TrackReference(1, 180))],
+        resolved_playlist(TrackReference(1, 180)),
     )
+    engine.start_game("songmaster-token")
     enable_songmaster_audio(engine)
     before = deepcopy(game)
 
@@ -288,10 +288,14 @@ def test_exhausted_play_song_requires_connected_songmaster_and_skips_audio_work(
     )
     game = engine.create_game("songmaster-token", "Songmaster")
     engine.join_game("player-token", "Player")
-    engine.select_playlist("songmaster-token", "playlist")
-    engine.start_game(
+    engine.select_playlist(
         "songmaster-token",
-        [resolved_playlist(TrackReference(1, 10))],
+        resolved_playlist(TrackReference(1, 180)),
+    )
+    engine.start_game("songmaster-token")
+    engine.set_game_settings(
+        "songmaster-token",
+        GameSettings(playback_duration_seconds=10_000),
     )
     assert game.deck_exhausted is True
     before = deepcopy(game)
@@ -369,11 +373,11 @@ def test_buzz_and_audio_target_sets_snapshot_different_membership_conditions() -
     engine.set_browser_audio_capability(disconnected.browser_token, True)
     engine.disconnect_member(disconnected.browser_token)
 
-    engine.select_playlist("songmaster-token", "playlist")
-    engine.start_game(
+    engine.select_playlist(
         "songmaster-token",
-        [resolved_playlist(TrackReference(1, 180))],
+        resolved_playlist(TrackReference(1, 180)),
     )
+    engine.start_game("songmaster-token")
     pending = engine.play_song("songmaster-token")
 
     assert non_audio.audio_enabled is False

@@ -10,6 +10,66 @@ const ACTION_SOUNDS = Object.freeze({
   join: "welcome",
 });
 
+export class ToastMessageCenter {
+  constructor({
+    errorElement,
+    noticeElement,
+    appShell,
+    noticeDurationMs = 10_000,
+    setTimeoutImpl = (callback, delay) => globalThis.setTimeout(callback, delay),
+    clearTimeoutImpl = (timer) => globalThis.clearTimeout(timer),
+  }) {
+    this.errorElement = errorElement;
+    this.noticeElement = noticeElement;
+    this.appShell = appShell;
+    this.noticeDurationMs = noticeDurationMs;
+    this.setTimeout = setTimeoutImpl;
+    this.clearTimeout = clearTimeoutImpl;
+    this.noticeTimer = null;
+  }
+
+  showError(message) {
+    this._cancelNoticeTimer();
+    this.noticeElement.hidden = true;
+    this.errorElement.textContent = message;
+    this.errorElement.hidden = false;
+    this._syncClearance();
+  }
+
+  showNotice(message) {
+    if (!this.errorElement.hidden) return;
+    this._cancelNoticeTimer();
+    this.noticeElement.textContent = message;
+    this.noticeElement.hidden = false;
+    this._syncClearance();
+    this.noticeTimer = this.setTimeout(() => {
+      this.noticeTimer = null;
+      this.noticeElement.hidden = true;
+      this._syncClearance();
+    }, this.noticeDurationMs);
+  }
+
+  clear() {
+    this._cancelNoticeTimer();
+    this.errorElement.hidden = true;
+    this.noticeElement.hidden = true;
+    this._syncClearance();
+  }
+
+  _cancelNoticeTimer() {
+    if (this.noticeTimer === null) return;
+    this.clearTimeout(this.noticeTimer);
+    this.noticeTimer = null;
+  }
+
+  _syncClearance() {
+    this.appShell?.classList.toggle(
+      "has-bottom-message",
+      !this.errorElement.hidden || !this.noticeElement.hidden,
+    );
+  }
+}
+
 export class LocalActionCoordinator {
   constructor({ socket, sounds, onPending = () => {}, onNotice = () => {}, onError = () => {} }) {
     this.socket = socket;
@@ -86,6 +146,7 @@ export function buildLobbyModel(state, playlistCatalog = []) {
     connected: participant.connected === true,
     isSongmaster: participant.is_songmaster === true || participant.public_participant_id === state.songmaster_public_participant_id,
     isSelf: participant.public_participant_id === recipientId,
+    musicOutputReady: participant.music_output_ready === true,
   }));
   const songmaster = participants.find((participant) => participant.isSongmaster);
   const catalogById = new Map(
@@ -94,7 +155,7 @@ export function buildLobbyModel(state, playlistCatalog = []) {
   const selectedIds = Array.isArray(state.selected_playlist_ids)
     ? state.selected_playlist_ids.filter((value) => typeof value === "string")
     : [];
-  const selectedPlaylists = state.started && Array.isArray(state.selected_playlists)
+  const selectedPlaylists = Array.isArray(state.selected_playlists) && state.selected_playlists.length > 0
     ? state.selected_playlists.map((playlist) => ({
       playlistId: playlist.playlist_id,
       name: safeName(playlist.playlist_name, "Selected playlist"),
@@ -114,7 +175,8 @@ export function buildLobbyModel(state, playlistCatalog = []) {
   const isLobby = state.state === "lobby";
   const isSongmaster = state.recipient.is_songmaster === true;
   let startReadiness = "Ready to start.";
-  if (selectedIds.length === 0) startReadiness = "Select at least one playlist.";
+  if (selectedIds.length === 0) startReadiness = "Select one playlist.";
+  else if (!operations.has("start_game")) startReadiness = "No songs are long enough for the current playback duration.";
   else if (!musicReady) startReadiness = "Confirm music output on this device.";
 
   return {
@@ -171,28 +233,22 @@ export function validateSettingsProposal(values) {
   };
 }
 
-export function settingsWarningPresentation(warning, proposal) {
+export function eligibilityWarningPresentation(warning) {
   if (
     !warning ||
-    typeof warning.confirmation_token !== "string" ||
-    !Array.isArray(warning.conditions)
+    warning.code !== "duration_ineligible" ||
+    !Number.isInteger(warning.remaining_song_count) ||
+    !Number.isInteger(warning.ineligible_song_count) ||
+    warning.remaining_song_count < 0 ||
+    warning.ineligible_song_count < 1 ||
+    warning.ineligible_song_count > warning.remaining_song_count
   ) {
-    throw new TypeError("The server returned an invalid settings warning.");
+    throw new TypeError("The server returned an invalid eligibility warning.");
   }
-  const messages = warning.conditions.map((condition) => {
-    if (condition.code === "large_playback_offset") {
-      return `The proposed ${condition.playback_offset_seconds}-second offset is unusually large (over ${condition.threshold_seconds} seconds).`;
-    }
-    if (condition.code === "duration_ineligible_majority") {
-      return `${condition.ineligible_song_count} of ${condition.remaining_song_count} remaining songs would be too short and skipped when encountered.`;
-    }
-    return "The server requires confirmation for this proposal.";
-  });
+  const noun = warning.remaining_song_count === 1 ? "song" : "songs";
+  const verb = warning.ineligible_song_count === 1 ? "is" : "are";
   return {
-    token: warning.confirmation_token,
-    proposal: { ...proposal },
-    proposalText: `${proposal.playback_offset_seconds}s offset · ${proposal.playback_duration_seconds}s duration · ${proposal.speed_bonus_plateau_percent}% speed plateau`,
-    messages,
+    message: `Of the ${warning.remaining_song_count} ${noun} remaining, ${warning.ineligible_song_count} ${verb} too short for the current playback duration and will be skipped.`,
   };
 }
 
@@ -205,6 +261,11 @@ export class ProductionApp {
     this.document = documentImpl;
     this.fetch = fetchImpl;
     this.elements = collectElements(documentImpl);
+    this.messages = new ToastMessageCenter({
+      errorElement: this.elements.error,
+      noticeElement: this.elements.notice,
+      appShell: this.elements.appShell,
+    });
     this.connectionStatus = "disconnected";
     this.discovery = null;
     this.projection = null;
@@ -213,7 +274,7 @@ export class ProductionApp {
     this.playlistsLoaded = false;
     this.playlistsLoading = false;
     this.pendingCommand = null;
-    this.settingsConfirmation = null;
+    this.eligibilityWarning = null;
     this.pendingConfirmation = null;
     this.outputState = { state: "idle", pending: false, playbackStarted: false };
 
@@ -290,8 +351,7 @@ export class ProductionApp {
       event.preventDefault();
       void this.submitSettings();
     });
-    this.elements.cancelSettingsWarning.addEventListener("click", () => this.cancelSettingsWarning());
-    this.elements.confirmSettingsWarning.addEventListener("click", () => { void this.confirmSettingsWarning(); });
+    this.elements.acknowledgeEligibilityWarning.addEventListener("click", () => this.dismissEligibilityWarning());
     this.elements.startGame.addEventListener("click", () => { void this.startGame(); });
     this.elements.cancelGame.addEventListener("click", () => this.confirmCancelGame());
     this.elements.transferSongmaster.addEventListener("click", () => this.confirmTransfer());
@@ -309,7 +369,7 @@ export class ProductionApp {
       this.socket.forgetMembership();
       this.discovery = { active_game_exists: false, joinable: false, state: "no_game", songmaster_display_name: null };
       this.closeSettings();
-      this.cancelSettingsWarning();
+      this.dismissEligibilityWarning();
       this.closeConfirmation();
     } else {
       this.projection = state;
@@ -433,7 +493,7 @@ export class ProductionApp {
     this.elements.playlistOptions.replaceChildren(...model.playlistCatalog.map((playlist) => {
       const button = playlistChoiceElement(this.document, playlist);
       button.disabled = this.pendingCommand !== null;
-      button.addEventListener("click", () => { void this.togglePlaylist(playlist); });
+      button.addEventListener("click", () => { void this.selectPlaylist(playlist); });
       return button;
     }));
   }
@@ -517,9 +577,10 @@ export class ProductionApp {
     else this.output.begin();
   }
 
-  async togglePlaylist(playlist) {
-    const operation = playlist.selected ? "deselect_playlist" : "select_playlist";
-    await this.runCommand(operation, operation, { playlist_id: playlist.playlistId });
+  async selectPlaylist(playlist) {
+    if (playlist.selected) return;
+    const result = await this.runCommand("select_playlist", "select_playlist", { playlist_id: playlist.playlistId });
+    if (result?.warning) this.showEligibilityWarning(result.warning);
   }
 
   openSettings(proposal = null) {
@@ -557,69 +618,30 @@ export class ProductionApp {
     this.elements.settingsError.hidden = true;
     const result = await this.runCommand("settings", "set_game_settings", validated.proposal, { quiet: true });
     if (!result) return;
-    if (result.applied === false) {
-      if (!result.warning) {
-        this.showError("The server did not apply those settings.");
-        return;
-      }
-      try {
-        this.settingsConfirmation = settingsWarningPresentation(result.warning, validated.proposal);
-      } catch (error) {
-        this.showError(publicMessage(error));
-        return;
-      }
-      this.closeSettings();
-      this.renderSettingsWarning();
-      return;
-    }
     this.closeSettings();
     this.showNotice("Game settings updated.");
+    if (result.warning) this.showEligibilityWarning(result.warning);
   }
 
-  renderSettingsWarning() {
-    const confirmation = this.settingsConfirmation;
-    this.elements.settingsWarningSheet.hidden = confirmation === null;
-    if (!confirmation) return;
-    this.elements.warningProposal.textContent = confirmation.proposalText;
-    this.elements.warningConditions.replaceChildren(...confirmation.messages.map((message) => textElement(this.document, "li", "", message)));
-    this.elements.confirmSettingsWarning.disabled = this.pendingCommand !== null;
+  renderEligibilityWarning() {
+    const warning = this.eligibilityWarning;
+    this.elements.eligibilityWarningSheet.hidden = warning === null;
+    if (!warning) return;
+    this.elements.warningConditions.textContent = warning.message;
   }
 
-  cancelSettingsWarning() {
-    const proposal = this.settingsConfirmation?.proposal ?? null;
-    this.settingsConfirmation = null;
-    this.elements.settingsWarningSheet.hidden = true;
-    if (proposal && this.projection) this.openSettings(proposal);
-  }
-
-  async confirmSettingsWarning() {
-    if (!this.settingsConfirmation || this.pendingCommand !== null) return;
-    const confirmation = this.settingsConfirmation;
-    const payload = {
-      ...confirmation.proposal,
-      duration_warning_confirmation_token: confirmation.token,
-    };
-    const result = await this.runCommand("settings_confirmation", "set_game_settings", payload, { quiet: true });
-    if (!result) return;
-    if (result.applied === false) {
-      if (!result.warning) {
-        this.showError("The server did not apply those settings.");
-        return;
-      }
-      try {
-        this.settingsConfirmation = settingsWarningPresentation(
-          result.warning,
-          confirmation.proposal,
-        );
-        this.renderSettingsWarning();
-      } catch (error) {
-        this.showError(publicMessage(error));
-      }
-      return;
+  showEligibilityWarning(warning) {
+    try {
+      this.eligibilityWarning = eligibilityWarningPresentation(warning);
+      this.renderEligibilityWarning();
+    } catch (error) {
+      this.showError(publicMessage(error));
     }
-    this.settingsConfirmation = null;
-    this.elements.settingsWarningSheet.hidden = true;
-    this.showNotice("Game settings updated.");
+  }
+
+  dismissEligibilityWarning() {
+    this.eligibilityWarning = null;
+    this.elements.eligibilityWarningSheet.hidden = true;
   }
 
   async startGame() {
@@ -682,27 +704,18 @@ export class ProductionApp {
     this.clearMessages();
     this.pendingCommand = key;
     this.render();
-    this.renderSettingsWarning();
+    this.renderEligibilityWarning();
     try {
       const result = await this.socket.sendCommand(operation, payload);
       if (!quiet) this.showNotice("Game setup updated.");
       return result;
     } catch (error) {
-      if (error instanceof CommandError && error.code === "stale_settings_confirmation" && this.settingsConfirmation) {
-        const proposal = this.settingsConfirmation.proposal;
-        this.settingsConfirmation = null;
-        this.elements.settingsWarningSheet.hidden = true;
-        this.openSettings(proposal);
-        this.elements.settingsError.textContent = "That confirmation expired because the game changed. Review the proposal and save it again.";
-        this.elements.settingsError.hidden = false;
-      } else {
-        this.showError(publicMessage(error));
-      }
+      this.showError(publicMessage(error));
       return null;
     } finally {
       this.pendingCommand = null;
       this.render();
-      this.renderSettingsWarning();
+      this.renderEligibilityWarning();
     }
   }
 
@@ -722,13 +735,11 @@ export class ProductionApp {
   }
 
   showError(message) {
-    this.elements.error.textContent = message;
-    this.elements.error.hidden = false;
+    this.messages.showError(message);
   }
 
   showNotice(message) {
-    this.elements.notice.textContent = message;
-    this.elements.notice.hidden = false;
+    this.messages.showNotice(message);
   }
 
   showSoundIssue(message) {
@@ -737,12 +748,21 @@ export class ProductionApp {
   }
 
   clearMessages() {
-    this.elements.error.hidden = true;
-    this.elements.notice.hidden = true;
+    this.messages.clear();
   }
 }
 
-function participantElement(documentImpl, participant) {
+export function participantPresentation(participant) {
+  return {
+    role: participant.isSongmaster ? "Songmaster" : "Contestant",
+    roleClass: `participant-role${participant.isSongmaster ? " songmaster" : ""}`,
+    connection: participant.connected ? "Connected" : "Disconnected",
+    connectionClass: `connection-state${participant.connected ? " online" : ""}`,
+    showMusicOutputIndicator: participant.musicOutputReady === true,
+  };
+}
+
+export function participantElement(documentImpl, participant) {
   const item = documentImpl.createElement("li");
   item.className = "participant";
   const avatar = textElement(documentImpl, "span", "avatar", participant.displayName.slice(0, 1).toLocaleUpperCase());
@@ -752,13 +772,19 @@ function participantElement(documentImpl, participant) {
   name.className = "participant-name";
   name.append(textElement(documentImpl, "span", "", participant.displayName));
   if (participant.isSelf) name.append(textElement(documentImpl, "span", "you-tag", "YOU"));
-  if (participant.isSongmaster) {
-    const crown = textElement(documentImpl, "span", "crown", "◆");
-    crown.setAttribute("aria-label", "Songmaster");
-    name.append(crown);
+  const presentation = participantPresentation(participant);
+  if (presentation.showMusicOutputIndicator) {
+    const indicator = textElement(documentImpl, "span", "music-output-indicator", "◆");
+    indicator.setAttribute("aria-label", "Music output ready");
+    name.append(indicator);
   }
-  const role = participant.isSongmaster ? "Songmaster" : "Contestant";
-  const state = textElement(documentImpl, "div", `participant-state${participant.connected ? " online" : ""}`, `${role} · ${participant.connected ? "Connected" : "Disconnected"}`);
+  const state = documentImpl.createElement("div");
+  state.className = "participant-state";
+  state.append(
+    textElement(documentImpl, "span", presentation.roleClass, presentation.role),
+    documentImpl.createTextNode(" · "),
+    textElement(documentImpl, "span", presentation.connectionClass, presentation.connection),
+  );
   copy.append(name, state);
   item.append(avatar, copy);
   return item;
@@ -778,7 +804,8 @@ function playlistChoiceElement(documentImpl, playlist) {
   const button = documentImpl.createElement("button");
   button.type = "button";
   button.className = `playlist-choice${playlist.selected ? " selected" : ""}`;
-  button.setAttribute("aria-pressed", String(playlist.selected));
+  button.setAttribute("role", "radio");
+  button.setAttribute("aria-checked", String(playlist.selected));
   button.append(
     textElement(documentImpl, "span", "", playlist.name),
     textElement(documentImpl, "small", "", playlist.selected ? "Selected" : `${playlist.songCount} songs`),
@@ -803,6 +830,7 @@ function textElement(documentImpl, tag, className, text) {
 function collectElements(documentImpl) {
   const get = (id) => documentImpl.getElementById(id);
   return {
+    appShell: documentImpl.querySelector(".app-shell"),
     soundToggle: get("sound-toggle"), connectionDot: get("connection-dot"), connectionLabel: get("connection-label"),
     disconnect: get("disconnect"), connectionView: get("connection-view"), connect: get("connect"), entryView: get("entry-view"),
     entryEyebrow: get("entry-eyebrow"), entryTitle: get("entry-title"), entryDetail: get("entry-detail"), membershipForm: get("membership-form"),
@@ -817,8 +845,7 @@ function collectElements(documentImpl) {
     error: get("error"), notice: get("notice"), soundIssue: get("sound-issue"), soundIssueText: get("sound-issue-text"), retrySound: get("retry-sound"),
     settingsSheet: get("settings-sheet"), settingsForm: get("settings-form"), settingsOffset: get("settings-offset"), settingsDuration: get("settings-duration"), settingsPlateau: get("settings-plateau"),
     settingsError: get("settings-error"), closeSettings: get("close-settings"), saveSettings: get("save-settings"),
-    settingsWarningSheet: get("settings-warning-sheet"), warningProposal: get("warning-proposal"), warningConditions: get("warning-conditions"),
-    cancelSettingsWarning: get("cancel-settings-warning"), confirmSettingsWarning: get("confirm-settings-warning"),
+    eligibilityWarningSheet: get("eligibility-warning-sheet"), warningConditions: get("warning-conditions"), acknowledgeEligibilityWarning: get("acknowledge-eligibility-warning"),
     outputCheckSheet: get("output-check-sheet"), outputCheckDetail: get("output-check-detail"), heardOutput: get("heard-output"), replayOutput: get("replay-output"), cancelOutput: get("cancel-output"),
     confirmSheet: get("confirm-sheet"), confirmTitle: get("confirm-title"), confirmDetail: get("confirm-detail"), confirmCancel: get("confirm-cancel"), confirmAction: get("confirm-action"),
     mysteryAudio: get("mystery-audio"), outputCheckAudio: get("output-check-audio"),

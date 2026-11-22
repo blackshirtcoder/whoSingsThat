@@ -108,8 +108,8 @@ def create_lobby(engine: GameEngine):
 def start_game(engine: GameEngine, *tracks: TrackReference):
     game = create_lobby(engine)
     engine.set_browser_audio_capability("songmaster-token", True)
-    engine.select_playlist("songmaster-token", "playlist")
-    engine.start_game("songmaster-token", [resolved_playlist(*tracks)])
+    engine.select_playlist("songmaster-token", resolved_playlist(*tracks))
+    engine.start_game("songmaster-token")
     return game
 
 
@@ -165,7 +165,7 @@ def test_cancel_game_discards_lobby_and_allows_fresh_token_membership() -> None:
     engine, _ = make_engine()
     canceled = create_lobby(engine)
     canceled.songmaster.committed_score = 75
-    engine.select_playlist("songmaster-token", "playlist")
+    engine.select_playlist("songmaster-token", resolved_playlist(TrackReference(1, 180)))
 
     result = engine.cancel_game(GAME_IDS[0], "songmaster-token")
 
@@ -272,7 +272,11 @@ def test_end_game_from_exhausted_round_complete_is_voluntary_not_k() -> None:
     engine, _ = make_engine()
     game = start_game(
         engine,
-        TrackReference(10, 10, "Short Artist", "Short Title"),
+        TrackReference(10, 30, "Artist", "Title"),
+    )
+    engine.set_game_settings(
+        "songmaster-token",
+        GameSettings(playback_duration_seconds=10_000),
     )
     assert game.deck_exhausted is True
 
@@ -282,7 +286,7 @@ def test_end_game_from_exhausted_round_complete_is_voluntary_not_k() -> None:
     assert game.end_reason is GameEndReason.SONGMASTER_ENDED_GAME
     assert game.deck_exhausted is True
     assert game.deck is not None
-    assert game.deck_pointer == len(game.deck)
+    assert game.deck_pointer == 0
     assert game.last_voided_round is None
 
 
@@ -452,7 +456,11 @@ def test_natural_and_voluntary_finished_reasons_are_distinct() -> None:
     natural_engine, _ = make_engine()
     natural = start_game(
         natural_engine,
-        TrackReference(10, 10, "Short Artist", "Short Title"),
+        TrackReference(10, 30, "Artist", "Title"),
+    )
+    natural_engine.set_game_settings(
+        "songmaster-token",
+        GameSettings(playback_duration_seconds=10_000),
     )
     natural_result = natural_engine.play_song("songmaster-token")
 

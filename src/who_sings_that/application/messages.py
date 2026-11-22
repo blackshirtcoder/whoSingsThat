@@ -105,12 +105,11 @@ class SetAudioPreferenceRequest(ClientRequest):
 
 @dataclass(frozen=True, slots=True)
 class SetGameSettingsRequest(ClientRequest):
-    """Propose or confirm authoritative per-game settings."""
+    """Apply authoritative per-game settings."""
 
     game_session_id: UUID
     requesting_browser_token: str
     settings: GameSettings
-    duration_warning_confirmation_token: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)

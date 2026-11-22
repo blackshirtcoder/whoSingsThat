@@ -242,7 +242,8 @@ function renderPlaylists() {
     const label = document.createElement("label");
     label.className = "playlist-option";
     const input = document.createElement("input");
-    input.type = "checkbox";
+    input.type = "radio";
+    input.name = "development-playlist";
     input.checked = selected.has(playlist.playlist_id);
     input.dataset.playlistId = playlist.playlist_id;
     input.addEventListener("change", () => void changePlaylist(input));
@@ -302,12 +303,12 @@ function signedPoints(points) {
 }
 
 async function changePlaylist(input) {
+  if (!input.checked) return;
   input.disabled = true;
-  const operation = input.checked ? "select_playlist" : "deselect_playlist";
   try {
-    await command(operation, { playlist_id: input.dataset.playlistId });
+    await command("select_playlist", { playlist_id: input.dataset.playlistId });
   } catch {
-    input.checked = !input.checked;
+    input.checked = false;
   } finally {
     input.disabled = false;
   }

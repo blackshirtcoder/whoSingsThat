@@ -117,8 +117,8 @@ def scoring_engine(*tracks: TrackReference):
     game = engine.create_game("songmaster-token", "Songmaster")
     engine.join_game("winner-token", "Winner")
     engine.set_browser_audio_capability("songmaster-token", True)
-    engine.select_playlist("songmaster-token", "playlist")
-    engine.start_game("songmaster-token", [resolved_playlist(*tracks)])
+    engine.select_playlist("songmaster-token", resolved_playlist(*tracks))
+    engine.start_game("songmaster-token")
     pending = engine.play_song("songmaster-token")
     engine.record_audio_preparation_ready(
         GAME_ID,
@@ -345,8 +345,8 @@ async def test_one_song_controller_cycle_corrects_then_explicitly_finalizes(
     game = engine.create_game("songmaster-token", "Songmaster")
     engine.join_game("winner-token", "Winner")
     engine.set_browser_audio_capability("songmaster-token", True)
-    engine.select_playlist("songmaster-token", "playlist")
-    engine.start_game("songmaster-token", [resolved_playlist(TRACKS[0])])
+    engine.select_playlist("songmaster-token", resolved_playlist(TRACKS[0]))
+    engine.start_game("songmaster-token")
     controller = make_controller(controller_storage, engine)
     await controller.start()
 

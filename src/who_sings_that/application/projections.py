@@ -11,6 +11,7 @@ from who_sings_that.domain import (
     GameSession,
     GameState,
     SongmasterRecoveryStatus,
+    assess_remaining_deck_eligibility,
     calculate_points,
 )
 
@@ -28,6 +29,7 @@ class PublicParticipantProjection:
     effective_score: int
     connected: bool
     is_songmaster: bool
+    music_output_ready: bool
     join_order: int
 
     def to_payload(self) -> dict[str, Any]:
@@ -39,6 +41,7 @@ class PublicParticipantProjection:
             "effective_score": self.effective_score,
             "connected": self.connected,
             "is_songmaster": self.is_songmaster,
+            "music_output_ready": self.music_output_ready,
         }
 
 
@@ -263,6 +266,7 @@ def build_authoritative_projection(
             ),
             connected=member.connected,
             is_songmaster=token == game.songmaster_browser_token,
+            music_output_ready=member.is_valid_audio_target,
             join_order=member.join_order,
         )
         for token, member in sorted(
@@ -511,12 +515,19 @@ def _songmaster_operations(
             (
                 "select_playlist",
                 "deselect_playlist",
-                "start_game",
                 "set_game_settings",
                 "cancel_game",
                 "transfer_songmaster",
             )
         )
+        if game.deck is not None:
+            assessment = assess_remaining_deck_eligibility(
+                game.deck,
+                game.deck_pointer,
+                game.settings.playback_duration_seconds,
+            )
+            if assessment.eligible_entries > 0:
+                operations.append("start_game")
     if state is GameState.ROUND_COMPLETE:
         operations.extend(
             ("play_song", "set_game_settings", "transfer_songmaster")

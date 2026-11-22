@@ -21,6 +21,7 @@ from who_sings_that.database import (
     get_playlist_tracks,
 )
 from who_sings_that.domain import (
+    EligibilityWarning,
     EmptyDeckError,
     GameEngine,
     GameSession,
@@ -42,7 +43,7 @@ class InvalidMusicRootError(RuntimeError):
 
 
 class InvalidSelectedPlaylistIdsError(ValueError):
-    """Raised when selected playlist identities are malformed or repeated."""
+    """Raised when selection does not identify exactly one playlist."""
 
 
 class SelectedPlaylistNotFoundError(LookupError):
@@ -84,19 +85,27 @@ class PlaylistResolution:
 
 
 class NoStructurallyEligibleTracksError(EmptyDeckError):
-    """Raised when resolution leaves transition B without a structural deck."""
+    """Raised when selection resolution cannot prepare a structural deck."""
 
     def __init__(self, resolution: PlaylistResolution):
-        super().__init__("selected playlists contain no structurally eligible tracks")
+        super().__init__("selected playlist contains no structurally eligible tracks")
         self.resolution = resolution
 
 
 @dataclass(frozen=True, slots=True)
 class StartGameResult:
-    """The authoritative game after Start Game and its resolution report."""
+    """The authoritative game after locking its prepared deck."""
+
+    game: GameSession
+
+
+@dataclass(frozen=True, slots=True)
+class PlaylistSelectionResult:
+    """An applied persistent selection plus safe eligibility information."""
 
     game: GameSession
     resolution: PlaylistResolution
+    warning: EligibilityWarning | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,33 +183,44 @@ def resolve_selected_playlists(
     return PlaylistResolution(resolved_playlists, exclusions)
 
 
-def start_game_from_persistent_playlists(
+def select_persistent_playlist(
     game_engine: GameEngine,
     database_engine: Engine,
     music_root: str | PathLike[str],
     requesting_browser_token: str,
+    playlist_id: str,
     *,
     inspect_media: MediaInspector = extract_track_metadata,
-) -> StartGameResult:
-    """Resolve authoritative lobby selections and request transition B."""
+) -> PlaylistSelectionResult:
+    """Resolve, prepare, and atomically replace the authoritative selection."""
 
-    selected_playlist_ids = game_engine.validate_start_game_request(
-        requesting_browser_token
+    validated_playlist_id = game_engine.validate_playlist_selection_request(
+        requesting_browser_token,
+        playlist_id,
     )
     resolution = resolve_selected_playlists(
         database_engine,
         music_root,
-        selected_playlist_ids,
+        (validated_playlist_id,),
         inspect_media=inspect_media,
     )
     try:
-        game = game_engine.start_game(
+        mutation = game_engine.select_playlist(
             requesting_browser_token,
-            resolution.resolved_playlists,
+            resolution.resolved_playlists[0],
         )
     except EmptyDeckError as error:
         raise NoStructurallyEligibleTracksError(resolution) from error
-    return StartGameResult(game, resolution)
+    return PlaylistSelectionResult(mutation.game, resolution, mutation.warning)
+
+
+def start_prepared_game(
+    game_engine: GameEngine,
+    requesting_browser_token: str,
+) -> StartGameResult:
+    """Start the game with the exact deck prepared during playlist selection."""
+
+    return StartGameResult(game_engine.start_game(requesting_browser_token))
 
 
 def _validated_music_root(music_root: str | PathLike[str]) -> Path:
@@ -241,6 +261,10 @@ def _validated_playlist_ids(selected_playlist_ids: Iterable[str]) -> tuple[str, 
     if len(playlist_ids) != len(set(playlist_ids)):
         raise InvalidSelectedPlaylistIdsError(
             "selected playlist IDs must not contain duplicates"
+        )
+    if len(playlist_ids) != 1:
+        raise InvalidSelectedPlaylistIdsError(
+            "exactly one playlist ID is required"
         )
     return tuple(sorted(playlist_ids))
 

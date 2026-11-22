@@ -3,9 +3,11 @@ import test from "node:test";
 
 import {
   LocalActionCoordinator,
+  ToastMessageCenter,
   buildLobbyModel,
+  eligibilityWarningPresentation,
   entryPresentation,
-  settingsWarningPresentation,
+  participantPresentation,
   validateSettingsProposal,
 } from "../../src/who_sings_that/web/static/production-ui.js";
 
@@ -21,6 +23,109 @@ class FakeSounds {
   initializeFromUserGesture() { this.events.push("initialize"); }
   play(name) { this.events.push(`play:${name}`); return Promise.resolve(true); }
 }
+
+test("success notices auto-dismiss while errors remain until explicitly cleared", () => {
+  const errorElement = { hidden: true, textContent: "" };
+  const noticeElement = { hidden: true, textContent: "" };
+  const classes = new Set();
+  const appShell = {
+    classList: {
+      toggle(name, enabled) {
+        if (enabled) classes.add(name);
+        else classes.delete(name);
+      },
+    },
+  };
+  const timers = new Map();
+  let nextTimer = 0;
+  const messages = new ToastMessageCenter({
+    errorElement,
+    noticeElement,
+    appShell,
+    setTimeoutImpl: (callback, delay) => {
+      const id = ++nextTimer;
+      timers.set(id, { callback, delay });
+      return id;
+    },
+    clearTimeoutImpl: (id) => timers.delete(id),
+  });
+
+  messages.showNotice("Game started.");
+  assert.equal(noticeElement.hidden, false);
+  assert.equal(timers.get(1).delay, 10_000);
+  assert.equal(classes.has("has-bottom-message"), true);
+  timers.get(1).callback();
+  assert.equal(noticeElement.hidden, true);
+  assert.equal(classes.has("has-bottom-message"), false);
+
+  messages.showError("Audio output failed.");
+  assert.equal(errorElement.hidden, false);
+  assert.equal(timers.size, 1);
+  assert.equal(classes.has("has-bottom-message"), true);
+  messages.showNotice("This must not obscure the error.");
+  assert.equal(noticeElement.hidden, true);
+  assert.equal(errorElement.hidden, false);
+  messages.clear();
+  assert.equal(errorElement.hidden, true);
+  assert.equal(classes.has("has-bottom-message"), false);
+});
+
+test("default toast timers keep the host binding required by browser Window timers", () => {
+  const originalSetTimeout = globalThis.setTimeout;
+  const originalClearTimeout = globalThis.clearTimeout;
+  const timers = new Map();
+  const host = globalThis;
+  let nextTimer = 0;
+  globalThis.setTimeout = function (callback, delay) {
+    assert.equal(this, host);
+    const id = ++nextTimer;
+    timers.set(id, { callback, delay });
+    return id;
+  };
+  globalThis.clearTimeout = function (timer) {
+    assert.equal(this, host);
+    timers.delete(timer);
+  };
+
+  try {
+    const messages = new ToastMessageCenter({
+      errorElement: { hidden: true, textContent: "" },
+      noticeElement: { hidden: true, textContent: "" },
+      appShell: null,
+    });
+    messages.showNotice("Connected.");
+    assert.equal(timers.get(1).delay, 10_000);
+    messages.clear();
+    assert.equal(timers.size, 0);
+  } finally {
+    globalThis.setTimeout = originalSetTimeout;
+    globalThis.clearTimeout = originalClearTimeout;
+  }
+});
+
+test("roster styling separates role, connection, and authoritative music output", () => {
+  assert.deepEqual(participantPresentation({
+    isSongmaster: true,
+    connected: true,
+    musicOutputReady: true,
+  }), {
+    role: "Songmaster",
+    roleClass: "participant-role songmaster",
+    connection: "Connected",
+    connectionClass: "connection-state online",
+    showMusicOutputIndicator: true,
+  });
+  assert.equal(participantPresentation({
+    isSongmaster: false,
+    connected: true,
+    musicOutputReady: false,
+  }).showMusicOutputIndicator, false);
+  assert.equal(participantPresentation({
+    isSongmaster: false,
+    connected: false,
+    musicOutputReady: false,
+  }).connectionClass, "connection-state");
+});
 
 test("explicit connection initializes sound in the gesture path and plays only on success", async () => {
   const sounds = new FakeSounds();
@@ -126,7 +231,7 @@ test("lobby presentation derives role and connection states but omits secret rou
       available_songmaster_operations: [],
     },
     participants: [
-      { public_participant_id: "alice-public-id", display_name: "Alice", connected: true },
+      { public_participant_id: "alice-public-id", display_name: "Alice", connected: true, music_output_ready: true },
       { public_participant_id: "bob-public-id", display_name: "Bob", connected: false },
     ],
     displayed_song: { artist: "Secret Artist", title: "Secret Title" },
@@ -136,8 +241,8 @@ test("lobby presentation derives role and connection states but omits secret rou
   assert.equal(contestant.isSongmaster, false);
   assert.equal(contestant.songmasterName, "Alice");
   assert.deepEqual(contestant.participants, [
-    { publicParticipantId: "alice-public-id", displayName: "Alice", connected: true, isSongmaster: true, isSelf: false },
-    { publicParticipantId: "bob-public-id", displayName: "Bob", connected: false, isSongmaster: false, isSelf: true },
+    { publicParticipantId: "alice-public-id", displayName: "Alice", connected: true, isSongmaster: true, isSelf: false, musicOutputReady: true },
+    { publicParticipantId: "bob-public-id", displayName: "Bob", connected: false, isSongmaster: false, isSelf: true, musicOutputReady: false },
   ]);
   assert.doesNotMatch(JSON.stringify(contestant), /Secret|answer|private-game-id/);
   assert.equal(contestant.canSelectPlaylists, false);
@@ -160,8 +265,13 @@ test("lobby presentation derives role and connection states but omits secret rou
     ],
   };
   projection.selected_playlist_ids = ["playlist-one"];
+  projection.selected_playlists = [{
+    playlist_id: "playlist-one",
+    playlist_name: "Prepared Favorites",
+    playlist_song_count: 12,
+  }];
   const songmaster = buildLobbyModel(projection, [
-    { playlist_id: "playlist-one", name: "Favorites", song_count: 12 },
+    { playlist_id: "playlist-one", name: "Changed Catalog Name", song_count: 99 },
   ]);
   assert.equal(songmaster.isSongmaster, true);
   assert.equal(songmaster.canSelectPlaylists, true);
@@ -169,6 +279,9 @@ test("lobby presentation derives role and connection states but omits secret rou
   assert.equal(songmaster.canStart, true);
   assert.equal(songmaster.canCancel, true);
   assert.equal(songmaster.canTransfer, true);
+  assert.deepEqual(songmaster.selectedPlaylists, [
+    { playlistId: "playlist-one", name: "Prepared Favorites", songCount: 12 },
+  ]);
 });
 
 test("authoritative playlist and music facts determine lobby start readiness", () => {
@@ -254,33 +367,19 @@ test("settings validation follows server positivity rules without arbitrary uppe
   }).error, /duration/i);
 });
 
-test("structured settings warnings show one or both server conditions and retain exact proposal", () => {
-  const proposal = {
-    playback_offset_seconds: 121,
-    playback_duration_seconds: 90,
-    speed_bonus_plateau_percent: 12.5,
-  };
-  const offsetOnly = settingsWarningPresentation({
-    confirmation_token: "opaque-offset-token",
-    conditions: [{ code: "large_playback_offset", playback_offset_seconds: 121, threshold_seconds: 120 }],
-  }, proposal);
-  assert.equal(offsetOnly.messages.length, 1);
-  assert.match(offsetOnly.messages[0], /121-second/);
+test("eligibility warnings are informational authoritative counts", () => {
+  const warning = eligibilityWarningPresentation({
+    code: "duration_ineligible",
+    remaining_song_count: 7,
+    ineligible_song_count: 1,
+    eligible_song_count: 6,
+  });
+  assert.match(warning.message, /Of the 7 songs remaining, 1 is too short/);
+  assert.doesNotMatch(JSON.stringify(warning), /token|confirm|proposal/);
 
-  const durationOnly = settingsWarningPresentation({
-    confirmation_token: "opaque-duration-token",
-    conditions: [{ code: "duration_ineligible_majority", remaining_song_count: 7, ineligible_song_count: 4 }],
-  }, proposal);
-  assert.match(durationOnly.messages[0], /4 of 7/);
-
-  const both = settingsWarningPresentation({
-    confirmation_token: "one-token-for-both",
-    conditions: [
-      { code: "duration_ineligible_majority", remaining_song_count: 7, ineligible_song_count: 4 },
-      { code: "large_playback_offset", playback_offset_seconds: 121, threshold_seconds: 120 },
-    ],
-  }, proposal);
-  assert.equal(both.token, "one-token-for-both");
-  assert.equal(both.messages.length, 2);
-  assert.deepEqual(both.proposal, proposal);
+  assert.throws(() => eligibilityWarningPresentation({
+    code: "duration_ineligible",
+    remaining_song_count: 7,
+    ineligible_song_count: 0,
+  }), /invalid eligibility warning/);
 });

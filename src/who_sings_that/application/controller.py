@@ -103,7 +103,8 @@ from .start_game import (
     MediaInspector,
     NoStructurallyEligibleTracksError,
     SelectedPlaylistNotFoundError,
-    start_game_from_persistent_playlists,
+    select_persistent_playlist,
+    start_prepared_game,
 )
 
 
@@ -741,9 +742,13 @@ class GameController:
             )
         if isinstance(message, SelectPlaylistRequest):
             self._require_target_game(message.game_session_id)
-            return self._game_engine.select_playlist(
+            return select_persistent_playlist(
+                self._game_engine,
+                self._database_engine,
+                self._music_root,
                 message.requesting_browser_token,
                 message.playlist_id,
+                inspect_media=self._inspect_media,
             )
         if isinstance(message, DeselectPlaylistRequest):
             self._require_target_game(message.game_session_id)
@@ -753,12 +758,9 @@ class GameController:
             )
         if isinstance(message, StartGameRequest):
             self._require_target_game(message.game_session_id)
-            return start_game_from_persistent_playlists(
+            return start_prepared_game(
                 self._game_engine,
-                self._database_engine,
-                self._music_root,
                 message.requesting_browser_token,
-                inspect_media=self._inspect_media,
             )
         if isinstance(message, SetAudioPreferenceRequest):
             self._require_target_game(message.game_session_id)
@@ -771,9 +773,6 @@ class GameController:
             return self._game_engine.set_game_settings(
                 message.requesting_browser_token,
                 message.settings,
-                duration_warning_confirmation_token=(
-                    message.duration_warning_confirmation_token
-                ),
             )
         if isinstance(message, TransferSongmasterRequest):
             self._require_target_game(message.game_session_id)

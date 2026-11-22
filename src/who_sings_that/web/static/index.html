@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#171812">
     <title>Who Sings That?</title>
-    <link rel="stylesheet" href="/static/production.css">
+    <link rel="stylesheet" href="/static/production.css?v=2">
   </head>
   <body>
     <main class="app-shell">
@@ -84,8 +84,8 @@
           </div>
           <div id="selected-playlists" class="selected-list" aria-live="polite"></div>
           <div id="playlist-controls" hidden>
-            <p class="card-detail">Choose one or more playlists for this game.</p>
-            <div id="playlist-options" class="choice-list"></div>
+            <p class="card-detail">Choose a playlist for this game.</p>
+            <div id="playlist-options" class="choice-list" role="radiogroup" aria-label="Game playlist"></div>
           </div>
         </section>
 
@@ -163,16 +163,14 @@
       </form>
     </section>
 
-    <section id="settings-warning-sheet" class="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="settings-warning-title" hidden>
+    <section id="eligibility-warning-sheet" class="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="eligibility-warning-title" hidden>
       <div class="sheet">
         <div class="sheet-handle" aria-hidden="true"></div>
-        <p class="section-kicker warning-kicker">Please confirm</p>
-        <h2 id="settings-warning-title">These settings may skip music</h2>
-        <div id="warning-proposal" class="proposal-summary"></div>
-        <ul id="warning-conditions" class="warning-list"></ul>
+        <p class="section-kicker warning-kicker">Playlist eligibility</p>
+        <h2 id="eligibility-warning-title">Some songs will be skipped</h2>
+        <p id="warning-conditions" class="card-detail"></p>
         <div class="sheet-actions">
-          <button id="cancel-settings-warning" class="secondary-button" type="button">Go back</button>
-          <button id="confirm-settings-warning" class="primary-button" type="button">Apply anyway</button>
+          <button id="acknowledge-eligibility-warning" class="primary-button" type="button">Understood</button>
         </div>
       </div>
     </section>
@@ -206,6 +204,6 @@
 
     <audio id="mystery-audio" preload="auto" hidden></audio>
     <audio id="output-check-audio" preload="auto" hidden></audio>
-    <script type="module" src="/static/production.js"></script>
+    <script type="module" src="/static/production.js?v=2"></script>
   </body>
 </html>

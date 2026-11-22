@@ -21,6 +21,15 @@ class DeckCandidateSelection:
         return self.candidate is None
 
 
+@dataclass(frozen=True, slots=True)
+class RemainingDeckEligibility:
+    """Read-only duration eligibility counts for an unconsumed deck slice."""
+
+    total_remaining_entries: int
+    ineligible_entries: int
+    eligible_entries: int
+
+
 def _as_decimal(value: float | Decimal, *, name: str) -> Decimal:
     if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
         raise TypeError(f"{name} must be a number")
@@ -113,4 +122,29 @@ def select_deck_candidate(
         deck_pointer=pointer,
         skipped_entries=tuple(skipped_entries),
         candidate=None,
+    )
+
+
+def assess_remaining_deck_eligibility(
+    deck: Deck,
+    deck_pointer: int,
+    playback_duration_seconds: float | Decimal,
+) -> RemainingDeckEligibility:
+    """Count eligibility in ``deck[deck_pointer:]`` without consuming entries."""
+
+    if isinstance(deck_pointer, bool) or not isinstance(deck_pointer, int):
+        raise TypeError("deck_pointer must be an integer")
+    if not 0 <= deck_pointer <= len(deck):
+        raise ValueError("deck_pointer must be between zero and deck size inclusive")
+
+    duration = _playback_duration(playback_duration_seconds)
+    remaining_entries = deck[deck_pointer:]
+    ineligible = sum(
+        _track_duration(entry.track) < duration for entry in remaining_entries
+    )
+    total = len(remaining_entries)
+    return RemainingDeckEligibility(
+        total_remaining_entries=total,
+        ineligible_entries=ineligible,
+        eligible_entries=total - ineligible,
     )

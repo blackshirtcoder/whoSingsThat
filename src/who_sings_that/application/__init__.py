@@ -82,12 +82,14 @@ from .start_game import (
     InvalidSelectedPlaylistIdsError,
     NoStructurallyEligibleTracksError,
     PlaylistResolution,
+    PlaylistSelectionResult,
     SelectedPlaylistNotFoundError,
     StartGameResult,
     TrackExclusion,
     TrackExclusionReason,
     resolve_selected_playlists,
-    start_game_from_persistent_playlists,
+    select_persistent_playlist,
+    start_prepared_game,
 )
 
 __all__ = [
@@ -141,6 +143,7 @@ __all__ = [
     "PlaySongRequest",
     "PlaybackTimeoutEvent",
     "PlaylistResolution",
+    "PlaylistSelectionResult",
     "PrepareAudioCommand",
     "PublicGameProjection",
     "PublicParticipantProjection",
@@ -167,5 +170,6 @@ __all__ = [
     "TransferSongmasterRequest",
     "UnsupportedMessageError",
     "resolve_selected_playlists",
-    "start_game_from_persistent_playlists",
+    "select_persistent_playlist",
+    "start_prepared_game",
 ]

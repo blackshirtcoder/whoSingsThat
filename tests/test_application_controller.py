@@ -42,11 +42,10 @@ from who_sings_that.database import (
     upgrade_database,
 )
 from who_sings_that.domain import (
-    GameEndReason,
     GameEngine,
-    GameFinalizationResult,
     GameSession,
     GameState,
+    StartGameNotAllowedError,
     UnauthorizedPlaylistSelectionError,
 )
 from who_sings_that.domain.engine import UnauthorizedPlaySongError
@@ -509,6 +508,8 @@ async def test_unexpected_handler_error_fails_current_and_queued_requests(
 async def test_dispatches_membership_playlist_and_connection_operations(
     controller_storage: tuple[Engine, Path],
 ) -> None:
+    database_engine, music_root = controller_storage
+    playlist_id = create_persistent_playlist(database_engine, music_root)
     controller = make_controller(controller_storage)
     await controller.start()
     game = await create_game(controller)
@@ -524,14 +525,14 @@ async def test_dispatches_membership_playlist_and_connection_operations(
         SelectPlaylistRequest(
             game.game_session_id,
             "songmaster-token",
-            "playlist-id",
+            playlist_id,
         )
     )
     deselected = await controller.submit_request(
         DeselectPlaylistRequest(
             game.game_session_id,
             "songmaster-token",
-            "playlist-id",
+            playlist_id,
         )
     )
     preference = await controller.submit_request(
@@ -545,6 +546,35 @@ async def test_dispatches_membership_playlist_and_connection_operations(
             True,
         )
     )
+    await controller.submit_request(
+        SetAudioPreferenceRequest(game.game_session_id, "player-token", True)
+    )
+    ready_projection, _ = controller.projection_for_game_member(
+        game.game_session_id,
+        "songmaster-token",
+    )
+    ready_player = next(
+        participant
+        for participant in ready_projection.public.to_payload()["participants"]
+        if participant["display_name"] == "Player"
+    )
+    assert ready_player["music_output_ready"] is True
+    await controller.submit_request(
+        SetAudioPreferenceRequest(game.game_session_id, "player-token", False)
+    )
+    disabled_projection, _ = controller.projection_for_game_member(
+        game.game_session_id,
+        "songmaster-token",
+    )
+    disabled_player = next(
+        participant
+        for participant in disabled_projection.public.to_payload()["participants"]
+        if participant["display_name"] == "Player"
+    )
+    assert disabled_player["music_output_ready"] is False
+    await controller.submit_request(
+        SetAudioPreferenceRequest(game.game_session_id, "player-token", True)
+    )
     controller.post_system_event(
         MemberDisconnectedEvent(
             game.game_session_id,
@@ -557,11 +587,21 @@ async def test_dispatches_membership_playlist_and_connection_operations(
     )
 
     assert player is reconnected
-    assert selected is deselected is game
+    assert selected.game is deselected is game
     assert game.selected_playlist_ids == set()
     assert preference.audio_enabled is True
     assert player.connected is True
     assert player.browser_audio_usable is False
+    reconnected_projection, _ = controller.projection_for_game_member(
+        game.game_session_id,
+        "songmaster-token",
+    )
+    reconnected_player = next(
+        participant
+        for participant in reconnected_projection.public.to_payload()["participants"]
+        if participant["display_name"] == "Player"
+    )
+    assert reconnected_player["music_output_ready"] is False
     assert controller.system_event_rejections == ()
     await controller.stop()
 
@@ -605,7 +645,6 @@ async def test_persistent_start_audio_capability_and_play_song_through_controlle
     )
 
     assert start_result.game is game
-    assert start_result.resolution.exclusions == ()
     assert game.original_deck_size == 1
     assert pending is game.pending_audio_preparation
     assert pending.audio_target_browser_tokens == frozenset({"songmaster-token"})
@@ -615,7 +654,7 @@ async def test_persistent_start_audio_capability_and_play_song_through_controlle
 
 
 @pytest.mark.asyncio
-async def test_exhausted_start_waits_for_play_song_then_finalizes_without_timer(
+async def test_all_ineligible_selection_warns_and_blocks_start(
     controller_storage: tuple[Engine, Path],
 ) -> None:
     database_engine, music_root = controller_storage
@@ -644,7 +683,7 @@ async def test_exhausted_start_waits_for_play_song_then_finalizes_without_timer(
     )
     await controller.start()
     game = await create_game(controller)
-    await controller.submit_request(
+    selection = await controller.submit_request(
         SelectPlaylistRequest(
             game.game_session_id,
             "songmaster-token",
@@ -652,25 +691,19 @@ async def test_exhausted_start_waits_for_play_song_then_finalizes_without_timer(
         )
     )
 
-    result = await controller.submit_request(
-        StartGameRequest(game.game_session_id, "songmaster-token")
-    )
+    assert selection.warning is not None
+    assert selection.warning.total_remaining_entries == 1
+    assert selection.warning.ineligible_entries == 1
+    with pytest.raises(StartGameNotAllowedError):
+        await controller.submit_request(
+            StartGameRequest(game.game_session_id, "songmaster-token")
+        )
 
-    assert result.game is game
-    assert controller.game_engine.state is GameState.ROUND_COMPLETE
+    assert controller.game_engine.state is GameState.LOBBY
     assert game.deck_exhausted is True
-    assert game.deck_pointer == 1
+    assert game.deck_pointer == 0
     assert game.ended_at is None
     assert game.final_standings == ()
-
-    finalization = await controller.submit_request(
-        PlaySongRequest(game.game_session_id, "songmaster-token")
-    )
-
-    assert isinstance(finalization, GameFinalizationResult)
-    assert finalization.end_reason is GameEndReason.DECK_EXHAUSTED
-    assert controller.game_engine.state is GameState.FINISHED
-    assert game.ended_at == ENDED_AT
     assert game.pending_audio_preparation is None
     assert controller.preparation_timeout_active is False
     assert controller.is_running is True

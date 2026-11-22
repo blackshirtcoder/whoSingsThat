@@ -1,6 +1,6 @@
 """Authoritative in-memory state transitions for the game domain."""
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -20,7 +20,7 @@ from .models import (
     CompletedGameHistory,
     CompletedRound,
     DeckSkipReason,
-    DurationChangeWarning,
+    EligibilityWarning,
     FinalStanding,
     GameEndReason,
     GameFinalizationResult,
@@ -35,7 +35,7 @@ from .models import (
     HistoricalSongmasterEvent,
     InvalidPlayerNameError,
     PendingAudioPreparation,
-    PendingGameSettingsConfirmation,
+    PlaylistSelectionMutationResult,
     ResolvedPlaylist,
     RoundTermination,
     RoundTerminationReason,
@@ -53,6 +53,8 @@ from .models import (
     player_name_uniqueness_key,
 )
 from .playback import (
+    RemainingDeckEligibility,
+    assess_remaining_deck_eligibility,
     calculate_effective_playback_offset,
     is_duration_eligible,
     select_deck_candidate,
@@ -63,10 +65,6 @@ from .scoring import (
     calculate_points,
     exact_speed_multiplier,
 )
-
-LARGE_PLAYBACK_OFFSET_WARNING_THRESHOLD_SECONDS = 120
-DURATION_INELIGIBLE_MAJORITY_WARNING = "duration_ineligible_majority"
-LARGE_PLAYBACK_OFFSET_WARNING = "large_playback_offset"
 
 
 class GameEngineError(RuntimeError):
@@ -167,10 +165,6 @@ class UnauthorizedGameSettingsError(GameEngineError):
 
 class InvalidGameSettingsError(GameEngineError, ValueError):
     """Raised when a settings proposal violates the documented constraints."""
-
-
-class GameSettingsConfirmationStaleError(GameEngineError):
-    """Raised when a warning confirmation no longer matches authoritative facts."""
 
 
 class AudioCapabilityNotAllowedError(GameEngineError):
@@ -449,23 +443,48 @@ class GameEngine:
         self._transition_to(GameState.NO_GAME)
 
     def select_playlist(
-        self, requesting_browser_token: str, playlist_id: str
-    ) -> GameSession:
-        """Select a playlist during ``LOBBY`` without changing state.
-
-        Playlist IDs are opaque to the domain engine. An outer layer is
-        responsible for confirming that the ID identifies a persistent playlist.
-        Repeated selection is intentionally idempotent.
-        """
+        self,
+        requesting_browser_token: str,
+        resolved_playlist: ResolvedPlaylist,
+    ) -> PlaylistSelectionMutationResult:
+        """Atomically select one playlist and prepare its shuffled lobby deck."""
 
         self._reject_if_songmaster_recovery_active("playlist selection")
 
         game = self._lobby_game_for_playlist_selection(requesting_browser_token)
-        validated_playlist_id = self._validate_playlist_id(playlist_id)
-        assert isinstance(game.selected_playlist_ids, set)
-        game.selected_playlist_ids.add(validated_playlist_id)
+        playlist = self._validate_resolved_playlist(game, resolved_playlist)
+        deck = build_deck((playlist.tracks,), shuffle=self._shuffle)
+        assessment = assess_remaining_deck_eligibility(
+            deck,
+            0,
+            game.settings.playback_duration_seconds,
+        )
+
+        # Resolution, validation, deck construction, shuffle, and assessment all
+        # complete before the existing selection is replaced.
+        game.selected_playlist_ids = {playlist.snapshot.playlist_id}
+        game.selected_playlist_snapshots = (playlist.snapshot,)
+        game.deck = deck
+        game.deck_pointer = 0
+        game.original_deck_size = len(deck)
+        game.deck_exhausted = assessment.eligible_entries == 0
+        game.skipped_deck_entries = ()
         self._validate_state_invariants(self._state)
-        return game
+        return PlaylistSelectionMutationResult(
+            game=game,
+            warning=self._eligibility_warning(assessment),
+        )
+
+    def validate_playlist_selection_request(
+        self,
+        requesting_browser_token: str,
+        playlist_id: str,
+    ) -> str:
+        """Authorize a persistent selection before catalog/media resolution."""
+
+        self._reject_if_songmaster_recovery_active("playlist selection")
+        self._lobby_game_for_playlist_selection(requesting_browser_token)
+        return self._validate_playlist_id(playlist_id)
 
     def deselect_playlist(
         self, requesting_browser_token: str, playlist_id: str
@@ -481,23 +500,25 @@ class GameEngine:
         game = self._lobby_game_for_playlist_selection(requesting_browser_token)
         validated_playlist_id = self._validate_playlist_id(playlist_id)
         assert isinstance(game.selected_playlist_ids, set)
-        game.selected_playlist_ids.discard(validated_playlist_id)
+        if validated_playlist_id in game.selected_playlist_ids:
+            game.selected_playlist_ids.clear()
+            game.selected_playlist_snapshots = ()
+            game.deck = None
+            game.deck_pointer = 0
+            game.original_deck_size = 0
+            game.deck_exhausted = False
+            game.skipped_deck_entries = ()
         self._validate_state_invariants(self._state)
         return game
 
     def start_game(
         self,
         requesting_browser_token: str,
-        resolved_playlists: Iterable[ResolvedPlaylist],
     ) -> GameSession:
         """Apply transition B (``LOBBY`` to ``ROUND_COMPLETE``).
 
-        ``resolved_playlists`` is the catalog/filesystem boundary: every item
-        supplies immutable playlist metadata plus tracks that an outer service
-        has already resolved and structurally validated. The aggregate is
-        prepared without mutation. Once preparation succeeds, transition facts
-        are committed to the one authoritative session before normal target-state
-        entry runs to completion as one serialized authoritative event.
+        The immutable deck was already prepared by playlist selection. Start
+        Game locks that exact playlist/deck and never rebuilds or reshuffles it.
         """
 
         self._reject_if_songmaster_recovery_active("Start Game")
@@ -507,17 +528,22 @@ class GameEngine:
         if game is None:  # pragma: no cover - established by the validation above
             raise DomainInvariantError("LOBBY requires an active game")
 
-        # Validate and prepare every expected failure point before committing any
-        # Start Game fact to the authoritative session.
-        playlists = self._validate_resolved_playlists(game, resolved_playlists)
         locked_playlist_ids = frozenset(game.selected_playlist_ids)
-        playlist_snapshots = tuple(playlist.snapshot for playlist in playlists)
-        # Transition-B-specific actions. build_deck owns the one and only
-        # shuffle; duration eligibility remains a ROUND_COMPLETE entry action.
-        deck = build_deck(
-            (playlist.tracks for playlist in playlists),
-            shuffle=self._shuffle,
+        playlist_snapshots = game.selected_playlist_snapshots
+        deck = game.deck
+        if deck is None:
+            raise NoPlaylistSelectedError(
+                "a prepared playlist deck is required before Start Game"
+            )
+        assessment = assess_remaining_deck_eligibility(
+            deck,
+            game.deck_pointer,
+            game.settings.playback_duration_seconds,
         )
+        if assessment.eligible_entries == 0:
+            raise StartGameNotAllowedError(
+                "Start Game requires at least one duration-eligible deck entry"
+            )
         started_at = self._clock()
         self._validate_prepared_start(
             locked_playlist_ids,
@@ -531,9 +557,6 @@ class GameEngine:
         # hidden by whole-aggregate rollback.
         game.selected_playlist_ids = locked_playlist_ids
         game.selected_playlist_snapshots = playlist_snapshots
-        game.deck = deck
-        game.deck_pointer = 0
-        game.original_deck_size = len(deck)
         game.playlist_selection_editable = False
         game.started_at = started_at
 
@@ -547,10 +570,9 @@ class GameEngine:
     ) -> tuple[str, ...]:
         """Validate Start Game preconditions without mutating live game state.
 
-        The application layer uses this narrow preflight before filesystem and
-        media inspection. ``start_game`` repeats it when committing transition B
-        so the domain engine remains authoritative if established facts changed.
-        Selected IDs are returned in deterministic order for resolution only.
+        ``start_game`` uses this check before committing transition B. The one
+        selected ID is returned for narrow application diagnostics only; no
+        playlist or deck resolution occurs during Start Game.
         """
 
         self._reject_if_songmaster_recovery_active("Start Game")
@@ -571,10 +593,25 @@ class GameEngine:
             )
         if not game.selected_playlist_ids:
             raise NoPlaylistSelectedError(
-                "at least one playlist must be selected before Start Game"
+                "one playlist must be selected before Start Game"
             )
 
         self._validate_state_invariants(GameState.LOBBY)
+        deck = game.deck
+        if deck is None:
+            raise NoPlaylistSelectedError(
+                "a prepared playlist deck is required before Start Game"
+            )
+        assessment = assess_remaining_deck_eligibility(
+            deck,
+            game.deck_pointer,
+            game.settings.playback_duration_seconds,
+        )
+        if assessment.eligible_entries == 0:
+            raise StartGameNotAllowedError(
+                "Start Game requires at least one duration-eligible deck entry"
+            )
+
         return tuple(sorted(game.selected_playlist_ids))
 
     def set_audio_preference(
@@ -621,15 +658,8 @@ class GameEngine:
         self,
         requesting_browser_token: str,
         proposed_settings: GameSettings,
-        *,
-        duration_warning_confirmation_token: UUID | None = None,
     ) -> GameSettingsMutationResult:
-        """Validate and atomically apply settings for future rounds only.
-
-        A proposal with advisory warning conditions is retained as an opaque
-        confirmation snapshot. No configured setting or deck fact changes
-        until that exact snapshot is confirmed while it is authoritative.
-        """
+        """Validate and atomically apply settings, then report eligibility."""
 
         self._reject_if_songmaster_recovery_active("game settings changes")
         if self._state not in {GameState.LOBBY, GameState.ROUND_COMPLETE}:
@@ -649,110 +679,30 @@ class GameEngine:
             )
 
         candidate = self._validated_game_settings(proposed_settings)
-        confirmation = game.pending_settings_confirmation
-        deck = game.deck
-        remaining_count = 0
-        ineligible_count = 0
-        if deck is not None:
-            remaining_entries = deck[game.deck_pointer :]
-            remaining_count = len(remaining_entries)
-            ineligible_count = sum(
-                not is_duration_eligible(
-                    entry.track, candidate.playback_duration_seconds
-                )
-                for entry in remaining_entries
+        assessment = None
+        if game.deck is not None:
+            assessment = assess_remaining_deck_eligibility(
+                game.deck,
+                game.deck_pointer,
+                candidate.playback_duration_seconds,
             )
-
-        warning_codes: list[str] = []
-        if (
-            deck is not None
-            and candidate.playback_duration_seconds
-            != game.settings.playback_duration_seconds
-            and ineligible_count * 2 > remaining_count
-        ):
-            warning_codes.append(DURATION_INELIGIBLE_MAJORITY_WARNING)
-        if (
-            candidate.playback_offset_seconds != game.settings.playback_offset_seconds
-            and candidate.playback_offset_seconds
-            > LARGE_PLAYBACK_OFFSET_WARNING_THRESHOLD_SECONDS
-        ):
-            warning_codes.append(LARGE_PLAYBACK_OFFSET_WARNING)
-        required_warnings = tuple(warning_codes)
-
-        if duration_warning_confirmation_token is not None:
-            if (
-                confirmation is None
-                or duration_warning_confirmation_token
-                != confirmation.confirmation_token
-                or candidate != confirmation.proposed_settings
-                or game.deck_pointer != confirmation.deck_pointer
-                or remaining_count != confirmation.remaining_song_count
-                or ineligible_count != confirmation.ineligible_song_count
-                or required_warnings != confirmation.warning_codes
-            ):
-                raise GameSettingsConfirmationStaleError(
-                    "the settings warning confirmation is stale"
-                )
-        elif required_warnings:
-            warning = DurationChangeWarning(
-                confirmation_token=uuid4(),
-                warning_codes=required_warnings,
-                remaining_song_count=(
-                    remaining_count
-                    if DURATION_INELIGIBLE_MAJORITY_WARNING in required_warnings
-                    else None
-                ),
-                ineligible_song_count=(
-                    ineligible_count
-                    if DURATION_INELIGIBLE_MAJORITY_WARNING in required_warnings
-                    else None
-                ),
-                playback_offset_seconds=(
-                    candidate.playback_offset_seconds
-                    if LARGE_PLAYBACK_OFFSET_WARNING in required_warnings
-                    else None
-                ),
-                playback_offset_warning_threshold_seconds=(
-                    LARGE_PLAYBACK_OFFSET_WARNING_THRESHOLD_SECONDS
-                    if LARGE_PLAYBACK_OFFSET_WARNING in required_warnings
-                    else None
-                ),
-            )
-            game.pending_settings_confirmation = PendingGameSettingsConfirmation(
-                confirmation_token=warning.confirmation_token,
-                proposed_settings=deepcopy(candidate),
-                deck_pointer=game.deck_pointer,
-                remaining_song_count=remaining_count,
-                ineligible_song_count=ineligible_count,
-                warning_codes=required_warnings,
-            )
-            return GameSettingsMutationResult(
-                applied=False,
-                settings=deepcopy(game.settings),
-                warning=warning,
-            )
-
         previous_settings = game.settings
-        previous_pointer = game.deck_pointer
         previous_exhausted = game.deck_exhausted
-        previous_skips = game.skipped_deck_entries
-        previous_confirmation = game.pending_settings_confirmation
         game.settings = candidate
-        game.pending_settings_confirmation = None
+        if assessment is not None:
+            game.deck_exhausted = assessment.eligible_entries == 0
         try:
-            if self._state is GameState.ROUND_COMPLETE:
-                self._enter_round_complete()
             self._validate_state_invariants(self._state)
         except Exception:
             game.settings = previous_settings
-            game.deck_pointer = previous_pointer
             game.deck_exhausted = previous_exhausted
-            game.skipped_deck_entries = previous_skips
-            game.pending_settings_confirmation = previous_confirmation
             raise
         return GameSettingsMutationResult(
             applied=True,
             settings=deepcopy(game.settings),
+            warning=(
+                None if assessment is None else self._eligibility_warning(assessment)
+            ),
         )
 
     @staticmethod
@@ -848,9 +798,9 @@ class GameEngine:
     ) -> PendingAudioPreparation | GameFinalizationResult:
         """Apply transition C or K from ``ROUND_COMPLETE``.
 
-        Candidate availability is established by ``ROUND_COMPLETE`` entry.
-        An available candidate takes C and returns its immutable preparation;
-        an exhausted deck takes K and returns frozen finalization facts.
+        Candidate availability is refreshed first because an intervening
+        settings change is read-only. An available candidate takes C and an
+        exhausted deck takes K.
         """
 
         self._reject_if_songmaster_recovery_active("Play Song")
@@ -870,9 +820,10 @@ class GameEngine:
                 "only the current connected Songmaster may request Play Song"
             )
 
-        # ROUND_COMPLETE entry already performed candidate scanning. Inspect
-        # only the established outcome; neither transition C nor K searches
-        # ahead. Exhaustion dispatches K before candidate/audio validation.
+        # A settings change may make entries under and after the pointer
+        # ineligible without consuming them. Establish the next candidate only
+        # when gameplay advances, preserving read-only settings assessment.
+        self._enter_round_complete()
         self._validate_state_invariants(GameState.ROUND_COMPLETE)
         deck = game.deck
         if deck is None:
@@ -2349,90 +2300,75 @@ class GameEngine:
         return playlist_id
 
     @staticmethod
-    def _validate_resolved_playlists(
+    def _validate_resolved_playlist(
         game: GameSession,
-        resolved_playlists: Iterable[ResolvedPlaylist],
-    ) -> tuple[ResolvedPlaylist, ...]:
-        try:
-            playlists = tuple(resolved_playlists)
-        except TypeError as error:
+        playlist: ResolvedPlaylist,
+    ) -> ResolvedPlaylist:
+        if not isinstance(playlist, ResolvedPlaylist):
             raise InvalidResolvedPlaylistError(
-                "resolved_playlists must be iterable"
-            ) from error
-
-        supplied_ids: list[str] = []
-        for playlist in playlists:
-            if not isinstance(playlist, ResolvedPlaylist):
-                raise InvalidResolvedPlaylistError(
-                    "each resolved playlist must be a ResolvedPlaylist"
-                )
-            snapshot = playlist.snapshot
-            if not isinstance(snapshot, SelectedPlaylistSnapshot):
-                raise InvalidResolvedPlaylistError(
-                    "resolved playlist metadata must be a SelectedPlaylistSnapshot"
-                )
-            if (
-                not isinstance(snapshot.playlist_id, str)
-                or not snapshot.playlist_id.strip()
-            ):
-                raise InvalidResolvedPlaylistError(
-                    "playlist snapshot IDs must be non-empty strings"
-                )
-            if (
-                not isinstance(snapshot.playlist_name, str)
-                or not snapshot.playlist_name
-            ):
-                raise InvalidResolvedPlaylistError(
-                    "playlist snapshot names must be non-empty strings"
-                )
-            if not isinstance(snapshot.playlist_created_at, datetime):
-                raise InvalidResolvedPlaylistError(
-                    "playlist snapshot creation times must be datetimes"
-                )
-            if not isinstance(playlist.tracks, tuple):
-                raise InvalidResolvedPlaylistError(
-                    "resolved playlist tracks must be an immutable tuple"
-                )
-            if (
-                isinstance(snapshot.playlist_song_count, bool)
-                or not isinstance(snapshot.playlist_song_count, int)
-                or snapshot.playlist_song_count < len(playlist.tracks)
-            ):
-                raise InvalidResolvedPlaylistError(
-                    "playlist song count cannot be smaller than resolved track count"
-                )
-            supplied_ids.append(snapshot.playlist_id)
-            for track in playlist.tracks:
-                if not isinstance(track, TrackReference):
-                    raise InvalidResolvedPlaylistError(
-                        "resolved playlist tracks must be TrackReference values"
-                    )
-                if (
-                    isinstance(track.track_id, bool)
-                    or not isinstance(track.track_id, int)
-                    or track.track_id <= 0
-                ):
-                    raise InvalidResolvedPlaylistError(
-                        "resolved track IDs must be positive integers"
-                    )
-                try:
-                    # This validates the duration without using eligibility as a
-                    # Start Game filter; short tracks remain in the deck.
-                    is_duration_eligible(track, game.settings.playback_duration_seconds)
-                except (TypeError, ValueError) as error:
-                    raise InvalidResolvedPlaylistError(
-                        "resolved tracks must have valid positive durations"
-                    ) from error
-
-        if len(supplied_ids) != len(set(supplied_ids)):
-            raise InvalidResolvedPlaylistError(
-                "each selected playlist must be resolved exactly once"
+                "playlist selection requires one ResolvedPlaylist"
             )
-        if set(supplied_ids) != set(game.selected_playlist_ids):
+        snapshot = playlist.snapshot
+        if not isinstance(snapshot, SelectedPlaylistSnapshot):
             raise InvalidResolvedPlaylistError(
-                "resolved playlist IDs must exactly match selected playlist IDs"
+                "resolved playlist metadata must be a SelectedPlaylistSnapshot"
             )
-        return playlists
+        if not isinstance(snapshot.playlist_id, str) or not snapshot.playlist_id.strip():
+            raise InvalidResolvedPlaylistError(
+                "playlist snapshot IDs must be non-empty strings"
+            )
+        if not isinstance(snapshot.playlist_name, str) or not snapshot.playlist_name:
+            raise InvalidResolvedPlaylistError(
+                "playlist snapshot names must be non-empty strings"
+            )
+        if not isinstance(snapshot.playlist_created_at, datetime):
+            raise InvalidResolvedPlaylistError(
+                "playlist snapshot creation times must be datetimes"
+            )
+        if not isinstance(playlist.tracks, tuple):
+            raise InvalidResolvedPlaylistError(
+                "resolved playlist tracks must be an immutable tuple"
+            )
+        if (
+            isinstance(snapshot.playlist_song_count, bool)
+            or not isinstance(snapshot.playlist_song_count, int)
+            or snapshot.playlist_song_count < len(playlist.tracks)
+        ):
+            raise InvalidResolvedPlaylistError(
+                "playlist song count cannot be smaller than resolved track count"
+            )
+        for track in playlist.tracks:
+            if not isinstance(track, TrackReference):
+                raise InvalidResolvedPlaylistError(
+                    "resolved playlist tracks must be TrackReference values"
+                )
+            if (
+                isinstance(track.track_id, bool)
+                or not isinstance(track.track_id, int)
+                or track.track_id <= 0
+            ):
+                raise InvalidResolvedPlaylistError(
+                    "resolved track IDs must be positive integers"
+                )
+            try:
+                is_duration_eligible(track, game.settings.playback_duration_seconds)
+            except (TypeError, ValueError) as error:
+                raise InvalidResolvedPlaylistError(
+                    "resolved tracks must have valid positive durations"
+                ) from error
+        return playlist
+
+    @staticmethod
+    def _eligibility_warning(
+        assessment: RemainingDeckEligibility,
+    ) -> EligibilityWarning | None:
+        if assessment.ineligible_entries == 0:
+            return None
+        return EligibilityWarning(
+            total_remaining_entries=assessment.total_remaining_entries,
+            ineligible_entries=assessment.ineligible_entries,
+            eligible_entries=assessment.eligible_entries,
+        )
 
     @staticmethod
     def _validate_prepared_start(
@@ -2517,11 +2453,6 @@ class GameEngine:
     def _transition_to(self, target: GameState) -> None:
         """Enter a target state and execute its entry actions and invariants."""
 
-        if self._active_game is not None and target not in {
-            GameState.LOBBY,
-            GameState.ROUND_COMPLETE,
-        }:
-            self._active_game.pending_settings_confirmation = None
         self._state = target
         self._enter_state(target)
         self._validate_state_invariants(target)
@@ -3008,14 +2939,10 @@ class GameEngine:
             raise DomainInvariantError(
                 "LOBBY selected playlist IDs must be a mutable set of non-empty strings"
             )
-        if game.deck is not None:
-            raise DomainInvariantError("LOBBY cannot have an immutable deck")
+        if len(game.selected_playlist_ids) > 1:
+            raise DomainInvariantError("LOBBY permits at most one selected playlist")
         if isinstance(game.deck_pointer, bool) or game.deck_pointer != 0:
             raise DomainInvariantError("LOBBY deck pointer must be zero")
-        if isinstance(game.original_deck_size, bool) or game.original_deck_size != 0:
-            raise DomainInvariantError("LOBBY original deck size must be zero")
-        if game.deck_exhausted is not False:
-            raise DomainInvariantError("LOBBY deck cannot be exhausted")
         if game.skipped_deck_entries != ():
             raise DomainInvariantError("LOBBY cannot have skipped deck entries")
         if game.started_at is not None:
@@ -3024,8 +2951,60 @@ class GameEngine:
             raise DomainInvariantError("LOBBY cannot have game finalization facts")
         if game.final_standings != ():
             raise DomainInvariantError("LOBBY cannot have final standings")
-        if game.selected_playlist_snapshots != ():
-            raise DomainInvariantError("LOBBY cannot have selected-playlist snapshots")
+        if not game.selected_playlist_ids:
+            if game.deck is not None:
+                raise DomainInvariantError(
+                    "LOBBY without a selected playlist cannot have a prepared deck"
+                )
+            if (
+                isinstance(game.original_deck_size, bool)
+                or game.original_deck_size != 0
+                or game.deck_exhausted is not False
+            ):
+                raise DomainInvariantError(
+                    "LOBBY without a deck requires zero size and no exhaustion"
+                )
+            if game.selected_playlist_snapshots != ():
+                raise DomainInvariantError(
+                    "LOBBY without a selection cannot have playlist metadata"
+                )
+        else:
+            deck = game.deck
+            if not isinstance(deck, tuple) or not deck:
+                raise DomainInvariantError(
+                    "LOBBY selection requires a non-empty immutable prepared deck"
+                )
+            if game.original_deck_size != len(deck):
+                raise DomainInvariantError(
+                    "LOBBY original deck size must match the prepared deck"
+                )
+            for expected_position, entry in enumerate(deck, start=1):
+                if (
+                    not isinstance(entry, DeckEntry)
+                    or entry.original_position != expected_position
+                    or not isinstance(entry.track, TrackReference)
+                ):
+                    raise DomainInvariantError(
+                        "LOBBY prepared deck must have immutable consecutive entries"
+                    )
+            snapshots = game.selected_playlist_snapshots
+            if (
+                len(snapshots) != 1
+                or not isinstance(snapshots[0], SelectedPlaylistSnapshot)
+                or snapshots[0].playlist_id not in game.selected_playlist_ids
+            ):
+                raise DomainInvariantError(
+                    "LOBBY playlist metadata must match its single selection"
+                )
+            assessment = assess_remaining_deck_eligibility(
+                deck,
+                game.deck_pointer,
+                game.settings.playback_duration_seconds,
+            )
+            if game.deck_exhausted is not (assessment.eligible_entries == 0):
+                raise DomainInvariantError(
+                    "LOBBY deck availability must match duration eligibility"
+                )
         if game.active_round is not None:
             raise DomainInvariantError("LOBBY cannot have an active round")
         if game.round_termination is not None:
@@ -3248,11 +3227,12 @@ class GameEngine:
             raise DomainInvariantError(
                 f"{state_name} deck pointer must be within the immutable deck"
             )
-        if not isinstance(game.selected_playlist_ids, frozenset) or not (
-            game.selected_playlist_ids
+        if (
+            not isinstance(game.selected_playlist_ids, frozenset)
+            or len(game.selected_playlist_ids) != 1
         ):
             raise DomainInvariantError(
-                f"{state_name} requires a non-empty locked playlist selection"
+                f"{state_name} requires exactly one locked playlist selection"
             )
         if any(
             not isinstance(playlist_id, str) or not playlist_id.strip()
@@ -3501,19 +3481,14 @@ class GameEngine:
             )
         if not isinstance(game.deck_exhausted, bool):
             raise DomainInvariantError("deck exhaustion must be boolean")
-        selection = select_deck_candidate(
+        assessment = assess_remaining_deck_eligibility(
             deck,
             game.deck_pointer,
             game.settings.playback_duration_seconds,
         )
-        if selection.skipped_entries:
+        if game.deck_exhausted is not (assessment.eligible_entries == 0):
             raise DomainInvariantError(
-                "ROUND_COMPLETE pointer must already identify an eligible candidate "
-                "or exhaustion"
-            )
-        if game.deck_exhausted is not selection.exhausted:
-            raise DomainInvariantError(
-                "deck exhaustion must agree with the established candidate selection"
+                "deck exhaustion must agree with remaining duration eligibility"
             )
 
     def _validate_audio_preparing_invariants(self) -> None:

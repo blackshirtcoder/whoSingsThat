@@ -118,8 +118,8 @@ def game_engine(
     for index, token in enumerate(contestants, start=1):
         engine.join_game(token, f"Player {index}")
     if started:
-        engine.select_playlist("sm", "playlist")
-        engine.start_game("sm", (playlist(),))
+        engine.select_playlist("sm", playlist())
+        engine.start_game("sm")
     return engine, monotonic_clock
 
 

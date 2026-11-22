@@ -1,5 +1,7 @@
 """Minimal in-memory domain models for a Who Sings That? game."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
@@ -150,41 +152,29 @@ class GameSettings:
 
 
 @dataclass(frozen=True, slots=True)
-class DurationChangeWarning:
-    """Safe confirmation facts for a settings proposal that was not applied.
+class EligibilityWarning:
+    """Answer-safe informational counts for duration-ineligible deck entries."""
 
-    The historical name is retained because duration eligibility was the first
-    warning condition.  ``warning_codes`` makes the token cover every advisory
-    condition identified for the proposal.
-    """
-
-    confirmation_token: UUID
-    warning_codes: tuple[str, ...]
-    remaining_song_count: int | None = None
-    ineligible_song_count: int | None = None
-    playback_offset_seconds: int | None = None
-    playback_offset_warning_threshold_seconds: int | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class PendingGameSettingsConfirmation:
-    """Internal snapshot binding an opaque confirmation to authoritative facts."""
-
-    confirmation_token: UUID
-    proposed_settings: GameSettings
-    deck_pointer: int
-    remaining_song_count: int
-    ineligible_song_count: int
-    warning_codes: tuple[str, ...]
+    total_remaining_entries: int
+    ineligible_entries: int
+    eligible_entries: int
 
 
 @dataclass(frozen=True, slots=True)
 class GameSettingsMutationResult:
-    """Outcome of an authoritative settings proposal or confirmation."""
+    """Outcome of an authoritative settings change."""
 
     applied: bool
     settings: GameSettings
-    warning: DurationChangeWarning | None = None
+    warning: EligibilityWarning | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PlaylistSelectionMutationResult:
+    """Outcome of atomically replacing the selected playlist and prepared deck."""
+
+    game: GameSession
+    warning: EligibilityWarning | None = None
 
 
 @dataclass(slots=True)
@@ -330,7 +320,7 @@ class VoidedRound:
 
 @dataclass(frozen=True, slots=True)
 class SelectedPlaylistSnapshot:
-    """Immutable playlist metadata captured when a game starts."""
+    """Immutable playlist metadata captured when its deck is prepared."""
 
     playlist_id: str
     playlist_name: str
@@ -343,8 +333,8 @@ class ResolvedPlaylist:
     """A selected playlist's immutable metadata and resolved valid tracks.
 
     Catalog lookup, filesystem checks, and structural media validation happen
-    outside the domain engine. Start Game accepts their already-resolved result
-    through this value object.
+    outside the domain engine. Playlist selection accepts the already-resolved
+    result through this value object.
     """
 
     snapshot: SelectedPlaylistSnapshot
@@ -508,7 +498,6 @@ class GameSession:
     settings: GameSettings
     members: dict[str, GameMember]
     songmaster_browser_token: str
-    pending_settings_confirmation: PendingGameSettingsConfirmation | None = None
     songmaster_recovery: SongmasterRecovery | None = None
     last_songmaster_recovery_outcome: SongmasterRecoveryOutcome | None = None
     songmaster_events: tuple[SongmasterEvent, ...] = ()

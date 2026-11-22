@@ -7,7 +7,7 @@ from random import shuffle as random_shuffle
 
 
 class EmptyDeckError(ValueError):
-    """Raised when selected playlists contain no unique tracks."""
+    """Raised when a selected playlist contains no unique tracks."""
 
 
 @dataclass(frozen=True, slots=True)

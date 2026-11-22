@@ -25,6 +25,7 @@ def test_production_and_diagnostic_routes_are_registered(tmp_path: Path) -> None
     static = Path("src/who_sings_that/web/static")
     production = (static / "index.html").read_text(encoding="utf-8")
     stylesheet = (static / "production.css").read_text(encoding="utf-8")
+    production_entry = (static / "production.js").read_text(encoding="utf-8")
     production_javascript = (static / "production-ui.js").read_text(encoding="utf-8")
     music_output = (static / "music-output.js").read_text(encoding="utf-8")
     sound_manager = (static / "notification-sounds.js").read_text(encoding="utf-8")
@@ -57,7 +58,18 @@ def test_production_and_diagnostic_routes_are_registered(tmp_path: Path) -> None
     for color in ("#f3b84b", "#22c55e", "#facc15", "#ef4444"):
         assert color in stylesheet.lower()
     assert "class ProductionApp" in production_javascript
-    assert "duration_warning_confirmation_token" in production_javascript
+    assert "duration_warning_confirmation_token" not in production_javascript
+    assert "Understood" in production
+    assert 'role="radiogroup"' in production
+    assert "Choose a playlist for this game." in production
+    assert "Choose one or more playlists" not in production
+    assert ".app-shell.has-bottom-message" in stylesheet
+    assert 'href="/static/production.css?v=2"' in production
+    assert 'src="/static/production.js?v=2"' in production
+    assert 'from "./production-ui.js?v=2"' in production_entry
+    assert ".participant-state .participant-role.songmaster" in stylesheet
+    assert ".participant-state .connection-state.online" in stylesheet
+    assert ".music-output-indicator" in stylesheet
     assert "confirmOutputFromDedicatedCheck" in music_output
     assert "set_audio_capability" in music_output
     assert "AUDIO_READY_SOUND_URL" in music_output
