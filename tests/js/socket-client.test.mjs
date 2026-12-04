@@ -94,6 +94,17 @@ test("identity token persists but is never manufactured as a connection ID", asy
   client.disconnect();
 });
 
+test("last-used player name is a separate editable convenience", async () => {
+  const { client, storage } = await connectedClient();
+  client.rememberPlayerName("Alice");
+  assert.equal(client.lastPlayerName, "Alice");
+  assert.equal(storage.getItem(storageKeysForTests.name), "Alice");
+  assert.notEqual(storage.getItem(storageKeysForTests.token), "Alice");
+  client.rememberPlayerName("Eve");
+  assert.equal(client.lastPlayerName, "Eve");
+  client.disconnect();
+});
+
 test("command results correlate correctly even when replies are reversed", async () => {
   const { client, socket } = await connectedClient();
   const firstPromise = client.sendCommand("first", {});

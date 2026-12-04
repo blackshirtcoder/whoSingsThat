@@ -35,6 +35,8 @@ from .models import (
     HistoricalSongmasterEvent,
     InvalidPlayerNameError,
     PendingAudioPreparation,
+    PlayerNameAvailability,
+    PlayerNameEvaluation,
     PlaylistSelectionMutationResult,
     ResolvedPlaylist,
     RoundTermination,
@@ -97,6 +99,10 @@ class InvalidDisconnectRequestError(GameEngineError, ValueError):
 
 class DuplicatePlayerNameError(GameEngineError, ValueError):
     """Raised when a new member requests a name reserved by another member."""
+
+
+class PlayerSwitchNotAllowedError(GameEngineError):
+    """Raised when a browser cannot leave its selected member safely."""
 
 
 class UnknownGameMemberError(GameEngineError):
@@ -376,6 +382,7 @@ class GameEngine:
         # published only once every request value and generated fact is available.
         creator = GameMember(
             browser_token=token,
+            browser_identity_token=token,
             display_name=normalized_name,
             name_uniqueness_key=player_name_uniqueness_key(normalized_name),
             public_participant_id=self._new_public_participant_id(),
@@ -388,6 +395,7 @@ class GameEngine:
             created_at=created_at,
             settings=deepcopy(self._installation_defaults),
             members={token: creator},
+            active_membership_by_browser={token: token},
             songmaster_browser_token=token,
             songmaster_events=(
                 SongmasterEvent(
@@ -2051,12 +2059,11 @@ class GameEngine:
         connection_changed: bool = True,
         resume_indefinite_as_songmaster: bool = False,
     ) -> GameMember:
-        """Join or reconnect to a lobby or started game.
+        """Select, join, or reconnect one browser-associated game member.
 
-        A token already in this game reconnects that exact member without
-        requiring a display name. If a name is supplied for an existing token,
-        it is ignored because the stored game-local identity is authoritative.
-        A new token must supply a valid, unique display name.
+        A browser may own several memberships in one game. A name deliberately
+        selects an associated member case-insensitively or creates a new member;
+        omitting it reconnects only the browser's last active selection.
 
         This is an internal membership operation, not a state transition.
         ``connection_changed`` is supplied by the serialized application
@@ -2064,13 +2071,56 @@ class GameEngine:
         reset its connection-specific audio capability.
         """
 
-        game = self._game_for_membership_operation(allow_finished=False)
-        token = self._validate_browser_token(
+        game = self._game_for_membership_operation(allow_finished=True)
+        identity_token = self._validate_browser_token(
             browser_token, error_type=InvalidJoinGameRequestError
         )
+        prior_token = game.active_membership_by_browser.get(identity_token)
 
-        existing_member = game.members.get(token)
+        if display_name is None:
+            if prior_token is None:
+                raise InvalidJoinGameRequestError(
+                    "display_name is required for a new browser identity"
+                )
+            existing_member = game.members.get(prior_token)
+            if existing_member is None:  # pragma: no cover - invariant protected
+                raise DomainInvariantError("active browser membership is missing")
+        else:
+            normalized_input = normalize_player_name(display_name)
+            evaluation = self.evaluate_player_name(identity_token, normalized_input)
+            if (
+                self._state is GameState.FINISHED
+                and evaluation.availability is not PlayerNameAvailability.RETURNING
+            ):
+                raise MembershipOperationNotAllowedError(
+                    "new membership is not accepted after the game has finished"
+                )
+            if (
+                prior_token == game.songmaster_browser_token
+                and evaluation.member_browser_token != prior_token
+            ):
+                raise PlayerSwitchNotAllowedError(
+                    "Transfer the Songmaster role to another connected player before switching players."
+                )
+            if evaluation.availability is PlayerNameAvailability.UNAVAILABLE:
+                if evaluation.member_browser_token is not None:
+                    raise DuplicatePlayerNameError(
+                        "display_name is already reserved in the active game"
+                    )
+                raise InvalidJoinGameRequestError(evaluation.message)
+            if evaluation.availability is PlayerNameAvailability.RETURNING:
+                member_token = evaluation.member_browser_token
+                if member_token is None:  # pragma: no cover - value invariant
+                    raise DomainInvariantError("returning evaluation requires a member")
+                existing_member = game.members[member_token]
+            else:
+                existing_member = None
+
         if existing_member is not None:
+            token = existing_member.browser_token
+            if prior_token != token:
+                self._disconnect_prior_browser_selection(game, identity_token, token)
+                game.active_membership_by_browser[identity_token] = token
             if not connection_changed:
                 self._validate_state_invariants(self._state)
                 return existing_member
@@ -2092,10 +2142,12 @@ class GameEngine:
                 raise
             return existing_member
 
-        if display_name is None:
-            raise InvalidJoinGameRequestError(
-                "display_name is required for a new browser_token"
+        if self._state is GameState.FINISHED:
+            raise MembershipOperationNotAllowedError(
+                "new membership is not accepted after the game has finished"
             )
+        if display_name is None:  # pragma: no cover - handled above
+            raise DomainInvariantError("new membership requires a display name")
         normalized_name = normalize_player_name(display_name)
         name_key = player_name_uniqueness_key(normalized_name)
         if any(
@@ -2105,11 +2157,25 @@ class GameEngine:
                 "display_name is already reserved in the active game"
             )
 
+        token = (
+            identity_token
+            if prior_token is None and identity_token not in game.members
+            else self._new_game_member_token(game)
+        )
+        public_participant_id = self._new_public_participant_id()
+        if any(
+            member.public_participant_id == public_participant_id
+            for member in game.members.values()
+        ):
+            raise DomainInvariantError(
+                "generated public participant ID is already in use"
+            )
         new_member = GameMember(
             browser_token=token,
+            browser_identity_token=identity_token,
             display_name=normalized_name,
             name_uniqueness_key=name_key,
-            public_participant_id=self._new_public_participant_id(),
+            public_participant_id=public_participant_id,
             join_order=max(
                 (member.join_order for member in game.members.values()),
                 default=-1,
@@ -2118,15 +2184,133 @@ class GameEngine:
             committed_score=0,
             connected=True,
         )
+        self._disconnect_prior_browser_selection(game, identity_token, None)
         game.members[token] = new_member
+        game.active_membership_by_browser[identity_token] = token
         try:
             if resume_indefinite_as_songmaster:
                 self.resume_indefinite_songmaster_recovery(token)
             self._validate_state_invariants(self._state)
         except Exception:
             del game.members[token]
+            if prior_token is None:
+                game.active_membership_by_browser.pop(identity_token, None)
+            else:
+                game.active_membership_by_browser[identity_token] = prior_token
             raise
         return new_member
+
+    def evaluate_player_name(
+        self,
+        browser_identity_token: str,
+        display_name: str,
+    ) -> PlayerNameEvaluation:
+        """Classify a deliberate name without changing membership or connection."""
+
+        game = self._game_for_membership_operation(allow_finished=True)
+        identity_token = self._validate_browser_token(
+            browser_identity_token,
+            error_type=InvalidJoinGameRequestError,
+        )
+        try:
+            normalized_name = normalize_player_name(display_name)
+            name_key = player_name_uniqueness_key(normalized_name)
+        except (InvalidPlayerNameError, TypeError) as error:
+            return PlayerNameEvaluation(
+                PlayerNameAvailability.UNAVAILABLE,
+                None,
+                str(error).replace("display_name", "The player name"),
+            )
+
+        match = next(
+            (
+                member
+                for member in game.members.values()
+                if member.name_uniqueness_key == name_key
+            ),
+            None,
+        )
+        active_token = game.active_membership_by_browser.get(identity_token)
+        if (
+            active_token == game.songmaster_browser_token
+            and (match is None or match.browser_token != active_token)
+        ):
+            return PlayerNameEvaluation(
+                PlayerNameAvailability.UNAVAILABLE,
+                normalized_name if match is None else match.display_name,
+                "Transfer the Songmaster role to another connected player before switching players.",
+                None if match is None else match.browser_token,
+            )
+        if match is not None:
+            if self._member_browser_identity(match) == identity_token:
+                return PlayerNameEvaluation(
+                    PlayerNameAvailability.RETURNING,
+                    match.display_name,
+                    f"Return as {match.display_name}, keeping the existing score.",
+                    match.browser_token,
+                )
+            return PlayerNameEvaluation(
+                PlayerNameAvailability.UNAVAILABLE,
+                match.display_name,
+                "That name belongs to another player in this game.",
+                match.browser_token,
+            )
+        if self._state is GameState.FINISHED:
+            return PlayerNameEvaluation(
+                PlayerNameAvailability.UNAVAILABLE,
+                normalized_name,
+                "This game has finished, so new players cannot join.",
+            )
+        return PlayerNameEvaluation(
+            PlayerNameAvailability.NEW,
+            normalized_name,
+            f"{normalized_name} will join as a new player with zero points.",
+        )
+
+    def active_member_for_browser(self, browser_identity_token: str) -> GameMember:
+        """Resolve the last deliberately selected member for automatic reconnect."""
+
+        game = self._game_for_membership_operation(allow_finished=True)
+        identity_token = self._validate_browser_token(
+            browser_identity_token,
+            error_type=InvalidJoinGameRequestError,
+        )
+        member_token = game.active_membership_by_browser.get(identity_token)
+        member = None if member_token is None else game.members.get(member_token)
+        if member is None:
+            raise UnknownGameMemberError(
+                "browser identity has no membership in the active game"
+            )
+        return member
+
+    def _disconnect_prior_browser_selection(
+        self,
+        game: GameSession,
+        browser_identity_token: str,
+        selected_member_token: str | None,
+    ) -> None:
+        prior_token = game.active_membership_by_browser.get(browser_identity_token)
+        if prior_token is None or prior_token == selected_member_token:
+            return
+        prior = game.members[prior_token]
+        if not prior.connected:
+            return
+        if prior_token == game.songmaster_browser_token:
+            raise PlayerSwitchNotAllowedError(
+                "Transfer the Songmaster role to another connected player before switching players."
+            )
+        self.disconnect_member(prior_token)
+
+    @staticmethod
+    def _member_browser_identity(member: GameMember) -> str:
+        return member.browser_identity_token or member.browser_token
+
+    @staticmethod
+    def _new_game_member_token(game: GameSession) -> str:
+        while True:
+            token = uuid4().hex
+            if token not in game.members:
+                return token
 
     def disconnect_member(self, browser_token: str) -> GameMember:
         """Mark a contestant disconnected without removing membership.
@@ -3040,6 +3224,7 @@ class GameEngine:
         name_keys: set[str] = set()
         join_orders: set[int] = set()
         public_ids: set[UUID] = set()
+        connected_browser_identities: set[str] = set()
         for member in game.members.values():
             try:
                 normalized_name = normalize_player_name(member.display_name)
@@ -3094,6 +3279,17 @@ class GameEngine:
                 raise DomainInvariantError(
                     "a disconnected member cannot retain usable browser audio"
                 )
+            browser_identity = GameEngine._member_browser_identity(member)
+            if not browser_identity:
+                raise DomainInvariantError(
+                    "game members must retain a browser association"
+                )
+            if member.connected and browser_identity in connected_browser_identities:
+                raise DomainInvariantError(
+                    "one browser cannot have two connected game members"
+                )
+            if member.connected:
+                connected_browser_identities.add(browser_identity)
             if (
                 isinstance(member.committed_score, bool)
                 or not isinstance(member.committed_score, int)
@@ -3101,6 +3297,16 @@ class GameEngine:
             ):
                 raise DomainInvariantError(
                     "game member committed score must be a non-negative integer"
+                )
+        for browser_identity, member_token in game.active_membership_by_browser.items():
+            member = game.members.get(member_token)
+            if (
+                not browser_identity
+                or member is None
+                or GameEngine._member_browser_identity(member) != browser_identity
+            ):
+                raise DomainInvariantError(
+                    "active browser selections must reference associated members"
                 )
         songmaster_count = sum(
             member.browser_token == game.songmaster_browser_token

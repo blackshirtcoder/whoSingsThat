@@ -1,7 +1,8 @@
 import {
   ToastMessageCenter,
   participantElement,
-} from "/src/who_sings_that/web/static/production-ui.js?v=2";
+  playerNamePresentation,
+} from "/src/who_sings_that/web/static/production-ui.js?v=4";
 
 const fixture = document.querySelector("#fixture");
 const results = document.querySelector("#results");
@@ -55,11 +56,33 @@ function checkComputedRosterColors() {
   assertEqual(contestant.querySelector(".music-output-indicator"), null, "unconfirmed output has no diamond");
 }
 
+function checkSharedBrowserNameWorkflow() {
+  const returning = playerNamePresentation({
+    availability: "returning",
+    display_name: "Alice",
+    message: "Existing score restored.",
+  }, "aLIcE");
+  const joining = playerNamePresentation({
+    availability: "new",
+    display_name: "Eve",
+    message: "Starts at zero.",
+  }, "Eve");
+  const unavailable = playerNamePresentation({
+    availability: "unavailable",
+    display_name: "Alice",
+    message: "That name belongs to another browser.",
+  }, "Alice");
+  assertEqual(returning.label, "Return as Alice", "returning action label");
+  assertEqual(joining.label, "Join as Eve", "new-player action label");
+  assertEqual(unavailable.actionable, false, "unavailable player is not actionable");
+}
+
 try {
   checkNativeWindowTimers();
   checkComputedRosterColors();
+  checkSharedBrowserNameWorkflow();
   results.className = "pass";
-  results.textContent = "PASS: native timers and computed roster colors";
+  results.textContent = "PASS: native timers, roster colors, and shared-browser name workflow";
   document.title = "WST browser regressions: PASS";
 } catch (error) {
   results.className = "fail";

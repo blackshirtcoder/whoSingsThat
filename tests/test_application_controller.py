@@ -22,6 +22,7 @@ from who_sings_that.application import (
     JoinGameRequest,
     MemberDisconnectedEvent,
     PlaySongRequest,
+    RegisterConnectionRequest,
     SelectPlaylistRequest,
     SetAudioPreferenceRequest,
     StaleGameSessionError,
@@ -45,9 +46,143 @@ from who_sings_that.domain import (
     GameEngine,
     GameSession,
     GameState,
+    PlayerSwitchNotAllowedError,
     StartGameNotAllowedError,
     UnauthorizedPlaylistSelectionError,
 )
+
+
+@pytest.mark.asyncio
+async def test_shared_browser_switches_members_without_transferring_score_or_connection(
+    controller_storage: tuple[Engine, Path],
+) -> None:
+    controller = make_controller(controller_storage)
+    await controller.start()
+    try:
+        game = await create_game(controller)
+        alice = await controller.submit_request(
+            JoinGameRequest("shared-browser", "alice-connection", "Alice")
+        )
+        alice.committed_score = 250
+
+        eve = await controller.submit_request(
+            JoinGameRequest("shared-browser", "eve-connection", "Eve")
+        )
+        assert eve.browser_token != alice.browser_token
+        assert eve.committed_score == 0
+        assert alice.committed_score == 250
+        assert alice.connected is False
+        assert not controller.connection_registry.is_current(
+            game.game_session_id, alice.browser_token, "alice-connection"
+        )
+
+        returned = await controller.submit_request(
+            JoinGameRequest("shared-browser", "alice-return", "aLIcE")
+        )
+        assert returned is alice
+        assert returned.display_name == "Alice"
+        assert returned.committed_score == 250
+        assert eve.connected is False
+        assert controller.connection_registry.is_current(
+            game.game_session_id, alice.browser_token, "alice-return"
+        )
+        projection, recipient = controller.projection_for_game_member(
+            game.game_session_id,
+            alice.browser_token,
+        )
+        projected_alice = next(
+            participant
+            for participant in projection.public.participants
+            if participant.public_participant_id
+            == recipient.recipient.public_participant_id
+        )
+        assert projected_alice.committed_score == 250
+
+        automatic = await controller.submit_request(
+            RegisterConnectionRequest(
+                game.game_session_id,
+                "shared-browser",
+                "automatic-reconnect",
+                browser_identity_token="shared-browser",
+            )
+        )
+        assert automatic.browser_token == alice.browser_token
+        assert controller.connection_registry.is_current(
+            game.game_session_id, alice.browser_token, "automatic-reconnect"
+        )
+        assert len(game.members) == 3
+    finally:
+        await controller.stop()
+
+
+@pytest.mark.asyncio
+async def test_shared_browser_rapid_switches_leave_exactly_one_member_connected(
+    controller_storage: tuple[Engine, Path],
+) -> None:
+    controller = make_controller(controller_storage)
+    await controller.start()
+    try:
+        game = await create_game(controller)
+        alice = await controller.submit_request(
+            JoinGameRequest("shared-browser", "alice-connection", "Alice")
+        )
+        eve = await controller.submit_request(
+            JoinGameRequest("shared-browser", "eve-connection", "Eve")
+        )
+
+        await asyncio.gather(
+            controller.submit_request(
+                JoinGameRequest("shared-browser", "switch-alice", "Alice")
+            ),
+            controller.submit_request(
+                JoinGameRequest("shared-browser", "switch-eve", "Eve")
+            ),
+        )
+
+        associated = [
+            member
+            for member in game.members.values()
+            if member.browser_identity_token == "shared-browser"
+        ]
+        assert {member.browser_token for member in associated} == {
+            alice.browser_token,
+            eve.browser_token,
+        }
+        assert sum(member.connected for member in associated) == 1
+        active_token = game.active_membership_by_browser["shared-browser"]
+        assert game.members[active_token].connected is True
+        assert controller.connection_registry.current_connection_id(
+            game.game_session_id, active_token
+        ) == "switch-eve"
+    finally:
+        await controller.stop()
+
+
+@pytest.mark.asyncio
+async def test_songmaster_browser_must_transfer_role_before_switching_player(
+    controller_storage: tuple[Engine, Path],
+) -> None:
+    controller = make_controller(controller_storage)
+    await controller.start()
+    try:
+        game = await create_game(controller)
+        with pytest.raises(PlayerSwitchNotAllowedError, match="Transfer"):
+            await controller.submit_request(
+                JoinGameRequest(
+                    "songmaster-token",
+                    "replacement-player-connection",
+                    "Eve",
+                )
+            )
+        assert list(game.members) == ["songmaster-token"]
+        assert game.songmaster.connected is True
+        assert controller.connection_registry.is_current(
+            game.game_session_id,
+            "songmaster-token",
+            "songmaster-connection",
+        )
+    finally:
+        await controller.stop()
 from who_sings_that.domain.engine import UnauthorizedPlaySongError
 
 GAME_ID = UUID("12345678-1234-5678-1234-567812345678")

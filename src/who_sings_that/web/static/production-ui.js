@@ -1,8 +1,8 @@
-import { AudioCommandRouter } from "./audio-protocol.js";
-import { BrowserAudioPlayer } from "./audio-player.js";
-import { MusicOutputWorkflow } from "./music-output.js";
-import { NotificationSoundManager } from "./notification-sounds.js";
-import { CommandError, WstSocketClient } from "./socket-client.js";
+import { AudioCommandRouter } from "./audio-protocol.js?v=4";
+import { BrowserAudioPlayer } from "./audio-player.js?v=4";
+import { MusicOutputWorkflow } from "./music-output.js?v=4";
+import { NotificationSoundManager } from "./notification-sounds.js?v=4";
+import { CommandError, WstSocketClient } from "./socket-client.js?v=4";
 
 const ACTION_SOUNDS = Object.freeze({
   connect: "connected",
@@ -92,11 +92,11 @@ export class LocalActionCoordinator {
     );
   }
 
-  join(displayName) {
+  join(displayName, { returning = false } = {}) {
     return this._run(
       "join",
       () => this.socket.sendCommand("join_game", { display_name: displayName }),
-      "Welcome. You joined the game.",
+      returning ? "Welcome back. Your player and score were restored." : "Welcome. You joined the game.",
     );
   }
 
@@ -108,6 +108,7 @@ export class LocalActionCoordinator {
     try {
       const result = await operation();
       if (result?.game_session_id) this.socket.rememberMembership(result.game_session_id);
+      if (result?.display_name) this.socket.rememberPlayerName(result.display_name);
       this.onNotice(notice);
       try { void Promise.resolve(this.sounds.play(ACTION_SOUNDS[action])).catch(() => {}); }
       catch { /* sound is optional */ }
@@ -134,6 +135,25 @@ export function entryPresentation(discovery) {
     return { eyebrow: "Active game", title: "Join the game", detail: `${songmaster} is the Songmaster. Enter your display name to join.`, action: "join" };
   }
   return { eyebrow: "Game complete", title: "This game has ended", detail: "Wait for the Songmaster to close it before creating another game.", action: null };
+}
+
+export function playerNamePresentation(evaluation, enteredName = "") {
+  if (!evaluation) {
+    return {
+      actionable: false,
+      label: "Checking name…",
+      message: enteredName.trim() ? "Checking this name with the game server…" : "Enter a player name.",
+      tone: "",
+    };
+  }
+  const name = safeName(evaluation.display_name, enteredName.trim());
+  if (evaluation.availability === "returning") {
+    return { actionable: true, label: `Return as ${name}`, message: evaluation.message, tone: "returning" };
+  }
+  if (evaluation.availability === "new") {
+    return { actionable: true, label: `Join as ${name}`, message: evaluation.message, tone: "new" };
+  }
+  return { actionable: false, label: "Name unavailable", message: evaluation.message ?? "Choose another player name.", tone: "unavailable" };
 }
 
 export function buildLobbyModel(state, playlistCatalog = []) {
@@ -277,6 +297,11 @@ export class ProductionApp {
     this.eligibilityWarning = null;
     this.pendingConfirmation = null;
     this.outputState = { state: "idle", pending: false, playbackStarted: false };
+    this.selectingPlayer = false;
+    this.nameEvaluation = null;
+    this.nameEvaluationPending = false;
+    this.nameEvaluationGeneration = 0;
+    this.renderedEntryAction = null;
 
     this.sounds = new NotificationSoundManager({
       onIssue: (message) => this.showSoundIssue(message),
@@ -333,9 +358,11 @@ export class ProductionApp {
       event.preventDefault();
       this.clearMessages();
       const name = this.elements.displayName.value;
-      if (this.membershipAction === "create") void this.actions.create(name);
-      if (this.membershipAction === "join") void this.actions.join(name);
+      void this.completeMembershipSelection(name);
     });
+    this.elements.displayName.addEventListener("input", () => { void this.evaluateEnteredName(); });
+    this.elements.changePlayer.addEventListener("click", () => this.beginPlayerChange());
+    this.elements.cancelPlayerSelection.addEventListener("click", () => this.cancelPlayerChange());
     this.elements.soundToggle.addEventListener("click", () => this.toggleSounds());
     this.elements.retrySound.addEventListener("click", () => {
       this.elements.soundIssue.hidden = true;
@@ -366,6 +393,7 @@ export class ProductionApp {
     if (state.active === false) {
       this.output.reset();
       this.projection = null;
+      this.selectingPlayer = false;
       this.socket.forgetMembership();
       this.discovery = { active_game_exists: false, joinable: false, state: "no_game", songmaster_display_name: null };
       this.closeSettings();
@@ -381,13 +409,14 @@ export class ProductionApp {
 
   render() {
     const connected = this.connectionStatus === "connected";
+    const showingEntry = connected && (!this.projection || this.selectingPlayer);
     this.renderConnectionStatus();
     this.elements.connectionView.hidden = connected;
-    this.elements.entryView.hidden = !connected || Boolean(this.projection);
-    this.elements.lobbyView.hidden = !connected || !this.projection;
+    this.elements.entryView.hidden = !showingEntry;
+    this.elements.lobbyView.hidden = !connected || !this.projection || this.selectingPlayer;
     if (!connected) this.renderConnectView();
+    else if (showingEntry) this.renderEntry();
     else if (this.projection) this.renderLobby();
-    else this.renderEntry();
   }
 
   renderConnectionStatus() {
@@ -415,16 +444,33 @@ export class ProductionApp {
 
   renderEntry() {
     const presentation = entryPresentation(this.discovery);
-    this.membershipAction = presentation.action;
+    this.membershipAction = this.selectingPlayer ? "join" : presentation.action;
     this.elements.entryEyebrow.textContent = presentation.eyebrow;
     this.elements.entryTitle.textContent = presentation.title;
     this.elements.entryDetail.textContent = presentation.detail;
-    this.elements.membershipForm.hidden = presentation.action === null;
-    this.elements.membershipAction.textContent = presentation.action === "create" ? "Create game" : "Join game";
+    this.elements.membershipForm.hidden = this.membershipAction === null;
+    this.elements.cancelPlayerSelection.hidden = !this.selectingPlayer;
+    if (this.renderedEntryAction !== `${this.membershipAction}:${this.selectingPlayer}`) {
+      this.renderedEntryAction = `${this.membershipAction}:${this.selectingPlayer}`;
+      this.elements.displayName.value = this.socket.lastPlayerName;
+      this.nameEvaluation = null;
+      void this.evaluateEnteredName();
+    }
+    const namePresentation = playerNamePresentation(this.nameEvaluation, this.elements.displayName.value);
+    this.elements.nameGuidance.textContent = this.membershipAction === "create"
+      ? "Creating the game makes this player the Songmaster."
+      : namePresentation.message;
+    this.elements.nameGuidance.className = `name-guidance ${namePresentation.tone}`.trim();
+    this.elements.membershipAction.textContent = this.membershipAction === "create"
+      ? "Create game"
+      : namePresentation.label;
     const pending = this.actions.pending !== null;
-    this.elements.membershipAction.disabled = pending;
+    this.elements.cancelPlayerSelection.disabled = pending;
+    this.elements.membershipAction.disabled = pending || this.nameEvaluationPending || (
+      this.membershipAction === "join" && !namePresentation.actionable
+    ) || !this.elements.displayName.value.trim();
     this.elements.displayName.disabled = pending;
-    if (pending) this.elements.membershipAction.textContent = presentation.action === "create" ? "Creating…" : "Joining…";
+    if (pending) this.elements.membershipAction.textContent = this.membershipAction === "create" ? "Creating…" : "Joining…";
   }
 
   renderLobby() {
@@ -434,6 +480,10 @@ export class ProductionApp {
     this.elements.lobbyTitle.textContent = model.isLobby ? "Game lobby" : "Game room";
     this.elements.roleBadge.textContent = model.isSongmaster ? "Songmaster" : "Contestant";
     this.elements.roleBadge.className = `role-badge${model.isSongmaster ? " songmaster" : ""}`;
+    this.elements.changePlayer.disabled = model.isSongmaster;
+    this.elements.changePlayer.title = model.isSongmaster
+      ? "Transfer the Songmaster role before changing players."
+      : "Choose another player on this browser.";
     this.elements.waitingTitle.textContent = model.isLobby
       ? (model.isSongmaster ? "Set up the game" : `Waiting for ${model.songmasterName}`)
       : "Game setup is locked";
@@ -447,6 +497,71 @@ export class ProductionApp {
     this.renderSettings(model);
     this.renderParticipants(model);
     this.renderSongmasterActions(model);
+  }
+
+  async evaluateEnteredName() {
+    const generation = ++this.nameEvaluationGeneration;
+    const name = this.elements.displayName.value;
+    this.nameEvaluation = null;
+    if (this.membershipAction !== "join" || !name.trim()) {
+      this.nameEvaluationPending = false;
+      this.render();
+      return;
+    }
+    this.nameEvaluationPending = true;
+    this.render();
+    try {
+      const evaluation = await this.socket.sendCommand("evaluate_player_name", { display_name: name });
+      if (generation !== this.nameEvaluationGeneration) return;
+      this.nameEvaluation = evaluation;
+    } catch (error) {
+      if (generation !== this.nameEvaluationGeneration) return;
+      this.nameEvaluation = { availability: "unavailable", display_name: null, message: publicMessage(error) };
+    } finally {
+      if (generation === this.nameEvaluationGeneration) {
+        this.nameEvaluationPending = false;
+        this.render();
+      }
+    }
+  }
+
+  async completeMembershipSelection(name) {
+    if (this.membershipAction === "join") {
+      const presentation = playerNamePresentation(this.nameEvaluation, name);
+      if (!presentation.actionable || this.nameEvaluationPending) return;
+    }
+    const result = this.membershipAction === "create"
+      ? await this.actions.create(name)
+      : await this.actions.join(name, {
+        returning: this.nameEvaluation?.availability === "returning",
+      });
+    if (!result) return;
+    this.selectingPlayer = false;
+    this.renderedEntryAction = null;
+    this.render();
+  }
+
+  beginPlayerChange() {
+    const model = buildLobbyModel(this.projection, this.playlistCatalog);
+    if (!model) return;
+    if (model.isSongmaster) {
+      this.showError("Transfer the Songmaster role to another connected player before switching players.");
+      return;
+    }
+    this.clearMessages();
+    this.selectingPlayer = true;
+    this.renderedEntryAction = null;
+    this.render();
+  }
+
+  cancelPlayerChange() {
+    if (!this.selectingPlayer || this.actions.pending !== null) return;
+    this.selectingPlayer = false;
+    this.nameEvaluationGeneration += 1;
+    this.nameEvaluationPending = false;
+    this.renderedEntryAction = null;
+    this.render();
+    this.elements.changePlayer.focus();
   }
 
   renderMusic(model) {
@@ -834,8 +949,8 @@ function collectElements(documentImpl) {
     soundToggle: get("sound-toggle"), connectionDot: get("connection-dot"), connectionLabel: get("connection-label"),
     disconnect: get("disconnect"), connectionView: get("connection-view"), connect: get("connect"), entryView: get("entry-view"),
     entryEyebrow: get("entry-eyebrow"), entryTitle: get("entry-title"), entryDetail: get("entry-detail"), membershipForm: get("membership-form"),
-    displayName: get("display-name"), membershipAction: get("membership-action"), lobbyView: get("lobby-view"), gamePhase: get("game-phase"),
-    lobbyTitle: get("lobby-title"), roleBadge: get("role-badge"), waitingTitle: get("waiting-title"), waitingDetail: get("waiting-detail"),
+    displayName: get("display-name"), nameGuidance: get("name-guidance"), membershipAction: get("membership-action"), cancelPlayerSelection: get("cancel-player-selection"), lobbyView: get("lobby-view"), gamePhase: get("game-phase"),
+    lobbyTitle: get("lobby-title"), roleBadge: get("role-badge"), changePlayer: get("change-player"), waitingTitle: get("waiting-title"), waitingDetail: get("waiting-detail"),
     musicStatus: get("music-status"), musicDetail: get("music-detail"), musicAction: get("music-action"),
     playlistCount: get("playlist-count"), selectedPlaylists: get("selected-playlists"), playlistControls: get("playlist-controls"), playlistOptions: get("playlist-options"),
     editSettings: get("edit-settings"), settingOffset: get("setting-offset"), settingDuration: get("setting-duration"), settingPlateau: get("setting-plateau"),

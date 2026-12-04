@@ -299,6 +299,100 @@ async def _create_two_player_game(
     return songmaster, contestant, songmaster_token, contestant_token, game_id
 
 
+@pytest.mark.asyncio
+async def test_shared_browser_name_evaluation_switch_return_and_automatic_reconnect(
+    running_server: RunningServer,
+) -> None:
+    songmaster, shared, _, shared_token, game_id = await _create_two_player_game(
+        running_server
+    )
+    unrelated, _ = await _connect(running_server)
+    replacement: ClientConnection | None = None
+    try:
+        returning = await _command(
+            shared,
+            "evaluate_player_name",
+            {"display_name": "cOnTeStAnT"},
+        )
+        assert returning["result"]["availability"] == "returning"
+        assert returning["result"]["display_name"] == "Contestant"
+        assert returning["result"]["message"] == (
+            "Return as Contestant, keeping the existing score."
+        )
+
+        new_name = await _command(
+            shared,
+            "evaluate_player_name",
+            {"display_name": "  Ｅve  "},
+        )
+        assert new_name["result"]["availability"] == "new"
+        assert new_name["result"]["display_name"] == "Eve"
+        assert new_name["result"]["message"] == (
+            "Eve will join as a new player with zero points."
+        )
+        eve = await _command(shared, "join_game", {"display_name": "Eve"})
+        assert eve["ok"] is True
+        eve_public_id = eve["result"]["public_participant_id"]
+        switch_revision = (
+            running_server.app.state.game_controller.latest_projection.revision
+        )
+        eve_state = await _next_state_after(shared, revision=switch_revision - 1)
+        observer_state = await _next_state_after(
+            songmaster,
+            revision=switch_revision - 1,
+        )
+        for state_message in (eve_state, observer_state):
+            by_name = {
+                participant["display_name"]: participant
+                for participant in state_message["payload"]["participants"]
+            }
+            assert by_name["Contestant"]["connected"] is False
+            assert by_name["Eve"]["connected"] is True
+
+        await _identity(unrelated)
+        unavailable = await _command(
+            unrelated,
+            "evaluate_player_name",
+            {"display_name": "CONTESTANT"},
+        )
+        assert unavailable["result"]["availability"] == "unavailable"
+        duplicate = await _command(
+            unrelated,
+            "join_game",
+            {"display_name": "CONTESTANT"},
+        )
+        assert duplicate["error"]["code"] == "duplicate_player_name"
+
+        alice_return = await _command(
+            shared,
+            "join_game",
+            {"display_name": "contestant"},
+        )
+        assert alice_return["ok"] is True
+        assert alice_return["result"]["display_name"] == "Contestant"
+        assert alice_return["result"]["public_participant_id"] != eve_public_id
+
+        replacement, _ = await _connect(running_server)
+        await _identity(replacement, shared_token)
+        automatic = await _command(
+            replacement,
+            "reconnect",
+            {"game_session_id": game_id},
+        )
+        assert automatic["ok"] is True
+        assert automatic["result"]["display_name"] == "Contestant"
+        assert (
+            automatic["result"]["public_participant_id"]
+            == alice_return["result"]["public_participant_id"]
+        )
+    finally:
+        await songmaster.close()
+        await shared.close()
+        await unrelated.close()
+        if replacement is not None:
+            await replacement.close()
+
+
 async def _start_playing_round(
     server: RunningServer,
     songmaster: ClientConnection,

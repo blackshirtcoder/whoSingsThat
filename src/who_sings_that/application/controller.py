@@ -29,6 +29,7 @@ from who_sings_that.domain import (
     GameEngine,
     GameEngineError,
     GameFinalizationResult,
+    GameMember,
     GameState,
     InvalidPlayerNameError,
     PendingAudioPreparation,
@@ -72,6 +73,7 @@ from .messages import (
     CurrentConnectionRequest,
     DeselectPlaylistRequest,
     EndGameRequest,
+    EvaluatePlayerNameRequest,
     JoinGameRequest,
     MemberDisconnectedEvent,
     PlaybackTimeoutEvent,
@@ -644,8 +646,13 @@ class GameController:
                     self._capture_projection_change(prior_projection)
                     response_result: object = result
                     if queued.projection_browser_token is not None:
+                        projection_browser_token = self._membership_projection_token(
+                            queued.message,
+                            result,
+                            queued.projection_browser_token,
+                        )
                         update, recipient = self.projection_for(
-                            queued.projection_browser_token
+                            projection_browser_token
                         )
                         response_result = MembershipSynchronization(
                             result=result,
@@ -726,6 +733,11 @@ class GameController:
                 message.source_connection_id,
             )
             return game
+        if isinstance(message, EvaluatePlayerNameRequest):
+            return self._game_engine.evaluate_player_name(
+                message.browser_token,
+                message.display_name,
+            )
         if isinstance(message, CancelGameRequest):
             self._require_target_game(message.game_session_id)
             result = self._game_engine.cancel_game(
@@ -1410,17 +1422,39 @@ class GameController:
                 message.display_name,
             )
         game_session_id = game.game_session_id
-        status = self._connection_registry.registration_status(
-            game_session_id,
-            message.browser_token,
-            message.source_connection_id,
+        prior_token = game.active_membership_by_browser.get(message.browser_token)
+        evaluation = (
+            None
+            if message.display_name is None
+            else self._game_engine.evaluate_player_name(
+                message.browser_token,
+                message.display_name,
+            )
+        )
+        target_token = (
+            prior_token
+            if evaluation is None
+            else evaluation.member_browser_token
+        )
+        status = (
+            ConnectionRegistrationStatus.ESTABLISHED
+            if target_token is None
+            else self._connection_registry.registration_status(
+                game_session_id,
+                target_token,
+                message.source_connection_id,
+            )
         )
         prior_state = self._game_engine.state
-        handled = self._prepare_songmaster_connection(
-            game_session_id,
-            message.browser_token,
-            status,
-            received_at_monotonic,
+        handled = bool(
+            target_token is not None
+            and target_token == game.songmaster_browser_token
+            and self._prepare_songmaster_connection(
+                game_session_id,
+                target_token,
+                status,
+                received_at_monotonic,
+            )
         )
         resume_indefinite = (
             game.songmaster_recovery is not None
@@ -1428,7 +1462,7 @@ class GameController:
             is SongmasterRecoveryStatus.INDEFINITE_SUSPENSION
         )
         if handled:
-            member = game.members[message.browser_token]
+            member = game.members[target_token]
         else:
             member = self._game_engine.join_game(
                 message.browser_token,
@@ -1438,9 +1472,25 @@ class GameController:
                 ),
                 resume_indefinite_as_songmaster=resume_indefinite,
             )
+        if prior_token is not None and prior_token != member.browser_token:
+            prior_connection_id = self._connection_registry.current_connection_id(
+                game_session_id,
+                prior_token,
+            )
+            if (
+                prior_connection_id is not None
+                and not self._connection_registry.mark_disconnected(
+                    game_session_id,
+                    prior_token,
+                    prior_connection_id,
+                )
+            ):
+                raise DomainInvariantError(
+                    "prior browser membership could not be disconnected"
+                )
         self._connection_registry.register(
             game_session_id,
-            message.browser_token,
+            member.browser_token,
             message.source_connection_id,
         )
         self._retire_interrupted_normal_timers(prior_state)
@@ -1455,26 +1505,34 @@ class GameController:
     ) -> ConnectionRegistration:
         self._require_target_game(message.game_session_id)
         game = self._game_engine.active_game
-        if game is None or message.browser_token not in game.members:
+        member = (
+            self._game_engine.active_member_for_browser(
+                message.browser_identity_token
+            )
+            if message.browser_identity_token is not None
+            else None
+        )
+        member_token = message.browser_token if member is None else member.browser_token
+        if game is None or member_token not in game.members:
             raise UnknownGameMemberError(
                 "browser_token does not belong to the active game"
             )
         status = self._connection_registry.registration_status(
             message.game_session_id,
-            message.browser_token,
+            member_token,
             message.connection_id,
         )
         prior_state = self._game_engine.state
         handled = self._prepare_songmaster_connection(
             message.game_session_id,
-            message.browser_token,
+            member_token,
             status,
             received_at_monotonic,
         )
         recovery = game.songmaster_recovery
         if not handled:
             self._game_engine.record_connection_established(
-                message.browser_token,
+                member_token,
                 connection_changed=(
                     status is not ConnectionRegistrationStatus.UNCHANGED
                 ),
@@ -1486,13 +1544,29 @@ class GameController:
             )
         registration = self._connection_registry.register(
             message.game_session_id,
-            message.browser_token,
+            member_token,
             message.connection_id,
         )
         self._retire_interrupted_normal_timers(prior_state)
         if game.songmaster_recovery is None:
             self._retire_songmaster_reconnect_grace()
         return registration
+
+    @staticmethod
+    def _membership_projection_token(
+        message: object,
+        result: object,
+        requested_token: str,
+    ) -> str:
+        """Resolve the internal member routing token after a membership command."""
+
+        if isinstance(result, GameMember):
+            return result.browser_token
+        if isinstance(result, ConnectionRegistration):
+            return result.browser_token
+        if isinstance(message, CreateGameRequest):
+            return result.active_membership_by_browser[requested_token]
+        return requested_token
 
     def _prepare_songmaster_connection(
         self,

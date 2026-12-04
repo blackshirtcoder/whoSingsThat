@@ -1,9 +1,12 @@
+import re
 import sys
 import wave
 from array import array
 from pathlib import Path
+from urllib.parse import urljoin, urlsplit
 
 import pytest
+from fastapi.testclient import TestClient
 
 from who_sings_that.web import ServerSettings, create_app
 
@@ -25,7 +28,6 @@ def test_production_and_diagnostic_routes_are_registered(tmp_path: Path) -> None
     static = Path("src/who_sings_that/web/static")
     production = (static / "index.html").read_text(encoding="utf-8")
     stylesheet = (static / "production.css").read_text(encoding="utf-8")
-    production_entry = (static / "production.js").read_text(encoding="utf-8")
     production_javascript = (static / "production-ui.js").read_text(encoding="utf-8")
     music_output = (static / "music-output.js").read_text(encoding="utf-8")
     sound_manager = (static / "notification-sounds.js").read_text(encoding="utf-8")
@@ -64,9 +66,6 @@ def test_production_and_diagnostic_routes_are_registered(tmp_path: Path) -> None
     assert "Choose a playlist for this game." in production
     assert "Choose one or more playlists" not in production
     assert ".app-shell.has-bottom-message" in stylesheet
-    assert 'href="/static/production.css?v=2"' in production
-    assert 'src="/static/production.js?v=2"' in production
-    assert 'from "./production-ui.js?v=2"' in production_entry
     assert ".participant-state .participant-role.songmaster" in stylesheet
     assert ".participant-state .connection-state.online" in stylesheet
     assert ".music-output-indicator" in stylesheet
@@ -86,6 +85,38 @@ def test_production_and_diagnostic_routes_are_registered(tmp_path: Path) -> None
     ):
         assert name in sound_assets
         assert (static / "sounds" / name).read_bytes().startswith(b"RIFF")
+
+
+def test_production_assets_share_a_version_throughout_the_module_graph(
+    tmp_path: Path,
+) -> None:
+    app = create_app(ServerSettings(database_path=tmp_path / "unused.sqlite3"))
+    client = TestClient(app)
+    page = client.get("/")
+    assert page.headers["cache-control"] == "no-store"
+    stylesheet = re.search(r'<link rel="stylesheet" href="([^"]+)"', page.text)
+    entrypoint = re.search(r'<script type="module" src="([^"]+)"', page.text)
+    assert stylesheet and entrypoint
+    version = urlsplit(stylesheet[1]).query
+    assert re.fullmatch(r"v=[1-9][0-9]*", version)
+    assert client.get(stylesheet[1]).status_code == 200
+
+    modules = [entrypoint[1]]
+    visited = set()
+    while modules:
+        url = modules.pop()
+        if url in visited:
+            continue
+        visited.add(url)
+        # urljoin resolves relative imports without propagating the parent's query.
+        assert urlsplit(url).query == version, url
+        response = client.get(url)
+        assert response.status_code == 200, url
+        imports = re.findall(r'\bfrom\s+["\'](\./[^"\']+)["\']', response.text)
+        modules.extend(urljoin(url, dependency) for dependency in imports)
+
+    assert f"/static/socket-client.js?{version}" in visited
+    assert f"/static/sound-assets.js?{version}" in visited
 
 
 def test_nested_sound_assets_are_declared_as_package_data() -> None:

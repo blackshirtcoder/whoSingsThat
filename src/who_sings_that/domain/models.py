@@ -97,6 +97,24 @@ class InvalidPlayerNameError(ValueError):
     """Raised when a display name cannot identify a game member."""
 
 
+class PlayerNameAvailability(Enum):
+    """How one browser may use a proposed name in the active game."""
+
+    RETURNING = "returning"
+    NEW = "new"
+    UNAVAILABLE = "unavailable"
+
+
+@dataclass(frozen=True, slots=True)
+class PlayerNameEvaluation:
+    """Authoritative, answer-safe result for deliberate player selection."""
+
+    availability: PlayerNameAvailability
+    display_name: str | None
+    message: str
+    member_browser_token: str | None = None
+
+
 def normalize_player_name(display_name: str) -> str:
     """Return a validated display name while preserving its capitalization.
 
@@ -184,6 +202,7 @@ class GameMember:
     browser_token: str
     display_name: str
     name_uniqueness_key: str
+    browser_identity_token: str | None = None
     public_participant_id: UUID = field(default_factory=uuid4)
     join_order: int = 0
     committed_score: int = 0
@@ -497,6 +516,7 @@ class GameSession:
     created_at: datetime
     settings: GameSettings
     members: dict[str, GameMember]
+    active_membership_by_browser: dict[str, str]
     songmaster_browser_token: str
     songmaster_recovery: SongmasterRecovery | None = None
     last_songmaster_recovery_outcome: SongmasterRecoveryOutcome | None = None

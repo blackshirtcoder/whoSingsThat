@@ -352,17 +352,14 @@ def test_duplicate_browser_token_reconnects_without_duplicate_membership() -> No
     engine.validate_invariants()
 
 
-@pytest.mark.parametrize("supplied_name", ["PLAYER", "Someone Else", "invalid!"])
-def test_reconnect_ignores_supplied_name_and_preserves_stored_identity(
-    supplied_name: str,
-) -> None:
+def test_casefold_name_selection_returns_existing_browser_membership() -> None:
     engine = make_engine()
     game = engine.create_game("creator-token", "Creator")
     member = engine.join_game("player-token", "Player")
     member.committed_score = 42
     engine.disconnect_member("player-token")
 
-    reconnected = engine.join_game("player-token", supplied_name)
+    reconnected = engine.join_game("player-token", "PLAYER")
 
     assert reconnected is member
     assert list(game.members) == ["creator-token", "player-token"]
@@ -370,6 +367,58 @@ def test_reconnect_ignores_supplied_name_and_preserves_stored_identity(
     assert member.committed_score == 42
     assert member.connected is True
     engine.validate_invariants()
+
+
+def test_different_name_creates_separate_membership_for_same_browser() -> None:
+    engine = make_engine()
+    game = engine.create_game("creator-token", "Creator")
+    player = engine.join_game("shared-browser", "Player")
+    player.committed_score = 42
+
+    other = engine.join_game("shared-browser", "Someone Else")
+
+    assert other is not player
+    assert other.browser_token != player.browser_token
+    assert other.committed_score == 0
+    assert other.connected is True
+    assert player.connected is False
+    assert len(game.members) == 3
+    with pytest.raises(InvalidPlayerNameError):
+        engine.join_game("shared-browser", "invalid!")
+    engine.validate_invariants()
+
+
+def test_shared_browser_returns_alice_after_eve_with_independent_scores() -> None:
+    engine = make_engine()
+    game = engine.create_game("creator-token", "Creator")
+    alice = engine.join_game("shared-browser", "Alice")
+    alice.committed_score = 250
+
+    eve = engine.join_game("shared-browser", "Eve")
+    eve.committed_score = 40
+    returned = engine.join_game("shared-browser", "aLIcE")
+
+    assert returned is alice
+    assert returned.display_name == "Alice"
+    assert returned.committed_score == 250
+    assert returned.browser_token != eve.browser_token
+    assert eve.committed_score == 40
+    assert eve.connected is False
+    assert game.active_membership_by_browser["shared-browser"] == alice.browser_token
+    engine.validate_invariants()
+
+
+def test_closed_game_does_not_reuse_shared_browser_memberships() -> None:
+    engine = make_engine()
+    first = engine.create_game("shared-browser", "Alice")
+    first.songmaster.committed_score = 250
+    engine.cancel_game(first.game_session_id, first.songmaster_browser_token)
+
+    second = engine.create_game("shared-browser", "Eve")
+
+    assert list(second.members) == ["shared-browser"]
+    assert second.songmaster.display_name == "Eve"
+    assert second.songmaster.committed_score == 0
 
 
 def test_new_browser_token_requires_display_name() -> None:
@@ -401,7 +450,7 @@ def test_disconnect_preserves_membership_reserved_name_and_score() -> None:
     with pytest.raises(DuplicatePlayerNameError, match="already reserved"):
         engine.join_game("other-token", "reserved name")
 
-    assert list(game.members) == ["creator-token", "player-token"]
+    assert len(game.members) == 2
     engine.validate_invariants()
 
 
@@ -500,7 +549,7 @@ def test_membership_operations_never_reenter_lobby() -> None:
         engine.join_game("other-token", "PLAYER")
 
     assert engine.entered_states == [GameState.NO_GAME, GameState.LOBBY]
-    assert list(game.members) == ["creator-token", "player-token"]
+    assert len(game.members) == 3
     assert engine.state is GameState.LOBBY
     engine.validate_invariants()
 

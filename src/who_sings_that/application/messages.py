@@ -41,6 +41,14 @@ class JoinGameRequest(ClientRequest):
 
 
 @dataclass(frozen=True, slots=True)
+class EvaluatePlayerNameRequest(ClientRequest):
+    """Classify a deliberate player name for the established browser."""
+
+    browser_token: str
+    display_name: str
+
+
+@dataclass(frozen=True, slots=True)
 class RegisterConnectionRequest(ClientRequest):
     """Trusted transport request to establish or replace a member connection.
 
@@ -52,6 +60,7 @@ class RegisterConnectionRequest(ClientRequest):
     game_session_id: UUID
     browser_token: str
     connection_id: str
+    browser_identity_token: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -307,6 +316,7 @@ __all__ = [
     "CurrentConnectionRequest",
     "DeselectPlaylistRequest",
     "EndGameRequest",
+    "EvaluatePlayerNameRequest",
     "JoinGameRequest",
     "MemberDisconnectedEvent",
     "PlaySongRequest",

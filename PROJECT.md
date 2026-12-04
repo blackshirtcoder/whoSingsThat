@@ -142,7 +142,7 @@ events retain the former game/round/preparation identities and are rejected by
 ordinary identity/state validation if processed after finalization or closure.
 
 The application controller also owns a deliberately small authoritative
-connection registry. It maps each `(game_session_id, browser_token)` membership
+connection registry. It maps each `(game_session_id, member_token)` membership
 to one current opaque connection ID and connected/disconnected status; it does
 not duplicate member names, roles, scores, or game state. Connection
 establishment, replacement, and loss are messages on the same FIFO queue as
@@ -329,16 +329,27 @@ Thus a later playlist with the same name remains historically distinguishable.
 
 V1 has no account/password system.
 
-A browser receives a persistent local token. The user first establishes a display name, then may create or join a game.
+A browser receives a persistent local identity token. The user first establishes
+a display name, then may create or join a game. Within one current game that
+identity may be associated with multiple distinct memberships so people can use
+one shared device sequentially. Each membership has its own private game-local
+member token, public participant UUID, immutable display name, role, preferences,
+and score.
 
-The same browser token allows reconnection to the same running game. A different browser/device, or cleared local storage, is a new player in V1.
+The same browser identity token allows return to any of its associated members
+in the same running game. The server retains which member was deliberately
+selected last so transport reconnection resumes exactly that member without a
+new name prompt. A different browser/device, or cleared local storage, cannot
+claim an existing membership merely by typing its name.
 
 Three identities remain distinct:
 
 - `game_session_id` identifies one game and prevents former-game events from
   affecting a later game even if a browser token is reused;
-- the persistent browser token identifies one member only within the current
-  game and resumes that member's stored name, role, and score;
+- the persistent browser identity token proves the set of member associations
+  created by that browser within the current game;
+- a private game-local member token identifies one member for authoritative
+  gameplay, score, role, eligibility, and connection routing;
 - a connection ID identifies one live transport connection and is replaced on
   refresh/reconnect without becoming the member identity.
 
@@ -354,7 +365,8 @@ outside V1.
 
 ## 12. Player Names
 
-Once a player joins a game, that display name is immutable for that game.
+Once a player joins a game, that display name is immutable for that membership.
+Selecting another name never renames or reuses the selected membership.
 
 Normalize for uniqueness by trimming leading/trailing whitespace, collapsing adjacent whitespace, Unicode normalization, and Unicode-aware case folding.
 
@@ -399,9 +411,14 @@ through the current authoritative connection while the round remains open. An
 existing member who was not connected at transition C is absent from the
 snapshot and cannot gain eligibility by reconnecting later in the song.
 
-Reconnect by a recognized token preserves the stored display name, membership,
-role, committed score, and audio-enabled preference without accepting a new
-name. It replaces the prior authoritative connection and resets the new
+Automatic reconnect by a recognized browser identity preserves the last active
+member's stored display name, membership, role, committed score, and
+audio-enabled preference without accepting a new name. A deliberate Join/name
+selection resolves a casefold-equivalent associated name back to that member or
+creates a distinct zero-point member. Selecting a name reserved by another
+browser is rejected. Switching first disconnects the preceding member through
+the normal authoritative lifecycle and never transfers score or role. It
+replaces the prior authoritative connection and resets the new
 connection's initialized/unlocked browser-audio capability to false. It does
 not restore local audio playback, make the new connection READY for preparation,
 or change the immutable preparation-target or playback-client snapshots.
@@ -423,7 +440,13 @@ disconnected token is insufficient, and a stale predecessor connection is
 rejected. Connection identity establishes whether a request is currently
 authoritative, not whether the member was present when the song began.
 
-Disconnecting does not remove a player from the game. Scores and game membership persist while the game exists.
+Disconnecting does not remove a player from the game. Scores and game membership
+persist while the game exists. At most one membership associated with a browser
+identity may be connected at once.
+
+A deliberate switch away from the active Songmaster is rejected. The user must
+first use the existing voluntary transfer rules; D3d does not create a new role
+transfer or election path.
 
 Connection-bound events validate the current game, existing membership, and
 current connection before applying their ordinary state/preparation/round
@@ -2096,11 +2119,15 @@ locally. Supplying a retained token establishes only a browser-token claim. It
 does not create membership or prove a display name.
 
 `create_game` creates fresh membership and makes its member Songmaster.
-`join_game` carries only a display name; the serialized controller resolves the
-one current active game and creates membership using normal immutable-name
-validation. `reconnect` accepts a game UUID and proves membership only when the
-claimed token already belongs to that current game. Unknown tokens and stale
-game UUIDs are rejected. Reconnect never accepts or changes a display name.
+`evaluate_player_name` carries a proposed display name and returns one of
+`returning`, `new`, or `unavailable` using authoritative current-game browser
+associations and name validation. `join_game` carries only a display name; the
+serialized controller repeats the same decision atomically, either selecting an
+associated membership or creating a distinct membership using normal
+immutable-name validation. `reconnect` accepts a game UUID and resolves only the
+claimed browser identity's last deliberately active membership. Unknown tokens
+and stale game UUIDs are rejected. Reconnect never accepts or changes a display
+name.
 
 After identity establishment, nonmember sockets receive coalesced
 `game_discovery` records derived from authoritative projection revisions. They
@@ -2108,10 +2135,11 @@ contain only active/joinable status, lifecycle state, and the Songmaster display
 name. They expose no game UUID, browser token, playlist, score, song, or media
 capability data.
 
-After successful create, join, or reconnect, the socket is bound to that
-game-local membership. Controller registration/replacement remains the
+After successful create, join, or reconnect, the socket is bound to that one
+game-local member token. Controller registration/replacement remains the
 authoritative decision. The transport then makes the new physical socket
-current and closes a replaced predecessor with private close code `4001`.
+current for both the selected membership and browser identity, and closes a
+replaced predecessor with private close code `4001`.
 Every member command that did not historically carry a source connection ID is
 wrapped in a `CurrentConnectionRequest`; source validation and existing request
 dispatch occur in one controller FIFO item. A command queued after replacement
@@ -2181,6 +2209,7 @@ The explicit Phase A operation table is:
 establish_identity
 create_game
 join_game
+evaluate_player_name
 reconnect
 select_playlist
 deselect_playlist
@@ -2245,14 +2274,16 @@ execution remains deferred to C2.
 ### 52.1 Public participant identity
 
 `GameMember.public_participant_id` is a random UUID issued by the game engine.
-The member record is the one mapping from private browser token to public ID.
+The member record maps its private game-local member token and browser
+association to the public ID.
 The ID is unique within the game, stable across reconnect and role transfer,
 independent of connection IDs, and never persisted as a cross-game account.
 Issued IDs are not reused by a later live game in the same process.
 
 Public IDs identify participants in projections, standings, buzzer facts,
-recovery facts, and `transfer_songmaster`. Browser tokens remain the authority
-for membership and controller operations. Connection IDs remain private
+recovery facts, and `transfer_songmaster`. Browser identity possession proves
+associations only during selection/reconnect; private member tokens remain the
+authority for bound gameplay and controller operations. Connection IDs remain private
 transport-routing facts and are not serialized in game state.
 
 ### 52.2 Projection capture and revision semantics
@@ -2683,8 +2714,9 @@ preparation FAILED or inventing a game transition.
 
 ### 54.4 WebSocket lifecycle and storage
 
-The browser stores only the opaque browser token and current game UUID in
-`localStorage`. On connect it waits for the server-generated
+The browser stores the opaque browser identity token, current game UUID, and a
+non-authoritative last-used display-name convenience in `localStorage`. It does
+not store member IDs or game scores. On connect it waits for the server-generated
 `transport_connected`, establishes/restores the token, and uses the existing
 `reconnect` operation for remembered membership. Create, Join, and every other
 command use unique request IDs and resolve only their matching result. State,
@@ -2802,11 +2834,23 @@ Phase C2, but it is not treated as another local Connect action.
 An identity-established nonmember renders the existing authoritative
 `game_discovery` payload. No active game produces exactly one Create action; a
 joinable active game produces exactly one Join action and names the current
-Songmaster; a finished retained game offers neither. Create and Join send only
-the entered display name. A local pending-action guard disables the name and
-action controls before awaiting the correlated command result, preventing
-duplicate submissions. Rejections remain on the entry view with their safe
-server message and never show premature success.
+Songmaster; a finished retained game offers neither. Create and deliberate Join
+show an editable field prefilled from the last-used name when available. During
+Join, authoritative name evaluation labels an associated name **Return as
+Name**, a free name **Join as Name**, and leaves an unavailable or invalid name
+without an actionable button. Create and Join still send only the entered
+display name, and Join revalidates everything in the serialized controller. A
+local pending-action guard disables the name and action controls before awaiting
+the correlated command result, preventing duplicate submissions. Rejections
+remain on the entry view with their safe server message and never show premature
+success.
+
+The room exposes **Change player** for contestants. It reopens the same editable
+selector without disrupting automatic reconnect behavior. **Cancel — Return to
+Game** closes the selector locally and preserves the active player. The Songmaster
+must transfer the role before changing players. A successful switch
+keeps all former roster entries and scores, disconnects the old selected member,
+and binds the socket only to the newly selected member.
 
 Create, Join, and remembered Reconnect enter the same projection-rendered room
 view. `state_snapshot` and later `state_update` messages remain the only source
@@ -2814,6 +2858,11 @@ for participant names, current Songmaster, recipient role, game phase, and
 connection states. Songmaster and contestant copy differs, but this increment
 provides no game controls for either role. In particular, no Songmaster-only
 control is accidentally exposed to contestants.
+
+When releasing changes to production JS or CSS, bump the shared UI query
+version on the HTML entry points and every JS import and re-export in the
+production module graph. Relative imports do not inherit the importing
+module's query string. WAV URLs use the separate `SOUND_ASSET_VERSION`.
 
 ### 55.3 Interface notification audio
 

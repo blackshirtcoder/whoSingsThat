@@ -8,6 +8,7 @@ import {
   eligibilityWarningPresentation,
   entryPresentation,
   participantPresentation,
+  playerNamePresentation,
   validateSettingsProposal,
 } from "../../src/who_sings_that/web/static/production-ui.js";
 
@@ -215,6 +216,36 @@ test("authoritative discovery selects Create or Join without exposing an ID", ()
   assert.match(join.detail, /Alice is the Songmaster/);
   assert.doesNotMatch(JSON.stringify(join), /must-not-be-used/);
   assert.equal(entryPresentation({ active_game_exists: true, joinable: false }).action, null);
+});
+
+test("player-name guidance distinguishes returning, new, and unavailable names", () => {
+  assert.deepEqual(playerNamePresentation({
+    availability: "returning",
+    display_name: "Alice",
+    message: "Return as Alice, keeping the existing score.",
+  }, "aLIcE"), {
+    actionable: true,
+    label: "Return as Alice",
+    message: "Return as Alice, keeping the existing score.",
+    tone: "returning",
+  });
+  assert.deepEqual(playerNamePresentation({
+    availability: "new",
+    display_name: "Eve",
+    message: "Eve will join as a new player with zero points.",
+  }, "  Ｅve  "), {
+    actionable: true,
+    label: "Join as Eve",
+    message: "Eve will join as a new player with zero points.",
+    tone: "new",
+  });
+  const unavailable = playerNamePresentation({
+    availability: "unavailable",
+    display_name: "Alice",
+    message: "That name belongs to another player in this game.",
+  }, "Alice");
+  assert.equal(unavailable.actionable, false);
+  assert.equal(unavailable.label, "Name unavailable");
 });
 
 test("lobby presentation derives role and connection states but omits secret round data", () => {

@@ -55,6 +55,10 @@ class JoinGamePayload(ProtocolModel):
     display_name: DisplayName
 
 
+class EvaluatePlayerNamePayload(ProtocolModel):
+    display_name: DisplayName
+
+
 class ReconnectPayload(ProtocolModel):
     game_session_id: UUID
 
@@ -100,6 +104,7 @@ PAYLOAD_MODELS: Final[dict[str, type[ProtocolModel]]] = {
     "establish_identity": EstablishIdentityPayload,
     "create_game": CreateGamePayload,
     "join_game": JoinGamePayload,
+    "evaluate_player_name": EvaluatePlayerNamePayload,
     "reconnect": ReconnectPayload,
     "select_playlist": PlaylistPayload,
     "deselect_playlist": PlaylistPayload,

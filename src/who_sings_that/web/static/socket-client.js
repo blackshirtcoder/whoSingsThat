@@ -1,6 +1,7 @@
 const PROTOCOL_VERSION = 1;
 const TOKEN_STORAGE_KEY = "wst.browserToken.v1";
 const GAME_STORAGE_KEY = "wst.gameSessionId.v1";
+const NAME_STORAGE_KEY = "wst.lastPlayerName.v1";
 const AUDIO_COMMANDS = new Set(["prepare_audio", "play_audio", "stop_audio"]);
 
 /** WebSocket transport/identity helper. It does not interpret game state. */
@@ -58,6 +59,10 @@ export class WstSocketClient {
 
   get connected() {
     return this.state === "connected" && this.socket?.readyState === this.WebSocketImpl.OPEN;
+  }
+
+  get lastPlayerName() {
+    return this.storage.getItem(NAME_STORAGE_KEY) ?? "";
   }
 
   connect() {
@@ -141,6 +146,11 @@ export class WstSocketClient {
 
   forgetMembership() {
     this.storage.removeItem(GAME_STORAGE_KEY);
+  }
+
+  rememberPlayerName(displayName) {
+    if (typeof displayName !== "string" || displayName.length === 0) return;
+    this.storage.setItem(NAME_STORAGE_KEY, displayName);
   }
 
   async _handleMessage(raw, generation, resolveConnect, rejectConnect) {
@@ -329,4 +339,5 @@ function publicError(error) {
 export const storageKeysForTests = Object.freeze({
   token: TOKEN_STORAGE_KEY,
   game: GAME_STORAGE_KEY,
+  name: NAME_STORAGE_KEY,
 });
