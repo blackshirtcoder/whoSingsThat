@@ -66,6 +66,37 @@ def check_discard(page: Page, url: str, activation: str) -> None:
     expect(results).to_have_class("pass")
 
 
+def check_invitation(page: Page, url: str) -> None:
+    page.goto(f"{url}?invitation")
+    results = page.locator("#results")
+    expect(results).to_have_text("Ready for invitation input")
+    trigger = page.get_by_role("button", name="Invite Players")
+    dialog = page.get_by_role("dialog", name="Invite Players")
+    close = dialog.get_by_role("button", name="Close")
+
+    trigger.focus()
+    for activation, dismissal in [
+        ("Enter", "Escape"),
+        ("Space", "Enter"),
+        ("Enter", "Space"),
+    ]:
+        page.keyboard.press(activation)
+        expect(dialog).to_be_visible()
+        expect(dialog.get_by_role("img")).to_be_visible()
+        expect(dialog.get_by_text("http://steve.local:8000/")).to_be_visible()
+        expect(dialog.get_by_role("link")).to_have_count(0)
+        expect(close).to_be_focused()
+        for key in ("Tab", "Shift+Tab"):
+            page.keyboard.press(key)
+            expect(close).to_be_focused()
+        page.keyboard.press(dismissal)
+        expect(dialog).to_be_hidden()
+        expect(trigger).to_be_focused()
+
+    page.evaluate("window.finishInvitationTest()")
+    expect(results).to_have_class("pass")
+
+
 def main() -> None:
     root = Path(__file__).resolve().parents[2]
     handler = partial(FixtureHandler, directory=str(root))
@@ -77,6 +108,10 @@ def main() -> None:
             with sync_playwright() as playwright:
                 browser = playwright.firefox.launch()
                 for width, height in [(1280, 800), (360, 640)]:
+                    page = browser.new_page(viewport={"width": width, "height": height})
+                    check_invitation(page, url)
+                    print(f"PASS {width}×{height} Firefox (invitation)")
+                    page.close()
                     activations = ["Enter", "Space"]
                     if width == 360:
                         activations.append("tap")

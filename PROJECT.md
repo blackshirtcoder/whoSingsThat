@@ -2081,6 +2081,7 @@ WST_DATABASE_PATH                  default: wst.sqlite3
 WST_MUSIC_ROOT                     default: .
 WST_HOST                           default: 127.0.0.1
 WST_PORT                           default: 8000
+WST_PUBLIC_URL                     default: unset (QR invitations disabled)
 WST_LOG_LEVEL                      default: info
 WST_MAX_WEBSOCKET_MESSAGE_BYTES    default: 65536
 WST_MEDIA_CAPABILITY_LIFETIME_SECONDS default: 120
@@ -2105,6 +2106,33 @@ Use `--host 0.0.0.0` (or `WST_HOST=0.0.0.0` with the module runner) for LAN
 access. This is an unauthenticated bearer-token game service designed for a
 trusted LAN. Do not expose it directly to the public internet; Phase A does not
 provision TLS, accounts, OAuth, or an internet-security boundary.
+
+### QR invitations on the LAN
+
+Install the locked environment with `uv sync --locked`. The server uses
+Segno to render an SVG QR code locally with at least medium error correction
+and a four-module quiet zone. The QR and the displayed joining address use
+the same normalized `WST_PUBLIC_URL`.
+
+On `steve`, launch with the usual database and music settings and add:
+
+```bash
+WST_HOST=0.0.0.0 WST_PORT=8000 WST_PUBLIC_URL=http://steve.local:8000/ \
+uv run --locked python -m who_sings_that.web
+```
+
+Use the LAN IPv4 address of `steve` in place of `steve.local` if the other
+phone cannot resolve the hostname. The setting accepts an absolute HTTP(S)
+URL for the root page and normalizes it to a trailing slash. Invalid values,
+including loopback and wildcard hosts, credentials, paths, queries, and
+fragments, cause a configuration error. If unset or blank, the Songmaster's
+Invite Players button is disabled. WST uses the configured address directly.
+The operator supplies a host and port reachable by the other devices.
+
+The connected Songmaster can open invitations in the lobby or between
+rounds. The QR opens the normal WST entry page, where a contestant connects
+and enters their player name. The address is public installation information
+and contains no player credential.
 
 ### 51.2 Endpoint, identity, and membership
 

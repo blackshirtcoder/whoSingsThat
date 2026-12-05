@@ -1,8 +1,8 @@
-import { AudioCommandRouter } from "./audio-protocol.js?v=7";
-import { BrowserAudioPlayer } from "./audio-player.js?v=7";
-import { MusicOutputWorkflow } from "./music-output.js?v=7";
-import { NotificationSoundManager } from "./notification-sounds.js?v=7";
-import { CommandError, WstSocketClient } from "./socket-client.js?v=7";
+import { AudioCommandRouter } from "./audio-protocol.js?v=8";
+import { BrowserAudioPlayer } from "./audio-player.js?v=8";
+import { MusicOutputWorkflow } from "./music-output.js?v=8";
+import { NotificationSoundManager } from "./notification-sounds.js?v=8";
+import { CommandError, WstSocketClient } from "./socket-client.js?v=8";
 
 const ACTION_SOUNDS = Object.freeze({
   connect: "connected",
@@ -202,6 +202,8 @@ export function buildLobbyModel(state, playlistCatalog = []) {
   return {
     isSongmaster,
     isLobby,
+    canInvite: isSongmaster && (isLobby || state.state === "round_complete")
+      && !state.suspended_for_songmaster_recovery,
     phase: safePhase(state.state),
     songmasterName: songmaster?.displayName ?? "Songmaster",
     participants,
@@ -377,6 +379,15 @@ export class ProductionApp {
     this.elements.replayOutput.addEventListener("click", () => this.output.replay());
     this.elements.cancelOutput.addEventListener("click", () => { void this.output.cancel(); });
     this.elements.smControls.addEventListener("click", () => this.openControls());
+    this.elements.invitePlayers.addEventListener("click", () => this.openInvitation());
+    this.elements.closeInvite.addEventListener("click", () => this.closeInvitation());
+    this.elements.inviteDialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      this.closeInvitation();
+    });
+    this.elements.inviteDialog.addEventListener("keydown", (event) => {
+      if (event.key === "Tab") event.preventDefault();
+    });
     this.elements.backToGame.addEventListener("click", () => this.returnToGame());
     this.elements.playlistSearch.addEventListener("input", () => {
       this.elements.playlistOptions.scrollTop = 0;
@@ -440,9 +451,27 @@ export class ProductionApp {
     else if (showingEntry) this.renderEntry();
     else if (controlsModel) this.renderControls(controlsModel);
     else if (this.projection) this.renderLobby();
+    if (this.elements.inviteDialog.open && (
+      this.elements.lobbyView.hidden || this.elements.invitePlayers.disabled
+    )) this.closeInvitation();
     if (this.pendingConfirmation && (!controlsModel || !this.pendingConfirmation.isAllowed(controlsModel))) {
       this.closeConfirmation();
     }
+  }
+
+  openInvitation() {
+    const { invitePlayers, inviteDialog, inviteQr, lobbyView } = this.elements;
+    if (lobbyView.hidden || invitePlayers.disabled || inviteDialog.open) return;
+    inviteQr.src = inviteQr.dataset.src;
+    inviteDialog.showModal();
+  }
+
+  closeInvitation() {
+    const { inviteDialog, invitePlayers, lobbyTitle, displayName, connect, soundToggle } = this.elements;
+    inviteDialog.close();
+    const target = [invitePlayers, lobbyTitle, displayName, connect, soundToggle]
+      .find((element) => !element.disabled && element.getClientRects().length > 0);
+    target?.focus();
   }
 
   openControls() {
@@ -680,6 +709,11 @@ export class ProductionApp {
   renderSongmasterActions(model) {
     this.elements.smControls.hidden = !model.isSongmaster;
     this.elements.smControls.disabled = !model.canOpenControls;
+    const { invitePlayers, inviteQr } = this.elements;
+    const hasAddress = inviteQr.dataset.src.startsWith("data:image/svg+xml");
+    invitePlayers.hidden = !model.isSongmaster;
+    invitePlayers.disabled = !model.canInvite || !hasAddress || !this.socket.connected;
+    invitePlayers.title = hasAddress ? "Invite Players" : "Set WST_PUBLIC_URL to enable invitations.";
     this.elements.songmasterActions.hidden = !(model.isSongmaster && model.isLobby);
     if (this.elements.songmasterActions.hidden) return;
     this.elements.readinessText.textContent = model.startReadiness;
@@ -1063,6 +1097,8 @@ function collectElements(documentImpl) {
     lobbyTitle: get("lobby-title"), changePlayer: get("change-player"), waitingTitle: get("waiting-title"), waitingDetail: get("waiting-detail"),
     musicStatus: get("music-status"), musicStatusWarning: get("music-status-warning"), musicStatusReady: get("music-status-ready"), musicDetail: get("music-detail"), musicAction: get("music-action"),
     smControls: get("sm-controls"), controlsView: get("controls-view"), backToGame: get("back-to-game"),
+    invitePlayers: get("invite-players"), inviteDialog: get("invite-dialog"),
+    inviteQr: get("invite-qr"), closeInvite: get("close-invite"),
     playlistSearch: get("playlist-search"), playlistStatus: get("playlist-status"), playlistLocked: get("playlist-locked"),
     selectedPlaylist: get("selected-playlist"), playlistControls: get("playlist-controls"), playlistOptions: get("playlist-options"),
     editSettings: get("edit-settings"), settingOffset: get("setting-offset"), settingDuration: get("setting-duration"), settingPlateau: get("setting-plateau"),

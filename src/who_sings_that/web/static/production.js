@@ -1,3 +1,3 @@
-import { ProductionApp } from "./production-ui.js?v=7";
+import { ProductionApp } from "./production-ui.js?v=8";
 
 new ProductionApp().start();

@@ -3,11 +3,12 @@ import {
   ToastMessageCenter,
   participantElement,
   playerNamePresentation,
-} from "/src/who_sings_that/web/static/production-ui.js?v=7";
+} from "/src/who_sings_that/web/static/production-ui.js?v=8";
 
 const fixture = document.querySelector("#fixture");
 const results = document.querySelector("#results");
 const keyboardTest = new URLSearchParams(location.search).has("keyboard");
+const invitationTest = new URLSearchParams(location.search).has("invitation");
 const gold = "rgb(255, 209, 102)";
 const blue = "rgb(20, 43, 89)";
 const white = "rgb(245, 245, 250)";
@@ -195,6 +196,76 @@ async function checkSongmasterControls() {
   assertEqual(id("membership-action").textContent, "Join as Guest", "join action label");
   checkAction(id("membership-action"));
   app.receiveState(projection);
+  const invite = id("invite-players");
+  const qr = id("invite-qr");
+  const dialog = id("invite-dialog");
+  checkAction(invite, { disabled: true });
+  qr.dataset.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'/%3E";
+  id("invite-address").textContent = "http://steve.local:8000/";
+  app.render();
+  checkAction(invite);
+  const changeBounds = id("change-player").getBoundingClientRect();
+  const controlsBounds = id("sm-controls").getBoundingClientRect();
+  const inviteBounds = invite.getBoundingClientRect();
+  const toolbarBounds = document.querySelector(".lobby-toolbar").getBoundingClientRect();
+  assertEqual(changeBounds.width, controlsBounds.width, "text button widths");
+  assertEqual(changeBounds.left, toolbarBounds.left, "left boundary");
+  assertEqual(inviteBounds.right, toolbarBounds.right, "right boundary");
+  for (const bounds of [controlsBounds, inviteBounds]) {
+    assertEqual(bounds.top, changeBounds.top, "same toolbar row");
+    assertEqual(bounds.height, changeBounds.height, "toolbar button heights match");
+  }
+  assertEqual(inviteBounds.width, inviteBounds.height, "square QR button");
+  assertEqual(document.documentElement.scrollWidth, innerWidth, "no horizontal overflow");
+  if (invitationTest) {
+    results.textContent = "Ready for invitation input";
+    window.finishInvitationTest = () => {
+      assertEqual(dialog.open, false, "keyboard dismissal closes invitation");
+      assertEqual(commands.length, 0, "keyboard interaction sent no command");
+      results.className = "pass";
+      results.textContent = "PASS: invitation keyboard interaction";
+    };
+    return;
+  }
+  const openInvitation = () => {
+    invite.click();
+    assertEqual(dialog.open, true, "invitation opens");
+    assertEqual(document.activeElement, id("close-invite"), "Close initially focused");
+    checkAction(id("close-invite"));
+  };
+  openInvitation();
+  click("close-invite");
+  assertEqual(document.activeElement, invite, "focus returns to Invite Players");
+  for (const update of [
+    { state: "audio_preparing" },
+    { state: "playing" },
+    { state: "awaiting_reveal" },
+    { state: "scoring" },
+    { state: "finished" },
+    { suspended_for_songmaster_recovery: true },
+  ]) {
+    openInvitation();
+    app.receiveState({ ...projection, ...update });
+    checkAction(invite, { disabled: true });
+    invite.click();
+    assertEqual(dialog.open, false, "ineligible projection revokes invitation");
+    assertEqual(document.activeElement, id("lobby-title"), "revocation focuses heading");
+    app.receiveState(projection);
+  }
+  app.receiveState({ ...projection, state: "round_complete" });
+  openInvitation();
+  app.receiveState({
+    ...projection, songmaster_public_participant_id: "guest",
+    recipient: { ...projection.recipient, is_songmaster: false },
+  });
+  assertEqual(dialog.open, false, "new Songmaster revokes invitation");
+  assertEqual(invite.hidden, true, "contestant invitation hidden");
+  app.receiveState(projection);
+  openInvitation();
+  app.receiveState({ active: false });
+  assertEqual(dialog.open, false, "game closure dismisses invitation");
+  app.receiveState(projection);
+  assertEqual(commands.length, 0, "invitations sent no game commands");
   assertEqual(getComputedStyle(document.body).backgroundColor, blue, "main background");
   assertEqual(getComputedStyle(id("waiting-card")).backgroundColor, "rgb(29, 57, 113)", "panel background");
   assertEqual(getComputedStyle(document.body).color, white, "foreground");
@@ -327,6 +398,7 @@ async function checkSongmasterControls() {
   assertEqual(commands[2].operation, "transfer_songmaster", "confirmed transfer sent");
   assertEqual(id("controls-view").hidden, true, "role loss closes Controls");
   assertEqual(id("sm-controls").hidden, true, "contestant has no administrative entry");
+  assertEqual(invite.hidden, true, "transfer removes contestant invitation access");
   assertEqual(document.querySelector(".role-badge"), null, "contestant heading badge removed");
   assertEqual(id("selected-playlist").textContent, "Playlist 99 · 2 songs", "contestant sees playlist and count");
   assertEqual(id("setting-duration").textContent, "40s", "contestant sees applied settings");
@@ -368,9 +440,11 @@ try {
   checkComputedRosterColors();
   checkSharedBrowserNameWorkflow();
   await checkSongmasterControls();
-  results.className = "pass";
-  results.textContent = "PASS: design system, shared setup, playlist radios, Songmaster Controls, timers, and shared-browser names";
-  document.title = "WST browser regressions: PASS";
+  if (!invitationTest) {
+    results.className = "pass";
+    results.textContent = "PASS: design system, shared setup, playlist radios, Songmaster Controls, timers, and shared-browser names";
+    document.title = "WST browser regressions: PASS";
+  }
 } catch (error) {
   results.className = "fail";
   results.textContent = `FAIL: ${error.message}\n${error.stack ?? ""}`;

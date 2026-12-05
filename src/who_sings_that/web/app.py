@@ -3,10 +3,12 @@
 import logging
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+from html import escape
 from pathlib import Path
 
+import segno
 from fastapi import FastAPI, Request, WebSocket
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
 
@@ -34,6 +36,20 @@ def create_app(
 
     configured = settings if settings is not None else ServerSettings.from_environment()
     build_controller = controller_factory or _default_controller_factory
+    public_url = configured.public_url
+    invite_qr = (
+        segno.make_qr(public_url, error="m").svg_data_uri(
+            border=4, dark="#000", light="#fff", omit_charset=True, omitsize=True
+        )
+        if public_url
+        else ""
+    )
+    production_html = (
+        (_STATIC_DIRECTORY / "index.html")
+        .read_text(encoding="utf-8")
+        .replace("{{invite_qr}}", escape(invite_qr))
+        .replace("{{public_url}}", escape(public_url or ""))
+    )
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
@@ -61,9 +77,9 @@ def create_app(
     application = FastAPI(title="Who Sings That?", lifespan=lifespan)
 
     @application.get("/", include_in_schema=False)
-    async def production_page() -> FileResponse:
-        return FileResponse(
-            _STATIC_DIRECTORY / "index.html",
+    async def production_page() -> HTMLResponse:
+        return HTMLResponse(
+            production_html,
             headers={"Cache-Control": "no-store"},
         )
 

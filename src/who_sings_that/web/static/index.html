@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#142B59">
     <title>Who Sings That?</title>
-    <link rel="stylesheet" href="/static/production.css?v=7">
+    <link rel="stylesheet" href="/static/production.css?v=8">
   </head>
   <body>
     <main class="app-shell">
@@ -49,13 +49,16 @@
 
       <section id="lobby-view" class="view room-view" hidden>
         <div class="lobby-heading">
-          <div>
-            <p id="game-phase" class="eyebrow">Lobby</p>
-            <h1 id="lobby-title" tabindex="-1">Game Lobby</h1>
-          </div>
-          <div class="player-actions">
-            <button id="sm-controls" class="primary-button compact-button" type="button" hidden>SM Controls</button>
-            <button id="change-player" class="primary-button compact-button" type="button">Change Player</button>
+          <p id="game-phase" class="eyebrow">Lobby</p>
+          <h1 id="lobby-title" tabindex="-1">Game Lobby</h1>
+          <div class="lobby-toolbar">
+            <div class="player-actions">
+              <button id="change-player" class="primary-button compact-button" type="button">Change Player</button>
+              <button id="sm-controls" class="primary-button compact-button" type="button" hidden>SM Controls</button>
+            </div>
+            <button id="invite-players" class="primary-button icon-button" type="button" aria-label="Invite Players" aria-haspopup="dialog" title="Invite Players" disabled hidden>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 2h7v7H2zm13 0h7v7h-7zM2 15h7v7H2zM5.5 5.5h.01m13 0h.01m-13 13h.01M13 12v4h4v-4h5m-9 8v2h4m3-6h2v6h-2"/></svg>
+            </button>
           </div>
         </div>
 
@@ -209,8 +212,17 @@
       </div>
     </section>
 
+    <dialog id="invite-dialog" class="sheet invite-sheet" aria-labelledby="invite-title" aria-describedby="invite-detail">
+      <h2 id="invite-title">Invite Players</h2>
+      <p id="invite-detail" class="card-detail">Have another player scan this QR code to join the game.</p>
+      <img id="invite-qr" data-src="{{invite_qr}}" alt="QR code for the game joining address below">
+      <p class="card-detail">Or enter this address in your browser:</p>
+      <p id="invite-address">{{public_url}}</p>
+      <button id="close-invite" class="primary-button" type="button" autofocus>Close</button>
+    </dialog>
+
     <audio id="mystery-audio" preload="auto" hidden></audio>
     <audio id="output-check-audio" preload="auto" hidden></audio>
-    <script type="module" src="/static/production.js?v=7"></script>
+    <script type="module" src="/static/production.js?v=8"></script>
   </body>
 </html>

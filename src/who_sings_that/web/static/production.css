@@ -120,9 +120,11 @@ input::placeholder { color: var(--status-neutral); }
 .name-guidance.new { color: var(--accent); }
 .name-guidance.unavailable { color: var(--error-text); }
 
-.lobby-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
 .lobby-heading h1 { margin: 0; font-size: clamp(1.8rem, 8vw, 2.5rem); }
-.player-actions { display: grid; justify-items: end; gap: .4rem; }
+.lobby-toolbar { display: flex; flex-wrap: wrap; align-items: stretch; gap: .5rem; margin-top: .7rem; }
+.player-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .5rem; min-width: 0; }
+.player-actions button { min-width: 0; overflow-wrap: anywhere; }
+#invite-players { flex: none; height: 2.75rem; margin-left: auto; }
 .waiting-card { display: flex; align-items: center; gap: 1rem; margin-top: 1.5rem; padding: 1rem; border: 1px solid var(--border); border-radius: 1.1rem; background: var(--surface); }
 .waiting-card strong { display: block; font-size: .9rem; }
 .waiting-card p { margin: .28rem 0 0; color: var(--muted); font-size: .76rem; line-height: 1.45; }
@@ -242,6 +244,10 @@ input::placeholder { color: var(--status-neutral); }
 .sheet { width: min(100%, 32rem); max-height: calc(100svh - 2rem); overflow-y: auto; padding: 1rem; border: 1px solid var(--border); border-radius: 1.2rem; background: var(--surface); box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, .55); }
 .sheet-handle { width: 2.8rem; height: .25rem; margin: 0 auto 1.2rem; border-radius: 1rem; background: var(--border); }
 .sheet h2 { font-size: 1.35rem; }
+.invite-sheet { margin: auto; width: min(calc(100% - 2rem), 26rem); color: var(--text); text-align: center; }
+.invite-sheet::backdrop { background: rgba(0, 0, 0, .68); }
+#invite-qr { display: block; width: min(100%, 19rem, 52svh); aspect-ratio: 1; margin: .85rem auto 0; background: white; }
+#invite-address { margin: .25rem 0 1rem; overflow-wrap: anywhere; }
 .field-grid { display: grid; gap: .8rem; margin-top: 1rem; }
 .field-grid label { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: .35rem; }
 .field-grid label span { color: var(--muted); font-size: .68rem; font-weight: 600; }

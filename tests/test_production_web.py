@@ -2,13 +2,116 @@ import re
 import sys
 import wave
 from array import array
+from html import unescape
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
+from xml.etree import ElementTree
 
 import pytest
+import segno
 from fastapi.testclient import TestClient
+from starlette.testclient import WebSocketTestSession
 
 from who_sings_that.web import ServerSettings, create_app
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "steve.local:8000",
+        "ftp://steve.local/",
+        "http://localhost./",
+        "http://127.0.0.99/",
+        "http://127.1/",
+        "http://0x7f000001/",
+        "http://0.0.0.0:8000/",
+        "http://[::]/",
+        "http://[fd00::1]junk/",
+        "http://[::ffff:127.0.0.1]/",
+        "http://user@steve.local/",
+        "http://steve.local:65536/",
+        "http://steve.local/subpath",
+        "http://steve.local/?",
+        "http://steve.local/#",
+        "http://steve.local\\other/",
+    ],
+)
+def test_invalid_advertised_addresses_fail_configuration(address: str) -> None:
+    with pytest.raises(ValueError, match="WST_PUBLIC_URL"):
+        ServerSettings(public_url=address)
+
+
+@pytest.mark.parametrize(
+    ("configured", "expected"),
+    [
+        ("http://192.168.1.42:8000", "http://192.168.1.42:8000/"),
+        ("https://wst.example.test", "https://wst.example.test/"),
+        ("http://[fd00:0::1]:8000", "http://[fd00::1]:8000/"),
+    ],
+)
+def test_advertised_address_normalization(configured: str, expected: str) -> None:
+    assert ServerSettings(public_url=configured).public_url == expected
+
+
+def test_invitation_qr_matches_displayed_root_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("WST_PUBLIC_URL", "  HTTP://Steve.Local:8000  ")
+    page = TestClient(create_app()).get("/", headers={"Host": "localhost"})
+    address = re.search(r'<p id="invite-address">([^<]+)</p>', page.text)
+    image = re.search(r'<img id="invite-qr" data-src="([^"]+)"', page.text)
+    assert address and image
+    assert address[1] == "http://steve.local:8000/"
+    uri = unescape(image[1])
+    expected = segno.make_qr(address[1], error="m")
+    assert uri == expected.svg_data_uri(
+        border=4, dark="#000", light="#fff", omit_charset=True, omitsize=True
+    )
+    svg = ElementTree.fromstring(unquote(uri.split(",", 1)[1]))
+    width, height = expected.symbol_size(border=4)
+    assert svg.attrib["viewBox"] == f"0 0 {width} {height}"
+    assert 'id="connect"' in page.text
+    assert 'id="display-name"' in page.text
+
+
+@pytest.mark.parametrize("address", [None, " "])
+def test_unconfigured_invitation_has_no_address_or_qr(address: str | None) -> None:
+    page = TestClient(create_app(ServerSettings(public_url=address))).get(
+        "/", headers={"Host": "steve.local:8000"}
+    )
+    assert '<p id="invite-address"></p>' in page.text
+    assert '<img id="invite-qr" data-src=""' in page.text
+
+
+def test_advertised_root_uses_existing_join_workflow(tmp_path: Path) -> None:
+    url = "http://steve.local:8000/"
+    settings = ServerSettings(public_url=url, database_path=tmp_path / "invite.sqlite3")
+
+    def command(socket: WebSocketTestSession, operation: str, **payload: str) -> dict:
+        socket.send_json(
+            {"version": 1, "request_id": operation, "type": operation, "payload": payload}
+        )
+        for _ in range(10):
+            message = socket.receive_json()
+            if message.get("request_id") == operation:
+                assert message["ok"], message
+                return message["result"]
+        raise AssertionError(f"No result for {operation}")
+
+    with (
+        TestClient(create_app(settings), base_url=url) as client,
+        client.websocket_connect("/ws") as host,
+    ):
+        command(host, "establish_identity")
+        command(host, "create_game", display_name="Host")
+        page = client.get(url)
+        assert page.status_code == 200
+        assert f'<p id="invite-address">{url}</p>' in page.text
+        with client.websocket_connect("/ws") as guest:
+            command(guest, "establish_identity")
+            evaluation = command(guest, "evaluate_player_name", display_name="Guest")
+            assert evaluation["availability"] == "new"
+            command(guest, "join_game", display_name="Guest")
 
 
 def test_production_and_diagnostic_routes_are_registered(tmp_path: Path) -> None:
@@ -115,7 +218,7 @@ def test_production_assets_share_a_version_throughout_the_module_graph(
     entrypoint = re.search(r'<script type="module" src="([^"]+)"', page.text)
     assert stylesheet and entrypoint
     version = urlsplit(stylesheet[1]).query
-    assert version == "v=7"
+    assert version == "v=8"
     assert client.get(stylesheet[1]).status_code == 200
 
     modules = [entrypoint[1]]
