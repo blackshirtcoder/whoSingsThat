@@ -32,8 +32,8 @@ def test_production_and_diagnostic_routes_are_registered(tmp_path: Path) -> None
     music_output = (static / "music-output.js").read_text(encoding="utf-8")
     sound_manager = (static / "notification-sounds.js").read_text(encoding="utf-8")
     sound_assets = (static / "sound-assets.js").read_text(encoding="utf-8")
-    assert "Connect to game" in production
-    assert "Connect to the game server" in production
+    assert "Connect to Game" in production
+    assert "Connect to the Game Server" in production
     assert "Create a game or join the Songmaster when a game is active." in production
     assert "Ready when you are" not in production
     assert "Turn the room into a game" not in production
@@ -41,30 +41,47 @@ def test_production_and_diagnostic_routes_are_registered(tmp_path: Path) -> None
     assert "Who Sings That?" in production
     assert "uuid" not in production.lower()
     for control in (
-        "Play music",
-        "Playlists",
-        "Game settings",
-        "Start game",
-        "Cancel game",
+        "Play Music",
+        "Playlist",
+        "Game Setup",
+        "Start Game",
+        "SM Controls",
+        "Back to Game",
+        "Game Configuration",
+        "Game Administration",
+        "Discard Game",
         "Transfer Songmaster",
-        "I heard it",
-        "Play again",
+        "I Heard It",
+        "Play Again",
     ):
         assert control in production
+    assert "Discard Game" in (static / "audio-test.html").read_text(encoding="utf-8")
     assert production.count("<audio") == 2
     assert 'id="mystery-audio"' in production
     assert 'id="output-check-audio"' in production
     assert 'src="/static/sounds/audio-ready.wav"' not in production
     assert "/media/" not in production
-    assert "overflow-x: hidden" in stylesheet
-    for color in ("#f3b84b", "#22c55e", "#facc15", "#ef4444"):
-        assert color in stylesheet.lower()
+    for token, color in {
+        "background": "#142b59",
+        "surface": "#1d3971",
+        "accent": "#ffd166",
+        "text": "#f5f5fa",
+        "status-ok": "#22c55e",
+        "status-warning": "#facc15",
+        "status-error": "#ef4444",
+    }.items():
+        assert f"--{token}: {color};" in stylesheet.lower()
     assert "class ProductionApp" in production_javascript
     assert "duration_warning_confirmation_token" not in production_javascript
     assert "Understood" in production
-    assert 'role="radiogroup"' in production
-    assert "Choose a playlist for this game." in production
-    assert "Choose one or more playlists" not in production
+    room, controls = production.split('<section id="controls-view"', 1)
+    assert 'id="selected-playlist"' in room
+    assert '<dt>Playlist</dt>' in room
+    assert 'id="role-badge"' not in room
+    assert room.index('id="setting-plateau"') < room.index('id="selected-playlist"')
+    for control in ("playlist-options", "playlist-search", "settings-form", "transfer-songmaster", "discard-game"):
+        assert f'id="{control}"' not in room
+        assert f'id="{control}"' in controls
     assert ".app-shell.has-bottom-message" in stylesheet
     assert ".participant-state .participant-role.songmaster" in stylesheet
     assert ".participant-state .connection-state.online" in stylesheet
@@ -98,7 +115,7 @@ def test_production_assets_share_a_version_throughout_the_module_graph(
     entrypoint = re.search(r'<script type="module" src="([^"]+)"', page.text)
     assert stylesheet and entrypoint
     version = urlsplit(stylesheet[1]).query
-    assert re.fullmatch(r"v=[1-9][0-9]*", version)
+    assert version == "v=7"
     assert client.get(stylesheet[1]).status_code == 200
 
     modules = [entrypoint[1]]

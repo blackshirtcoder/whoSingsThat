@@ -1130,7 +1130,7 @@ async def test_audio_diagnostic_assets_and_safe_playlist_metadata_are_served(
         playlists = await client.get("/api/playlists")
 
     assert production_page.status_code == 200
-    assert "Connect to game" in production_page.text
+    assert "Connect to Game" in production_page.text
     assert "no-store" in production_page.headers["cache-control"]
     assert "uuid" not in production_page.text.lower()
     assert page.status_code == 200

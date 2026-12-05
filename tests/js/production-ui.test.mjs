@@ -201,19 +201,20 @@ test("pending Create or Join cannot be submitted twice", async () => {
 test("authoritative discovery selects Create or Join without exposing an ID", () => {
   const create = entryPresentation({ active_game_exists: false });
   assert.deepEqual(create, {
-    eyebrow: "No active game",
-    title: "Create a new game",
+    eyebrow: "No Active Game",
+    title: "Create a New Game",
     detail: "Enter your display name to become the Songmaster.",
     action: "create",
   });
   const join = entryPresentation({
     active_game_exists: true,
     joinable: true,
-    songmaster_display_name: "Alice",
+    songmaster_display_name: "aLiCe",
     game_session_id: "must-not-be-used",
   });
   assert.equal(join.action, "join");
-  assert.match(join.detail, /Alice is the Songmaster/);
+  assert.equal(join.title, "Join the Game");
+  assert.equal(join.detail, "aLiCe is the Songmaster. Enter your display name to join.");
   assert.doesNotMatch(JSON.stringify(join), /must-not-be-used/);
   assert.equal(entryPresentation({ active_game_exists: true, joinable: false }).action, null);
 });
@@ -245,7 +246,7 @@ test("player-name guidance distinguishes returning, new, and unavailable names",
     message: "That name belongs to another player in this game.",
   }, "Alice");
   assert.equal(unavailable.actionable, false);
-  assert.equal(unavailable.label, "Name unavailable");
+  assert.equal(unavailable.label, "Name Unavailable");
 });
 
 test("lobby presentation derives role and connection states but omits secret round data", () => {
@@ -313,6 +314,25 @@ test("lobby presentation derives role and connection states but omits secret rou
   assert.deepEqual(songmaster.selectedPlaylists, [
     { playlistId: "playlist-one", name: "Prepared Favorites", songCount: 12 },
   ]);
+});
+
+test("Songmaster Controls entry requires the projected role and a between-round phase", () => {
+  for (const state of ["lobby", "round_complete", "audio_preparing", "playing", "awaiting_reveal", "scoring", "finished"]) {
+    for (const isSongmaster of [true, false]) {
+      const model = buildLobbyModel({
+        active: true,
+        state,
+        participants: [],
+        recipient: {
+          is_songmaster: isSongmaster,
+          available_songmaster_operations: state === "lobby" ? ["select_playlist", "cancel_game"] : [],
+        },
+      });
+      assert.equal(model.canOpenControls, isSongmaster && ["lobby", "round_complete"].includes(state));
+      assert.equal(model.canSelectPlaylists, isSongmaster && state === "lobby");
+      assert.equal(model.canCancel, isSongmaster && state === "lobby");
+    }
+  }
 });
 
 test("authoritative playlist and music facts determine lobby start readiness", () => {

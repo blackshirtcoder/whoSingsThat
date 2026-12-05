@@ -134,7 +134,7 @@ for elapsed time. A post-deadline buzz is rejected even if queued before the
 timeout event. Once either transition F or G completes, the later queued event
 is stale and harmless. Messages are not reordered by timestamp or priority.
 
-Cancel Game, End Game, and Close Game are typed client requests on this same
+Discard Game, End Game, and Close Game are typed client requests on this same
 queue. An accepted End Game retires any preparation/playback timer owned by the
 controller, and Close Game retires any remaining owned timer before a new game
 can use the controller. Cancellation is only an efficiency mechanism: queued
@@ -491,16 +491,16 @@ initializes scores plus an empty single-playlist selection.
 
 The game enters `LOBBY`.
 
-### 16.2 Cancel Game
+### 16.2 Discard Game
 
-The current connected Songmaster may cancel an unstarted game only in `LOBBY`.
-Cancellation discards the live `GameSession` and all game-local memberships,
-roles, names, scores, and playlist selections, then returns directly to
-`NO_GAME`. It does not enter `FINISHED`, freeze standings, or create completed
-history. Persistent catalog and playlist data are unaffected.
+The current connected Songmaster may discard an unstarted game only in `LOBBY`
+using the `cancel_game` operation. This discards the live `GameSession` and all
+game-local memberships, roles, names, scores, and playlist selections, then
+returns directly to `NO_GAME`. It does not enter `FINISHED`, freeze standings,
+or create completed history. Persistent catalog and playlist data are unaffected.
 
 The browser token mechanism is independent of game membership. A token from a
-canceled game may immediately create a new game with a fresh game-local name,
+discarded game may immediately create a new game with a fresh game-local name,
 role, and score.
 
 ### 16.3 Start Game
@@ -702,7 +702,7 @@ stateDiagram-v2
     [*] --> NO_GAME
 
     NO_GAME --> LOBBY: A Create Game
-    LOBBY --> NO_GAME: Cancel Game
+    LOBBY --> NO_GAME: Discard Game
     LOBBY --> ROUND_COMPLETE: B Start Game
 
     ROUND_COMPLETE --> AUDIO_PREPARING: C Play Song / candidate available
@@ -740,7 +740,7 @@ End Game and Songmaster disconnect/failover are global overlays and are intentio
 | K | `ROUND_COMPLETE` | `FINISHED` | Songmaster requests Play Song and deck is exhausted |
 | L | `FINISHED` | `NO_GAME` | Songmaster closes/resets finished session |
 
-Cancel Game is an unlettered direct `LOBBY` to `NO_GAME` lifecycle operation,
+Discard Game is an unlettered direct `LOBBY` to `NO_GAME` lifecycle operation,
 not an End Game path and not an additional normal-flow state.
 
 ## 27. State: `NO_GAME`
@@ -789,10 +789,10 @@ Internal work:
 - Songmaster changes game settings;
 - players change audio preference;
 - voluntary Songmaster transfer allowed.
-- connected Songmaster may cancel the unstarted lobby directly to `NO_GAME`.
+- connected Songmaster may discard the unstarted lobby directly to `NO_GAME`.
 
-Cancel Game is distinct from End Game. It discards the unstarted session
-without final standings or a retained results state.
+Discard Game removes the unstarted session without final standings
+or a retained results state.
 
 Playlist-selection internal action:
 
@@ -1402,8 +1402,8 @@ General rule:
 
 > Preserve everything already final; void anything still unresolved; then enter `FINISHED`.
 
-From `LOBBY`, End Game is illegal; Cancel Game is the direct `LOBBY` to
-`NO_GAME` operation.
+End Game is available only after Start Game. Discard Game takes an unstarted
+game directly from `LOBBY` to `NO_GAME`.
 
 From `ROUND_COMPLETE`:
 
@@ -1805,8 +1805,9 @@ Songmaster controls must be absent for ordinary players.
 The future browser must present controls from authoritative `ROUND_COMPLETE`
 deck availability, not infer availability from `displayed_deck_position`.
 
-In `LOBBY`, the connected Songmaster sees **Cancel Game**, which invokes the
-direct cancellation operation and returns to `NO_GAME` without results.
+In `LOBBY`, the connected Songmaster sees **Discard Game** in Songmaster
+Controls. Confirming it invokes `cancel_game` and returns to `NO_GAME`
+without results.
 
 When another eligible song exists, the Songmaster sees:
 
@@ -1823,8 +1824,8 @@ remain available, and other players can see that the deck is exhausted and the
 game is awaiting Songmaster finalization.
 
 In `FINISHED`, the eventual Songmaster control is **Close Game**, which will
-invoke transition L. Cancel Game, End Game, and Close Game are implemented as
-domain/application requests; these browser controls remain future UI work.
+invoke transition L. End Game and Close Game are implemented as
+domain/application requests. Their production browser controls remain future work.
 
 Displayed position is not an exhaustion signal. For example, the last played
 song may retain original position 64 of 67 while positions 65–67 were consumed
@@ -1919,7 +1920,7 @@ min multiplier: 1.0x
 39. If Songmaster grace expires with zero connected players, the game is suspended in memory rather than ended; the first subsequently connected/joining player becomes Songmaster and resumes it.
 40. The Songmaster remains authoritative through `FINISHED`; only the connected
     Songmaster may close/reset the finished session through transition L.
-41. Cancel Game is legal only in `LOBBY`, returns directly to `NO_GAME`, and
+41. Discard Game is legal only in `LOBBY`, returns directly to `NO_GAME`, and
     creates neither standings nor completed history.
 42. End Game is legal only after Start Game and before `FINISHED`; the future UI
     requires confirmation without adding a state.
@@ -1987,7 +1988,7 @@ min multiplier: 1.0x
     originally snapshotted member may buzz after reconnecting if currently
     connected through the authoritative connection; reconnecting does not
     restore local audio playback.
-75. Cancel Game and transition L clear the former game's connection registry
+75. Discard Game and transition L clear the former game's connection registry
     associations; FINISHED retains them until Close Game.
 76. Songmaster recovery is an explicit overlay on `LOBBY`, `ROUND_COMPLETE`, or
     `FINISHED`, not a ninth normal-flow state.
@@ -2739,8 +2740,9 @@ projection.
 process. It provides Connect/Disconnect, identity restore, Create/Join, current
 state and Songmaster display, separate preference/capability display, the local
 audio lifecycle, playlist selection, Start Game, Play Song, preparation-failure
-acknowledgement, Buzz, Reveal, basic score acceptance, End/Cancel/Close, and a
-bounded safe event log. It is deliberately not the phone game interface.
+acknowledgement, Buzz, Reveal, basic score acceptance, End Game, Discard Game,
+Close Game, and a bounded safe event log. It is deliberately not the phone game
+interface.
 
 `GET /api/playlists` is the smallest read-only addition needed to select the
 existing development library without hand-editing an ID. It returns only
@@ -3033,7 +3035,7 @@ assignments, WAV packaging, and separate playback architectures remain
 unchanged. These diagnostic assets will later be replaced by more pleasant
 notification sounds or spoken announcements.
 
-Songmaster-only lobby actions include Start Game, confirmed Cancel Game, and
+Songmaster-only lobby actions include Start Game, confirmed Discard Game, and
 confirmed transfer to a connected participant through that participant's
 public game-local ID. The setup view uses projected allowed operations and
 still relies on server rejection as final authority. Start readiness requires a
@@ -3042,6 +3044,23 @@ successful start replaces lobby setup actions with a concise temporary
 "Game started" view while continuing to show authoritative roster, locked
 playlist snapshots, settings, and the recipient's own music-output state.
 Buzz, Reveal, Scoring, Play Next, and other complete gameplay views remain D4.
+
+The **Discard This Game?** confirmation explains that the current game and
+its player scores will be discarded and that saved playlists will be kept.
+**Go Back** is gold-filled and receives initial focus. Tab and Shift+Tab
+cycle through the two actions. Enter and Space activate the focused button.
+Escape dismisses the confirmation without sending a command. Dismissing
+the sheet returns focus to the Discard Game button when it is available.
+
+Ordinary enabled production actions use gold fill and dark royal-blue text.
+Disabled buttons keep their muted styling. The discard confirmation uses a
+royal-blue fill with a gold border and lettering for its destructive action.
+The passive music-output pill uses a warning triangle for **Check Needed**
+and a circle with a check mark for **Ready**.
+
+With Playwright and its Firefox browser installed, run
+`python tests/browser/run_production_ui_regressions.py` for the 1280×800
+and 360×640 browser checks.
 
 Informational and successful action notifications remain visible for ten
 seconds and then dismiss automatically. Error notifications remain persistent
