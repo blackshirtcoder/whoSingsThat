@@ -1,11 +1,12 @@
 """Run the production UI fixture with native Firefox keyboard and touch input."""
 
+import json
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 
-from playwright.sync_api import Page, expect, sync_playwright
+from playwright.sync_api import Browser, Page, WebSocketRoute, expect, sync_playwright
 
 
 class FixtureHandler(SimpleHTTPRequestHandler):
@@ -97,6 +98,255 @@ def check_invitation(page: Page, url: str) -> None:
     expect(results).to_have_class("pass")
 
 
+def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> None:
+    page = browser.new_page(viewport={"width": width, "height": height})
+    commands: list[str] = []
+    phase = "lobby"
+    is_songmaster = True
+    solo = False
+    long_name = "W" * 23 + "w"
+    socket: WebSocketRoute
+
+    def project(message_type: str) -> None:
+        socket.send(json.dumps({
+            "version": 1, "type": message_type, "request_id": None,
+            "payload": {
+                "active": True, "game_session_id": "game", "state": phase,
+                "songmaster_public_participant_id": "host",
+                "selected_playlist_ids": ["playlist"],
+                "scoreboard_order": ["host"] if solo else ["guest", "host", "third"],
+                "participants": [
+                    {"public_participant_id": "host", "display_name": "hOST",
+                     "committed_score": 0, "connected": True, "is_songmaster": True,
+                     "music_output_ready": True},
+                    {"public_participant_id": "guest", "display_name": long_name,
+                     "committed_score": 12, "connected": not is_songmaster},
+                    {"public_participant_id": "third", "display_name": "tHIRD",
+                     "committed_score": 0, "connected": True},
+                ][:1 if solo else 3],
+                "displayed_song": None, "current_round": {"has_played_song": False},
+                "recipient": {
+                    "public_participant_id": "host" if is_songmaster else "guest",
+                    "is_songmaster": is_songmaster, "audio_enabled": is_songmaster,
+                    "browser_audio_usable": is_songmaster,
+                    "available_songmaster_operations": (
+                        ["start_game"] if phase == "lobby" and is_songmaster else []
+                    ),
+                },
+            },
+        }))
+
+    def on_socket(route: WebSocketRoute) -> None:
+        nonlocal socket
+        socket = route
+
+        def on_command(raw: str | bytes) -> None:
+            request = json.loads(raw)
+            operation = request["type"]
+            commands.append(operation)
+            response = {"version": 1, "type": "result", "request_id": request["request_id"]}
+            if operation == "establish_identity":
+                response.update(ok=True, result={"browser_token": "token"})
+            elif operation == "reconnect":
+                response.update(ok=True, result={"game_session_id": "game"})
+                project("state_snapshot")
+            elif operation == "start_game" and commands.count("start_game") == 1:
+                response.update(ok=False, error={"message": "Start rejected."})
+            else:
+                response.update(ok=True, result={})
+            route.send(json.dumps(response))
+
+        route.on_message(on_command)
+        route.send(json.dumps({
+            "version": 1, "type": "transport_connected",
+            "result": {"connection_id": "connection"},
+        }))
+
+    page.route_web_socket("**/ws", on_socket)
+    page.add_init_script("""
+        localStorage.setItem("wst.browserToken.v1", "token");
+        localStorage.setItem("wst.gameSessionId.v1", "game");
+    """)
+    page.goto(f"{origin}/static/index.html")
+    status = page.locator("header [role=status]")
+    expect(status).to_have_text("Not connected")
+    page.get_by_role("button", name="Connect to Game").click()
+    expect(status).to_have_text("Connected")
+    expect(status).to_have_css("color", "rgb(34, 197, 94)")
+    panel = page.locator(".scoreboard")
+    roster = panel.locator(".participant-list > li")
+    connected_count = panel.locator("#participant-count")
+
+    def check_roster(title: str) -> str:
+        expect(panel).to_have_count(1)
+        expect(panel.get_by_role("heading")).to_have_text(title)
+        expect(panel.locator(".participant-list")).to_have_count(1)
+        expect(connected_count).to_have_text("2 of 3 here")
+        expect(roster).to_have_count(3)
+        expect(roster.locator(".participant-name > span:first-child")).to_have_text(
+            [long_name, "hOST", "tHIRD"]
+        )
+        expect(roster.locator(".participant-score")).to_have_text(["12 pts", "0 pts", "0 pts"])
+        expect(roster.locator(".participant-role")).to_have_text(
+            ["Contestant", "Songmaster", "Contestant"]
+        )
+        expect(roster.locator(".connection-state")).to_have_text(
+            ["Disconnected", "Connected", "Connected"]
+        )
+        expect(roster.locator(".you-tag")).to_have_count(1)
+        expect(roster.nth(1).get_by_text("YOU", exact=True)).to_be_visible()
+        diamond = roster.nth(1).locator(".music-output-indicator")
+        expect(diamond).to_be_visible()
+        expect(diamond).to_have_css("color", "rgb(34, 197, 94)")
+        expect(roster.locator(".music-output-indicator")).to_have_count(1)
+        expect(panel).to_have_css("border-left-width", "1px")
+        expect(roster.first).to_have_css("border-top-width", "0px")
+        expect(roster.nth(1)).to_have_css("border-top-width", "1px")
+        for row in roster.all():
+            expect(row).to_have_css("border-left-width", "0px")
+            expect(row.locator(".connection-state")).to_be_visible()
+            expect(row.locator(".participant-score")).to_have_css("text-align", "right")
+        right_edges = roster.locator(".participant-score").evaluate_all(
+            "scores => scores.map(score => score.getBoundingClientRect().right)"
+        )
+        assert max(right_edges) - min(right_edges) < 0.5, right_edges
+        assert page.evaluate("document.documentElement.scrollWidth") == width
+        return panel.locator(".participant-list").inner_html()
+
+    lobby_rows = check_roster("Players")
+    solo = True
+    project("state_update")
+    expect(roster).to_have_count(1)
+    expect(connected_count).to_have_text("1 of 1 here")
+    solo = False
+    project("state_update")
+    expect(roster).to_have_count(3)
+
+    player_controls = page.get_by_role("button", name="Player Controls")
+    player_controls.focus()
+    page.keyboard.press("Enter")
+    back = page.locator("#player-controls-back")
+    expect(back).to_have_text("Back to Lobby")
+    expect(back).to_be_focused()
+    expect(page.get_by_role("button", name="Change Player")).to_be_disabled()
+    back.click()
+    expect(player_controls).to_be_focused()
+    start = page.get_by_role("button", name="Start Game")
+    start.click()
+    expect(page.get_by_role("alert")).to_have_text("Start rejected.")
+    expect(page.get_by_role("heading", name="Game Lobby")).to_be_visible()
+    start.click()
+    expect(page.locator("#notice")).to_have_text("Game started.")
+    expect(page.get_by_role("heading", name="Game Lobby")).to_be_visible()
+
+    phase = "round_complete"
+    project("state_update")
+    ready = page.get_by_role("heading", name="Ready for First Song")
+    expect(ready).to_be_visible()
+    expect(page.locator("#displayed-song")).to_be_hidden()
+    expect(page.locator("#game-setup")).to_be_hidden()
+    expect(page.get_by_role("button", name="SM Controls")).to_be_visible()
+    buzzer = page.get_by_role("button", name="Buzz In!")
+    expect(buzzer).to_be_visible()
+    expect(buzzer).to_be_disabled()
+    page.evaluate("document.querySelector('.buzz-button').click()")
+    assert check_roster("Players and Scores") == lobby_rows
+    expect(buzzer).to_have_css("min-height", "80px")
+    assert buzzer.evaluate("""button => {
+      const panel = button.parentElement;
+      const style = getComputedStyle(panel);
+      const contentWidth = panel.clientWidth
+        - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      return Math.abs(button.offsetWidth - contentWidth) <= 1;
+    }""")
+    expect(page.locator("#music-output-card")).to_be_hidden()
+    expect(page.locator("#disconnect")).to_be_hidden()
+    panel_top = buzzer.evaluate("button => button.offsetTop")
+
+    player_controls.click()
+    expect(back).to_have_text("Back to Game")
+    for active_phase in ["audio_preparing", "playing", "awaiting_reveal", "scoring"]:
+        phase = active_phase
+        project("state_update")
+        expect(back).to_be_hidden()
+        expect(player_controls).to_be_hidden()
+        expect(page.get_by_role("button", name="SM Controls")).to_be_hidden()
+        expect(page.locator("#invite-players")).to_be_hidden()
+        expect(page.locator("#lobby-title")).to_be_focused()
+        expect(buzzer).to_be_disabled()
+        active_top = buzzer.evaluate("button => button.offsetTop")
+        assert abs(active_top - panel_top) <= 1, (active_phase, active_top, panel_top)
+        phase = "round_complete"
+        project("state_update")
+        player_controls.click()
+    back.click()
+
+    solo = True
+    project("state_update")
+    expect(roster).to_have_count(1)
+    expect(roster.first).to_contain_text("hOST")
+    expect(connected_count).to_have_text("1 of 1 here")
+    expect(buzzer).to_be_disabled()
+    solo = False
+    project("state_update")
+    expect(roster).to_have_count(3)
+    expect(connected_count).to_have_text("2 of 3 here")
+    assert page.evaluate("document.documentElement.scrollWidth") == width
+
+    is_songmaster = False
+    with page.expect_event("load"):
+        page.evaluate("location.reload()")
+    expect(ready).to_be_visible()
+    expect(page.get_by_role("button", name="SM Controls")).to_have_count(0)
+    expect(buzzer).to_be_disabled()
+    expect(roster.nth(0)).to_contain_text("12 pts")
+    expect(connected_count).to_have_text("3 of 3 here")
+    socket.close(code=1012)
+    expect(status).to_have_text("Reconnecting…")
+    expect(ready).to_be_visible()
+    assert commands == [
+        "establish_identity", "reconnect", "start_game", "start_game",
+        "establish_identity", "reconnect", "establish_identity", "reconnect",
+    ]
+    player_controls.click()
+    expect(page.get_by_role("button", name="Change Player")).to_be_enabled()
+    page.evaluate("""() => {
+      const audio = document.querySelector("#output-check-audio");
+      audio.play = () => {
+        audio.dataset.gesture = String(navigator.userActivation.isActive);
+        return Promise.resolve();
+      };
+    }""")
+    page.get_by_role("button", name="Check Music Output").click()
+    heard = page.get_by_role("button", name="I Heard It")
+    expect(heard).to_be_disabled()
+    expect(page.locator("#output-check-audio")).to_have_attribute("data-gesture", "true")
+    page.locator("#output-check-audio").dispatch_event("playing")
+    heard.click()
+    expect(heard).to_be_hidden()
+    assert commands[-2:] == ["set_audio_preference", "set_audio_capability"]
+
+    page.get_by_role("button", name="Check Music Output").click()
+    phase = "audio_preparing"
+    project("state_update")
+    expect(page.get_by_role("dialog", name="Did you hear the chime?")).to_be_hidden()
+    expect(page.locator("#lobby-title")).to_be_focused()
+    assert commands[-2:] == ["set_audio_preference", "set_audio_capability"]
+    phase = "round_complete"
+    project("state_update")
+    player_controls.click()
+    toggle = page.get_by_role("button", name="Turn Interface Sounds Off")
+    toggle.click()
+    expect(page.get_by_role("button", name="Turn Interface Sounds On")).to_have_attribute(
+        "aria-pressed", "false"
+    )
+    page.get_by_role("button", name="Disconnect").click()
+    expect(status).to_have_text("Not connected")
+    expect(page.get_by_role("button", name="Connect to Game")).to_be_focused()
+    expect(back).to_be_hidden()
+    page.close()
+
+
 def main() -> None:
     root = Path(__file__).resolve().parents[2]
     handler = partial(FixtureHandler, directory=str(root))
@@ -108,6 +358,8 @@ def main() -> None:
             with sync_playwright() as playwright:
                 browser = playwright.firefox.launch()
                 for width, height in [(1280, 800), (360, 640)]:
+                    check_gameplay(browser, f"http://127.0.0.1:{server.server_port}", width, height)
+                    print(f"PASS {width}×{height} Firefox (lobby and gameplay)")
                     page = browser.new_page(viewport={"width": width, "height": height})
                     check_invitation(page, url)
                     print(f"PASS {width}×{height} Firefox (invitation)")

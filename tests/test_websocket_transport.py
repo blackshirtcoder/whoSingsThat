@@ -1894,3 +1894,79 @@ async def test_finished_member_reconnect_receives_final_standings_snapshot(
         await contestant.close()
         if replacement is not None:
             await replacement.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("solo", [False, True])
+async def test_start_game_projects_initial_gameplay_and_restores_membership(
+    running_server: RunningServer, solo: bool
+) -> None:
+    host, _ = await _connect(running_server)
+    host_token = await _identity(host)
+    created = await _command(host, "create_game", {"display_name": "hOST"})
+    game_id = created["result"]["game_session_id"]
+    guest = None
+    replacement = None
+    try:
+        if not solo:
+            guest, _ = await _connect(running_server)
+            await _identity(guest)
+            assert (await _command(guest, "join_game", {"display_name": "gUESt"}))["ok"]
+
+        missing = await _command(host, "start_game")
+        assert missing["error"]["code"] == "no_playlist_selected"
+
+        playlist_id = _add_secret_playlist(running_server)
+        assert (await _command(host, "select_playlist", {"playlist_id": playlist_id}))["ok"]
+        settings = {
+            "playback_offset_seconds": 30,
+            "playback_duration_seconds": 121,
+            "speed_bonus_plateau_percent": 10,
+        }
+        assert (await _command(host, "set_game_settings", settings))["ok"]
+        assert not (await _command(host, "start_game"))["ok"]
+        assert running_server.controllers[0].game_engine.state is GameState.LOBBY
+        settings["playback_duration_seconds"] = 30
+        assert (await _command(host, "set_game_settings", settings))["ok"]
+        if guest is not None:
+            rejected = await _command(guest, "start_game")
+            assert rejected["error"]["code"] == "not_songmaster"
+            assert running_server.controllers[0].game_engine.state is GameState.LOBBY
+
+        assert (await _command(host, "start_game"))["ok"]
+        host_state = (await _next_state_after(host, state="round_complete"))["payload"]
+        states = [host_state]
+        if guest is not None:
+            states.append((await _next_state_after(guest, state="round_complete"))["payload"])
+        for state in states:
+            assert state["revision"] == host_state["revision"]
+            assert state["displayed_song"] is None
+            assert state["current_round"]["has_played_song"] is False
+            assert state["participants"] == host_state["participants"]
+            assert state["scoreboard_order"] == [
+                entry["public_participant_id"] for entry in state["participants"]
+            ]
+            assert all(entry["committed_score"] == 0 for entry in state["participants"])
+            assert "Secret Artist" not in json.dumps(state)
+            assert "Secret Title" not in json.dumps(state)
+            assert "relative_path" not in json.dumps(state)
+        assert [entry["display_name"] for entry in host_state["participants"]] == (
+            ["hOST"] if solo else ["hOST", "gUESt"]
+        )
+        assert host_state["recipient"]["is_songmaster"] is True
+        assert host_state["participants"][0]["is_songmaster"] is True
+        if guest is not None:
+            assert states[1]["recipient"]["is_songmaster"] is False
+            assert states[1]["recipient"]["available_songmaster_operations"] == []
+
+        replacement, _ = await _connect(running_server)
+        assert await _identity(replacement, host_token) == host_token
+        assert (await _command(replacement, "reconnect", {"game_session_id": game_id}))["ok"]
+        snapshot = await _next_state_after(replacement, state="round_complete")
+        assert snapshot["type"] == "state_snapshot"
+        assert snapshot["payload"]["displayed_song"] is None
+        assert snapshot["payload"]["recipient"]["is_songmaster"] is True
+    finally:
+        for connection in (replacement, guest, host):
+            if connection is not None:
+                await connection.close()

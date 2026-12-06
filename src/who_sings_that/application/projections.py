@@ -446,6 +446,9 @@ def _round_status(
         buzzer = str(public_ids[termination.winning_browser_token])
     result: dict[str, Any] = {
         "status": state.value,
+        "has_played_song": bool(
+            active_round is not None or game.completed_rounds or game.voided_rounds
+        ),
         "round_id": None if active_round is None else str(active_round.round_id),
         "scoring_correction_round_id": (
             None if correction_round_id is None else str(correction_round_id)

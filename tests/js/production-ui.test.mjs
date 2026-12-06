@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   LocalActionCoordinator,
   ToastMessageCenter,
+  buildGameplayModel,
   buildLobbyModel,
   eligibilityWarningPresentation,
   entryPresentation,
@@ -273,8 +274,8 @@ test("lobby presentation derives role and connection states but omits secret rou
   assert.equal(contestant.isSongmaster, false);
   assert.equal(contestant.songmasterName, "Alice");
   assert.deepEqual(contestant.participants, [
-    { publicParticipantId: "alice-public-id", displayName: "Alice", connected: true, isSongmaster: true, isSelf: false, musicOutputReady: true },
-    { publicParticipantId: "bob-public-id", displayName: "Bob", connected: false, isSongmaster: false, isSelf: true, musicOutputReady: false },
+    { publicParticipantId: "alice-public-id", displayName: "Alice", connected: true, isSongmaster: true, isSelf: false, musicOutputReady: true, committedScore: undefined },
+    { publicParticipantId: "bob-public-id", displayName: "Bob", connected: false, isSongmaster: false, isSelf: true, musicOutputReady: false, committedScore: undefined },
   ]);
   assert.doesNotMatch(JSON.stringify(contestant), /Secret|answer|private-game-id/);
   assert.equal(contestant.canSelectPlaylists, false);
@@ -433,4 +434,60 @@ test("eligibility warnings are informational authoritative counts", () => {
     remaining_song_count: 7,
     ineligible_song_count: 0,
   }), /invalid eligibility warning/);
+});
+
+test("lobby and gameplay share projected roster order, identities, and committed scores", () => {
+  const state = {
+    active: true,
+    state: "round_complete",
+    recipient: { public_participant_id: "host", is_songmaster: true },
+    participants: [
+      { public_participant_id: "host", display_name: "hOST", committed_score: 12, effective_score: 90, is_songmaster: true, connected: true, music_output_ready: true },
+      { public_participant_id: "guest", display_name: "gUESt", committed_score: 20, connected: false },
+    ],
+    scoreboard_order: ["guest", "host"],
+  };
+  const lobby = buildLobbyModel({ ...state, state: "lobby" }).roster;
+  const gameplay = buildLobbyModel(state).roster;
+  assert.deepEqual(lobby, gameplay);
+  assert.deepEqual(lobby, [
+    { publicParticipantId: "guest", displayName: "gUESt", committedScore: 20,
+      connected: false, isSongmaster: false, isSelf: false, musicOutputReady: false },
+    { publicParticipantId: "host", displayName: "hOST", committedScore: 12,
+      connected: true, isSongmaster: true, isSelf: true, musicOutputReady: true },
+  ]);
+});
+
+test("gameplay keeps displayed song separate from the deck pointer", () => {
+  const state = {
+    state: "round_complete",
+    deck: { original_size: 123, next_position: 20 },
+    displayed_song: null,
+    current_round: { has_played_song: false },
+  };
+  const render = (update) => buildGameplayModel({ ...state, ...update });
+
+  const first = render({});
+  assert.equal(first.phase, "Ready for First Song");
+  assert.equal(first.songPosition, "");
+  assert.equal(first.songAnswer, "");
+  assert.equal(render({ current_round: { has_played_song: true } }).phase, "Between Songs");
+
+  assert.equal(render({ deck: { ...state.deck, exhausted: true } }).phase, "Deck Exhausted");
+
+  const revealed = { deck_position: 17, artist: "The Police", title: "Every Breath You Take" };
+  for (const phase of ["round_complete", "audio_preparing", "scoring"]) {
+    const previous = render({ state: phase, displayed_song: revealed });
+    assert.equal(previous.songPosition, "Song 17 of 123");
+    assert.equal(previous.songAnswer, "The Police — Every Breath You Take");
+  }
+  for (const phase of ["playing", "awaiting_reveal"]) {
+    const current = render({
+      state: phase,
+      displayed_song: { deck_position: 20, artist: null, title: null },
+      current_round: { artist: "Unrevealed Artist", title: "Unrevealed Title" },
+    });
+    assert.equal(current.songPosition, "Song 20 of 123");
+    assert.equal(current.songAnswer, "");
+  }
 });

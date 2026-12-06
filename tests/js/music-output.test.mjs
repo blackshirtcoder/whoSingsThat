@@ -123,3 +123,22 @@ test("blocked check offers retry or cancel without claiming capability", async (
   assert.equal(workflow.replay(), true);
   assert.equal(media.playCalls, 2);
 });
+
+test("a connection reset during confirmation prevents capability from reaching the new membership", async () => {
+  const { workflow, media, commands } = makeWorkflow();
+  let resolvePreference;
+  workflow.sendCommand = (type) => {
+    commands.push(type);
+    return new Promise((resolve) => { resolvePreference = resolve; });
+  };
+  workflow.begin();
+  media.emit("playing");
+  const confirmation = workflow.confirmHeard();
+  workflow.reset();
+  workflow.begin();
+  resolvePreference();
+
+  assert.equal(await confirmation, false);
+  assert.deepEqual(commands, ["set_audio_preference"]);
+  assert.equal(workflow.state, "checking");
+});

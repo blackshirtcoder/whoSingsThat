@@ -1,8 +1,8 @@
-import { AudioCommandRouter } from "./audio-protocol.js?v=8";
-import { BrowserAudioPlayer } from "./audio-player.js?v=8";
-import { MusicOutputWorkflow } from "./music-output.js?v=8";
-import { NotificationSoundManager } from "./notification-sounds.js?v=8";
-import { CommandError, WstSocketClient } from "./socket-client.js?v=8";
+import { AudioCommandRouter } from "./audio-protocol.js?v=11";
+import { BrowserAudioPlayer } from "./audio-player.js?v=11";
+import { MusicOutputWorkflow } from "./music-output.js?v=11";
+import { NotificationSoundManager } from "./notification-sounds.js?v=11";
+import { CommandError, WstSocketClient } from "./socket-client.js?v=11";
 
 const ACTION_SOUNDS = Object.freeze({
   connect: "connected",
@@ -167,7 +167,11 @@ export function buildLobbyModel(state, playlistCatalog = []) {
     isSongmaster: participant.is_songmaster === true || participant.public_participant_id === state.songmaster_public_participant_id,
     isSelf: participant.public_participant_id === recipientId,
     musicOutputReady: participant.music_output_ready === true,
+    committedScore: participant.committed_score,
   }));
+  const byId = new Map(participants.map((player) => [player.publicParticipantId, player]));
+  // The server orders ties by join order for display. D4a shows committed totals.
+  const roster = (state.scoreboard_order ?? []).map((id) => byId.get(id)).filter(Boolean);
   const songmaster = participants.find((participant) => participant.isSongmaster);
   const catalogById = new Map(
     playlistCatalog.map((playlist) => [playlist.playlist_id, playlist]),
@@ -194,6 +198,7 @@ export function buildLobbyModel(state, playlistCatalog = []) {
   const musicReady = musicEnabled && state.recipient.browser_audio_usable === true;
   const isLobby = state.state === "lobby";
   const isSongmaster = state.recipient.is_songmaster === true;
+  const canOpenPlayerControls = isLobby || state.state === "round_complete";
   let startReadiness = "Ready to start.";
   if (selectedIds.length === 0) startReadiness = "Select one playlist.";
   else if (!operations.has("start_game")) startReadiness = "No songs are long enough for the current playback duration.";
@@ -204,9 +209,9 @@ export function buildLobbyModel(state, playlistCatalog = []) {
     isLobby,
     canInvite: isSongmaster && (isLobby || state.state === "round_complete")
       && !state.suspended_for_songmaster_recovery,
-    phase: safePhase(state.state),
     songmasterName: songmaster?.displayName ?? "Songmaster",
     participants,
+    roster,
     selectedIds,
     selectedPlaylists,
     playlistCatalog: playlistCatalog.map((playlist) => ({
@@ -222,14 +227,34 @@ export function buildLobbyModel(state, playlistCatalog = []) {
     },
     musicEnabled,
     musicReady,
-    canOpenControls: isSongmaster && ["lobby", "round_complete"].includes(state.state),
-    canChangeMusic: ["lobby", "round_complete"].includes(state.state),
+    canOpenPlayerControls,
+    canChangePlayer: canOpenPlayerControls && !isSongmaster,
+    canOpenControls: isSongmaster && canOpenPlayerControls,
+    canChangeMusic: canOpenPlayerControls,
     canEditSettings: isSongmaster && operations.has("set_game_settings"),
     canSelectPlaylists: isSongmaster && isLobby && operations.has("select_playlist"),
     canStart: isSongmaster && operations.has("start_game") && selectedIds.length > 0 && musicReady,
     startReadiness,
     canCancel: isSongmaster && operations.has("cancel_game"),
     canTransfer: isSongmaster && operations.has("transfer_songmaster"),
+  };
+}
+
+export function buildGameplayModel(state) {
+  const song = state.displayed_song;
+  // The projection owns disclosure. During preparation this can still be the
+  // previous revealed song, independent of the current round and deck pointer.
+  let phase = safePhase(state.state);
+  if (state.suspended_for_songmaster_recovery) {
+    phase = "Waiting for Songmaster";
+  } else if (state.state === "round_complete") {
+    if (state.deck?.exhausted) phase = "Deck Exhausted";
+    else if (!state.current_round?.has_played_song && !song) phase = "Ready for First Song";
+  }
+  return {
+    phase,
+    songPosition: song ? `Song ${song.deck_position} of ${state.deck.original_size}` : "",
+    songAnswer: song?.artist && song?.title ? `${song.artist} — ${song.title}` : "",
   };
 }
 
@@ -297,6 +322,7 @@ export class ProductionApp {
     this.playlistsLoaded = false;
     this.playlistsLoading = false;
     this.controlsGameId = null;
+    this.playerControlsOpen = false;
     this.pendingCommand = null;
     this.eligibilityWarning = null;
     this.pendingConfirmation = null;
@@ -327,6 +353,9 @@ export class ProductionApp {
         this.closeSettings();
         this.dismissEligibilityWarning();
         this.projection = null;
+        this.controlsGameId = null;
+        this.playerControlsOpen = false;
+        this.resetPlayerSelection();
         this.output.reset();
         this.render();
       },
@@ -343,8 +372,7 @@ export class ProductionApp {
       sendCommand: (type, payload) => this.socket.sendCommand(type, payload),
       onChange: (state) => {
         this.outputState = state;
-        this.renderOutputSheet();
-        if (this.projection) this.render();
+        this.render();
       },
       onError: (message) => this.showError(message),
     });
@@ -359,7 +387,11 @@ export class ProductionApp {
 
   start() {
     this.elements.connect.addEventListener("click", () => { this.clearMessages(); void this.actions.connect(); });
-    this.elements.disconnect.addEventListener("click", () => { this.clearMessages(); this.socket.disconnect(); });
+    this.elements.disconnect.addEventListener("click", () => {
+      this.clearMessages();
+      this.socket.disconnect();
+      this.elements.connect.focus();
+    });
     this.elements.membershipForm.addEventListener("submit", (event) => {
       event.preventDefault();
       this.clearMessages();
@@ -367,6 +399,18 @@ export class ProductionApp {
       void this.completeMembershipSelection(name);
     });
     this.elements.displayName.addEventListener("input", () => { void this.evaluateEnteredName(); });
+    this.elements.playerControls.addEventListener("click", () => {
+      const model = buildLobbyModel(this.projection, this.playlistCatalog);
+      if (!model?.canOpenPlayerControls || !this.socket.connected) return;
+      this.playerControlsOpen = true;
+      this.render();
+      this.elements.playerControlsBack.focus();
+    });
+    this.elements.playerControlsBack.addEventListener("click", () => {
+      this.playerControlsOpen = false;
+      this.render();
+      this.elements.playerControls.focus();
+    });
     this.elements.changePlayer.addEventListener("click", () => this.beginPlayerChange());
     this.elements.cancelPlayerSelection.addEventListener("click", () => this.cancelPlayerChange());
     this.elements.soundToggle.addEventListener("click", () => this.toggleSounds());
@@ -375,6 +419,17 @@ export class ProductionApp {
       void this.sounds.retryFromUserGesture();
     });
     this.elements.musicAction.addEventListener("click", () => this.changeMusicOutput());
+    this.elements.outputCheckSheet.addEventListener("keydown", (event) => {
+      if (event.key !== "Tab") return;
+      const actions = [this.elements.heardOutput, this.elements.replayOutput, this.elements.cancelOutput]
+        .filter((button) => !button.disabled);
+      const index = actions.indexOf(this.document.activeElement);
+      event.preventDefault();
+      if (actions.length === 0) return;
+      const next = index < 0 ? (event.shiftKey ? actions.length - 1 : 0)
+        : (index + (event.shiftKey ? -1 : 1) + actions.length) % actions.length;
+      actions[next].focus();
+    });
     this.elements.heardOutput.addEventListener("click", () => { void this.output.confirmHeard(); });
     this.elements.replayOutput.addEventListener("click", () => this.output.replay());
     this.elements.cancelOutput.addEventListener("click", () => { void this.output.cancel(); });
@@ -413,11 +468,27 @@ export class ProductionApp {
     globalThis.window?.addEventListener("pagehide", () => this.socket.disconnect(), { once: true });
     this.renderSoundPreference();
     this.render();
+    if (globalThis.performance?.getEntriesByType("navigation")[0]?.type === "reload"
+        && this.socket.browserToken && this.socket.rememberedGameId) {
+      // A reload resumes membership without replaying the explicit Connect sound.
+      void this.socket.connect().catch((error) => this.showError(publicMessage(error)));
+    }
   }
 
   receiveState(state) {
+    const model = buildLobbyModel(state, this.playlistCatalog);
+    const membershipChanged = state.game_session_id !== this.projection?.game_session_id
+      || state.recipient?.public_participant_id !== this.projection?.recipient?.public_participant_id;
+    const leavingPlayerView = (this.playerControlsOpen || this.selectingPlayer) && (
+      membershipChanged || !model?.canOpenPlayerControls || (this.selectingPlayer && !model.canChangePlayer)
+    );
+    if (leavingPlayerView) {
+      this.playerControlsOpen = false;
+      this.resetPlayerSelection();
+    }
     if (this.controlsGameId !== null && (
-      !state.active || !state.recipient?.is_songmaster || this.controlsGameId !== state.game_session_id
+      !model?.canOpenControls || membershipChanged
+      || (this.projection?.state === "lobby" && state.state === "round_complete")
     )) {
       this.controlsGameId = null;
       this.closeSettings();
@@ -425,15 +496,16 @@ export class ProductionApp {
     }
     if (state.active === false) {
       this.projection = null;
-      this.output.reset();
-      this.selectingPlayer = false;
       this.socket.forgetMembership();
       this.discovery = { active_game_exists: false, joinable: false, state: "no_game", songmaster_display_name: null };
     } else {
       this.projection = state;
       this.socket.rememberMembership(state.game_session_id);
     }
+    if (membershipChanged) this.output.reset();
+    else if (leavingPlayerView) this.output.dismissUnconfirmedCheck();
     this.render();
+    if (leavingPlayerView && !this.elements.lobbyView.hidden) this.elements.lobbyTitle.focus();
   }
 
   render() {
@@ -445,12 +517,16 @@ export class ProductionApp {
     const showingControls = connected && !showingEntry && this.controlsGameId !== null
       && this.projection.recipient?.is_songmaster === true;
     this.elements.controlsView.hidden = !showingControls;
-    this.elements.lobbyView.hidden = !connected || showingEntry || showingControls;
+    const showingPlayerControls = connected && !showingEntry && this.playerControlsOpen;
+    this.elements.playerControlsView.hidden = !showingPlayerControls;
+    this.elements.lobbyView.hidden = !connected || showingEntry || showingControls || showingPlayerControls;
     const controlsModel = showingControls ? buildLobbyModel(this.projection, this.playlistCatalog) : null;
     if (!connected) this.renderConnectView();
     else if (showingEntry) this.renderEntry();
     else if (controlsModel) this.renderControls(controlsModel);
-    else if (this.projection) this.renderLobby();
+    else if (showingPlayerControls) this.renderPlayerControls(buildLobbyModel(this.projection, this.playlistCatalog));
+    else if (this.projection) this.renderRoom();
+    this.renderOutputSheet();
     if (this.elements.inviteDialog.open && (
       this.elements.lobbyView.hidden || this.elements.invitePlayers.disabled
     )) this.closeInvitation();
@@ -496,18 +572,19 @@ export class ProductionApp {
   renderConnectionStatus() {
     const labels = {
       disconnected: "Not connected",
-      connecting: "Connecting securely…",
+      connecting: "Connecting…",
       reconnecting: "Reconnecting…",
-      connected: "Connected to game server",
+      connected: "Connected",
     };
-    this.elements.connectionLabel.textContent = labels[this.connectionStatus] ?? "Not connected";
+    const label = labels[this.connectionStatus] ?? "Not connected";
+    if (this.elements.connectionLabel.textContent !== label) this.elements.connectionLabel.textContent = label;
     const statusClass = {
       connected: "status-ok",
-      connecting: "status-pending",
+      connecting: "status-warning status-pending",
       reconnecting: "status-warning",
-    }[this.connectionStatus] ?? "";
+    }[this.connectionStatus] ?? "status-warning";
     this.elements.connectionDot.className = `status-dot ${statusClass}`.trim();
-    this.elements.disconnect.hidden = this.connectionStatus !== "connected";
+    this.elements.connectionStatus.classList.toggle("online", this.connectionStatus === "connected");
   }
 
   renderConnectView() {
@@ -521,6 +598,7 @@ export class ProductionApp {
     this.membershipAction = this.selectingPlayer ? "join" : presentation.action;
     this.elements.entryEyebrow.textContent = presentation.eyebrow;
     this.elements.entryTitle.textContent = presentation.title;
+    this.elements.entryTitle.classList.toggle("create-game-title", this.membershipAction === "create");
     this.elements.entryDetail.textContent = presentation.detail;
     this.elements.membershipForm.hidden = this.membershipAction === null;
     this.elements.cancelPlayerSelection.hidden = !this.selectingPlayer;
@@ -547,28 +625,38 @@ export class ProductionApp {
     if (pending) this.elements.membershipAction.textContent = this.membershipAction === "create" ? "Creating…" : "Joining…";
   }
 
-  renderLobby() {
+  renderRoom() {
     const model = buildLobbyModel(this.projection, this.playlistCatalog);
     if (!model) return;
-    this.elements.gamePhase.textContent = model.phase;
-    this.elements.lobbyTitle.textContent = model.isLobby ? "Game Lobby" : "Game Room";
-    this.elements.changePlayer.disabled = model.isSongmaster;
-    this.elements.changePlayer.title = model.isSongmaster
-      ? "Transfer the Songmaster role before changing players."
-      : "Choose another player on this browser.";
-    this.elements.waitingTitle.textContent = model.isLobby
-      ? (model.isSongmaster ? "Set Up the Game" : `Waiting for ${model.songmasterName}`)
-      : model.phase;
-    this.elements.waitingDetail.textContent = model.isLobby
-      ? (model.isSongmaster ? "Select a playlist in SM Controls and confirm music output." : "The Songmaster is preparing the game.")
-      : "The game has started.";
+    const gameplay = model.isLobby ? null : buildGameplayModel(this.projection);
+    const { gamePhase, lobbyTitle, gameplayPanel, waitingCard, gameSetup, lobbyToolbar } = this.elements;
+    gamePhase.hidden = !model.isLobby;
+    const title = gameplay?.phase ?? "Game Lobby";
+    if (lobbyTitle.textContent !== title) lobbyTitle.textContent = title;
+    gameplayPanel.hidden = model.isLobby;
+    waitingCard.hidden = !model.isLobby;
+    gameSetup.hidden = !model.isLobby;
+    lobbyToolbar.hidden = !model.canOpenPlayerControls;
+    lobbyToolbar.parentElement.classList.toggle("gameplay-heading", !!gameplay);
 
-    this.renderMusic(model);
+    if (gameplay) {
+      this.elements.displayedSong.hidden = !gameplay.songPosition;
+      this.elements.songPosition.textContent = gameplay.songPosition;
+      this.elements.songAnswer.textContent = gameplay.songAnswer;
+      this.elements.songAnswer.hidden = !gameplay.songAnswer;
+    } else {
+      this.elements.waitingTitle.textContent = model.isSongmaster ? "Set Up the Game" : `Waiting for ${model.songmasterName}`;
+      this.elements.waitingDetail.textContent = model.isSongmaster
+        ? "Select a playlist in SM Controls and confirm music output."
+        : "The Songmaster is preparing the game.";
+    }
+
     this.renderPlaylists(model);
     this.elements.settingOffset.textContent = formatUnit(model.settings.playbackOffsetSeconds, "s");
     this.elements.settingDuration.textContent = formatUnit(model.settings.playbackDurationSeconds, "s");
     this.elements.settingPlateau.textContent = formatUnit(model.settings.speedBonusPlateauPercent, "%");
-    this.renderParticipants(model);
+    this.elements.playersTitle.textContent = gameplay ? "Players and Scores" : "Players";
+    this.renderParticipants(model.roster);
     this.renderSongmasterActions(model);
   }
 
@@ -616,25 +704,35 @@ export class ProductionApp {
 
   beginPlayerChange() {
     const model = buildLobbyModel(this.projection, this.playlistCatalog);
-    if (!model) return;
-    if (model.isSongmaster) {
-      this.showError("Transfer the Songmaster role to another connected player before switching players.");
-      return;
-    }
+    if (!this.playerControlsOpen || !model?.canChangePlayer || !this.socket.connected) return;
     this.clearMessages();
     this.selectingPlayer = true;
     this.renderedEntryAction = null;
     this.render();
+    this.elements.displayName.focus();
   }
 
   cancelPlayerChange() {
     if (!this.selectingPlayer || this.actions.pending !== null) return;
+    this.resetPlayerSelection();
+    this.render();
+    this.elements.changePlayer.focus();
+  }
+
+  resetPlayerSelection() {
     this.selectingPlayer = false;
     this.nameEvaluationGeneration += 1;
     this.nameEvaluationPending = false;
     this.renderedEntryAction = null;
-    this.render();
-    this.elements.changePlayer.focus();
+  }
+
+  renderPlayerControls(model) {
+    this.elements.playerControlsBack.textContent = model.isLobby ? "Back to Lobby" : "Back to Game";
+    this.elements.changePlayer.disabled = !model.canChangePlayer || this.outputState.pending;
+    this.elements.changePlayer.title = model.isSongmaster
+      ? "Transfer the Songmaster role before changing players."
+      : "Choose another player on this browser.";
+    this.renderMusic(model);
   }
 
   renderMusic(model) {
@@ -700,18 +798,21 @@ export class ProductionApp {
     playlistOptions.hidden = !!status;
   }
 
-  renderParticipants(model) {
-    const connectedCount = model.participants.filter((participant) => participant.connected).length;
-    this.elements.participantCount.textContent = `${connectedCount} of ${model.participants.length} here`;
-    this.elements.participantList.replaceChildren(...model.participants.map((participant) => participantElement(this.document, participant)));
+  renderParticipants(participants) {
+    const connectedCount = participants.filter((participant) => participant.connected).length;
+    this.elements.participantCount.textContent = `${connectedCount} of ${participants.length} here`;
+    this.elements.participantList.replaceChildren(...participants.map(
+      (participant) => participantElement(this.document, participant),
+    ));
   }
 
   renderSongmasterActions(model) {
-    this.elements.smControls.hidden = !model.isSongmaster;
+    this.elements.playerControls.hidden = !model.canOpenPlayerControls;
+    this.elements.smControls.hidden = !model.canOpenControls;
     this.elements.smControls.disabled = !model.canOpenControls;
     const { invitePlayers, inviteQr } = this.elements;
     const hasAddress = inviteQr.dataset.src.startsWith("data:image/svg+xml");
-    invitePlayers.hidden = !model.isSongmaster;
+    invitePlayers.hidden = !model.canOpenControls;
     invitePlayers.disabled = !model.canInvite || !hasAddress || !this.socket.connected;
     invitePlayers.title = hasAddress ? "Invite Players" : "Set WST_PUBLIC_URL to enable invitations.";
     this.elements.songmasterActions.hidden = !(model.isSongmaster && model.isLobby);
@@ -757,9 +858,15 @@ export class ProductionApp {
   }
 
   renderOutputSheet() {
-    const open = ["checking", "error", "enabling"].includes(this.outputState.state);
+    const open = !this.elements.playerControlsView.hidden
+      && ["checking", "error", "enabling"].includes(this.outputState.state);
+    const wasOpen = !this.elements.outputCheckSheet.hidden;
     this.elements.outputCheckSheet.hidden = !open;
-    if (!open) return;
+    this.elements.playerControlsView.inert = open;
+    if (!open) {
+      if (wasOpen && !this.elements.playerControlsView.hidden) this.elements.musicAction.focus();
+      return;
+    }
     const failed = this.outputState.state === "error";
     const enabling = this.outputState.state === "enabling";
     this.elements.outputCheckDetail.textContent = failed
@@ -768,6 +875,7 @@ export class ProductionApp {
     this.elements.heardOutput.disabled = enabling || !this.outputState.playbackStarted;
     this.elements.replayOutput.disabled = enabling;
     this.elements.cancelOutput.disabled = enabling;
+    if (!wasOpen) this.elements.replayOutput.focus();
   }
 
   async loadPlaylists() {
@@ -793,7 +901,7 @@ export class ProductionApp {
 
   changeMusicOutput() {
     const model = buildLobbyModel(this.projection, this.playlistCatalog);
-    if (!model?.canChangeMusic || this.outputState.pending) return;
+    if (!this.playerControlsOpen || !model?.canChangeMusic || this.outputState.pending) return;
     this.clearMessages();
     if (model.musicReady) void this.output.disable();
     else this.output.begin();
@@ -1028,7 +1136,6 @@ export function participantPresentation(participant) {
 export function participantElement(documentImpl, participant) {
   const item = documentImpl.createElement("li");
   item.className = "participant";
-  const avatar = textElement(documentImpl, "span", "avatar", participant.displayName.slice(0, 1).toLocaleUpperCase());
   const copy = documentImpl.createElement("div");
   copy.className = "participant-copy";
   const name = documentImpl.createElement("div");
@@ -1049,7 +1156,10 @@ export function participantElement(documentImpl, participant) {
     textElement(documentImpl, "span", presentation.connectionClass, presentation.connection),
   );
   copy.append(name, state);
-  item.append(avatar, copy);
+  item.append(
+    copy,
+    textElement(documentImpl, "span", "participant-score", `${participant.committedScore} pts`),
+  );
   return item;
 }
 
@@ -1090,18 +1200,22 @@ function collectElements(documentImpl) {
   const get = (id) => documentImpl.getElementById(id);
   return {
     appShell: documentImpl.querySelector(".app-shell"),
-    soundToggle: get("sound-toggle"), connectionDot: get("connection-dot"), connectionLabel: get("connection-label"),
+    connectionStatus: get("connection-status"), soundToggle: get("sound-toggle"), connectionDot: get("connection-dot"), connectionLabel: get("connection-label"),
     disconnect: get("disconnect"), connectionView: get("connection-view"), connect: get("connect"), entryView: get("entry-view"),
     entryEyebrow: get("entry-eyebrow"), entryTitle: get("entry-title"), entryDetail: get("entry-detail"), membershipForm: get("membership-form"),
     displayName: get("display-name"), nameGuidance: get("name-guidance"), membershipAction: get("membership-action"), cancelPlayerSelection: get("cancel-player-selection"), lobbyView: get("lobby-view"), gamePhase: get("game-phase"),
     lobbyTitle: get("lobby-title"), changePlayer: get("change-player"), waitingTitle: get("waiting-title"), waitingDetail: get("waiting-detail"),
     musicStatus: get("music-status"), musicStatusWarning: get("music-status-warning"), musicStatusReady: get("music-status-ready"), musicDetail: get("music-detail"), musicAction: get("music-action"),
+    lobbyToolbar: get("lobby-toolbar"), playerControls: get("player-controls"),
+    playerControlsView: get("player-controls-view"), playerControlsBack: get("player-controls-back"),
     smControls: get("sm-controls"), controlsView: get("controls-view"), backToGame: get("back-to-game"),
     invitePlayers: get("invite-players"), inviteDialog: get("invite-dialog"),
     inviteQr: get("invite-qr"), closeInvite: get("close-invite"),
     playlistSearch: get("playlist-search"), playlistStatus: get("playlist-status"), playlistLocked: get("playlist-locked"),
     selectedPlaylist: get("selected-playlist"), playlistControls: get("playlist-controls"), playlistOptions: get("playlist-options"),
     editSettings: get("edit-settings"), settingOffset: get("setting-offset"), settingDuration: get("setting-duration"), settingPlateau: get("setting-plateau"),
+    gameplayPanel: get("gameplay-panel"), displayedSong: get("displayed-song"), songPosition: get("song-position"), songAnswer: get("song-answer"),
+    waitingCard: get("waiting-card"), gameSetup: get("game-setup"), playersTitle: get("players-title"),
     participantCount: get("participant-count"), participantList: get("participant-list"),
     songmasterActions: get("songmaster-actions"), readinessDot: get("readiness-dot"), readinessText: get("readiness-text"), startGame: get("start-game"),
     administration: get("administration"), settingsCurrent: get("settings-current"),

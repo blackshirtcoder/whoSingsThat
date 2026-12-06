@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#142B59">
     <title>Who Sings That?</title>
-    <link rel="stylesheet" href="/static/production.css?v=8">
+    <link rel="stylesheet" href="/static/production.css?v=11">
   </head>
   <body>
     <main class="app-shell">
@@ -14,16 +14,11 @@
           <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
           <span>Who Sings That?</span>
         </a>
-        <button id="sound-toggle" class="primary-button icon-button" type="button" aria-pressed="true" aria-label="Turn Interface Sounds Off">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 9v6h4l5 4V5L9 9H5Zm12.2-.8a5.4 5.4 0 0 1 0 7.6M19.8 5.6a9 9 0 0 1 0 12.8"/></svg>
-        </button>
+        <div id="connection-status" class="connection-status" role="status">
+          <span id="connection-dot" class="status-dot status-warning" aria-hidden="true"></span>
+          <span id="connection-label">Not connected</span>
+        </div>
       </header>
-
-      <div class="connection-strip" aria-live="polite">
-        <span id="connection-dot" class="status-dot"></span>
-        <span id="connection-label">Not connected</span>
-        <button id="disconnect" class="primary-button compact-button" type="button" hidden>Disconnect</button>
-      </div>
 
       <section id="connection-view" class="view hero-view">
         <div class="vinyl" aria-hidden="true"><span></span></div>
@@ -50,10 +45,10 @@
       <section id="lobby-view" class="view room-view" hidden>
         <div class="lobby-heading">
           <p id="game-phase" class="eyebrow">Lobby</p>
-          <h1 id="lobby-title" tabindex="-1">Game Lobby</h1>
-          <div class="lobby-toolbar">
+          <h1 id="lobby-title" tabindex="-1" aria-live="polite">Game Lobby</h1>
+          <div id="lobby-toolbar" class="lobby-toolbar">
             <div class="player-actions">
-              <button id="change-player" class="primary-button compact-button" type="button">Change Player</button>
+              <button id="player-controls" class="primary-button compact-button" type="button">Player Controls</button>
               <button id="sm-controls" class="primary-button compact-button" type="button" hidden>SM Controls</button>
             </div>
             <button id="invite-players" class="primary-button icon-button" type="button" aria-label="Invite Players" aria-haspopup="dialog" title="Invite Players" disabled hidden>
@@ -78,7 +73,44 @@
           <button id="start-game" class="primary-button" type="button">Start Game</button>
         </section>
 
-        <section class="room-card" aria-labelledby="music-output-title">
+        <section id="gameplay-panel" class="room-card gameplay-panel" aria-label="Song and Buzzer" hidden>
+          <div id="displayed-song" class="displayed-song" aria-live="polite" hidden>
+            <p id="song-position" class="section-kicker"></p>
+            <p id="song-answer"></p>
+          </div>
+          <button class="primary-button buzz-button" type="button" disabled>Buzz In!</button>
+        </section>
+
+        <section id="game-setup" class="room-card" aria-labelledby="game-setup-title">
+          <h2 id="game-setup-title">Game Setup</h2>
+          <dl class="settings-summary">
+            <div><dt>Offset</dt><dd id="setting-offset">—</dd></div>
+            <div><dt>Duration</dt><dd id="setting-duration">—</dd></div>
+            <div><dt>Speed Plateau</dt><dd id="setting-plateau">—</dd></div>
+          </dl>
+          <dl class="playlist-summary">
+            <dt>Playlist</dt>
+            <dd id="selected-playlist" aria-live="polite">None Selected</dd>
+          </dl>
+        </section>
+
+        <section id="room-players" class="scoreboard" aria-labelledby="players-title">
+          <div class="participants-heading">
+            <h2 id="players-title">Players</h2>
+            <span id="participant-count">0 here</span>
+          </div>
+          <ul id="participant-list" class="participant-list"></ul>
+        </section>
+      </section>
+
+      <section id="player-controls-view" class="room-view controls-view" aria-labelledby="player-controls-title" hidden>
+        <div class="controls-navigation">
+          <button id="player-controls-back" class="primary-button compact-button" type="button">Back to Lobby</button>
+        </div>
+        <h1 id="player-controls-title">Player Controls</h1>
+        <button id="change-player" class="primary-button compact-button" type="button">Change Player</button>
+
+        <section id="music-output-card" class="room-card" aria-labelledby="music-output-title">
           <div class="section-heading">
             <div>
               <p class="section-kicker">On This Device</p>
@@ -94,26 +126,13 @@
           <button id="music-action" class="primary-button" type="button">Check Music Output</button>
         </section>
 
-        <section class="room-card" aria-labelledby="game-setup-title">
-          <h2 id="game-setup-title">Game Setup</h2>
-          <dl class="settings-summary">
-            <div><dt>Offset</dt><dd id="setting-offset">—</dd></div>
-            <div><dt>Duration</dt><dd id="setting-duration">—</dd></div>
-            <div><dt>Speed Plateau</dt><dd id="setting-plateau">—</dd></div>
-          </dl>
-          <dl class="playlist-summary">
-            <dt>Playlist</dt>
-            <dd id="selected-playlist" aria-live="polite">None Selected</dd>
-          </dl>
+        <section class="room-card player-device-actions" aria-labelledby="interface-sounds-title">
+          <h2 id="interface-sounds-title">Interface Sounds</h2>
+          <button id="sound-toggle" class="primary-button icon-button" type="button" aria-pressed="true" aria-label="Turn Interface Sounds Off">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 9v6h4l5 4V5L9 9H5Zm12.2-.8a5.4 5.4 0 0 1 0 7.6M19.8 5.6a9 9 0 0 1 0 12.8"/></svg>
+          </button>
         </section>
-
-        <section aria-labelledby="players-title">
-          <div class="participants-heading">
-            <h2 id="players-title">Players</h2>
-            <span id="participant-count">0 here</span>
-          </div>
-          <ul id="participant-list" class="participant-list"></ul>
-        </section>
+        <button id="disconnect" class="primary-button compact-button" type="button">Disconnect</button>
       </section>
 
       <section id="controls-view" class="room-view controls-view" aria-labelledby="controls-title" hidden>
@@ -223,6 +242,6 @@
 
     <audio id="mystery-audio" preload="auto" hidden></audio>
     <audio id="output-check-audio" preload="auto" hidden></audio>
-    <script type="module" src="/static/production.js?v=8"></script>
+    <script type="module" src="/static/production.js?v=11"></script>
   </body>
 </html>

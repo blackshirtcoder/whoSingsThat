@@ -1,4 +1,4 @@
-import { AUDIO_READY_SOUND_URL } from "./sound-assets.js?v=8";
+import { AUDIO_READY_SOUND_URL } from "./sound-assets.js?v=11";
 
 /**
  * Owns the human-audible music-output check. The check element is deliberately
@@ -20,6 +20,7 @@ export class MusicOutputWorkflow {
     this.state = "idle";
     this.playbackStarted = false;
     this.pending = false;
+    this.generation = 0;
     this.media.preload = "auto";
     this.media.src = AUDIO_READY_SOUND_URL;
     this.media.addEventListener("playing", () => {
@@ -56,6 +57,7 @@ export class MusicOutputWorkflow {
 
   async confirmHeard() {
     if (this.pending || this.state !== "checking" || !this.playbackStarted) return false;
+    const generation = this.generation;
     this.pending = true;
     this.state = "enabling";
     // Do not pause the check. Firefox for Android must be allowed to play the
@@ -64,17 +66,22 @@ export class MusicOutputWorkflow {
     this._emit();
     try {
       await this.sendCommand("set_audio_preference", { audio_enabled: true });
+      if (generation !== this.generation) return false;
       await this.sendCommand("set_audio_capability", { browser_audio_usable: true });
+      if (generation !== this.generation) return false;
       this.state = "enabled";
       return true;
     } catch (error) {
+      if (generation !== this.generation) return false;
       this.player.reset("Music output was not enabled.");
       this.state = "error";
       this.onError(publicMessage(error));
       return false;
     } finally {
-      this.pending = false;
-      this._emit();
+      if (generation === this.generation) {
+        this.pending = false;
+        this._emit();
+      }
     }
   }
 
@@ -96,7 +103,16 @@ export class MusicOutputWorkflow {
     return this._disableOnServer();
   }
 
+  dismissUnconfirmedCheck() {
+    if (this.pending || !["checking", "error"].includes(this.state)) return;
+    this._stopCheck();
+    this.state = "idle";
+    this.playbackStarted = false;
+    this._emit();
+  }
+
   reset() {
+    this.generation += 1;
     this._stopCheck();
     this.player.reset();
     this.pending = false;
@@ -106,20 +122,24 @@ export class MusicOutputWorkflow {
   }
 
   async _disableOnServer() {
+    const generation = this.generation;
     this.pending = true;
     this._emit();
     try {
       // Preference is the target-selection gate. Clear it first so this device
       // cannot remain selectable if the later capability event is delayed.
       await this.sendCommand("set_audio_preference", { audio_enabled: false });
+      if (generation !== this.generation) return false;
       await this.sendCommand("set_audio_capability", { browser_audio_usable: false });
-      return true;
+      return generation === this.generation;
     } catch (error) {
-      this.onError(publicMessage(error));
+      if (generation === this.generation) this.onError(publicMessage(error));
       return false;
     } finally {
-      this.pending = false;
-      this._emit();
+      if (generation === this.generation) {
+        this.pending = false;
+        this._emit();
+      }
     }
   }
 

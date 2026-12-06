@@ -3,7 +3,7 @@ import {
   ToastMessageCenter,
   participantElement,
   playerNamePresentation,
-} from "/src/who_sings_that/web/static/production-ui.js?v=8";
+} from "/src/who_sings_that/web/static/production-ui.js?v=11";
 
 const fixture = document.querySelector("#fixture");
 const results = document.querySelector("#results");
@@ -66,6 +66,7 @@ function checkComputedRosterColors() {
   const songmaster = participantElement(document, {
     displayName: "Songmaster",
     isSelf: false,
+    committedScore: 0,
     isSongmaster: true,
     connected: true,
     musicOutputReady: true,
@@ -73,6 +74,7 @@ function checkComputedRosterColors() {
   const contestant = participantElement(document, {
     displayName: "Contestant",
     isSelf: false,
+    committedScore: 0,
     isSongmaster: false,
     connected: true,
     musicOutputReady: false,
@@ -134,9 +136,10 @@ async function checkSongmasterControls() {
     active: true, state: "lobby", game_session_id: "game",
     songmaster_public_participant_id: "host",
     selected_playlist_ids: ["0"],
+    scoreboard_order: ["host", "guest"],
     participants: [
-      { public_participant_id: "host", display_name: "hOST", connected: true, is_songmaster: true },
-      { public_participant_id: "guest", display_name: "Guest", connected: true },
+      { public_participant_id: "host", display_name: "hOST", committed_score: 0, connected: true, is_songmaster: true },
+      { public_participant_id: "guest", display_name: "Guest", committed_score: 0, connected: true },
     ],
     settings: { playback_offset_seconds: 30, playback_duration_seconds: 30, speed_bonus_plateau_percent: 10 },
     recipient: {
@@ -181,11 +184,13 @@ async function checkSongmasterControls() {
 
   app.start();
   checkAction(id("connect"));
-  checkAction(id("sound-toggle"));
-  assertEqual(id("sound-toggle").getBoundingClientRect().width, 44, "compact sound toggle width");
+  assertEqual(id("sound-toggle").getClientRects().length, 0, "disconnected sound toggle hidden");
   app.connectionStatus = "connected";
   app.receiveState({ active: false });
   assertEqual(id("membership-action").textContent, "Create Game", "create action label");
+  const titleRange = document.createRange();
+  titleRange.selectNodeContents(id("entry-title"));
+  assertEqual(titleRange.getClientRects().length, 1, "Create a New Game fits at regression viewport");
   id("display-name").value = "Alice";
   app.render();
   checkAction(id("membership-action"));
@@ -204,7 +209,7 @@ async function checkSongmasterControls() {
   id("invite-address").textContent = "http://steve.local:8000/";
   app.render();
   checkAction(invite);
-  const changeBounds = id("change-player").getBoundingClientRect();
+  const changeBounds = id("player-controls").getBoundingClientRect();
   const controlsBounds = id("sm-controls").getBoundingClientRect();
   const inviteBounds = invite.getBoundingClientRect();
   const toolbarBounds = document.querySelector(".lobby-toolbar").getBoundingClientRect();
@@ -246,7 +251,8 @@ async function checkSongmasterControls() {
   ]) {
     openInvitation();
     app.receiveState({ ...projection, ...update });
-    checkAction(invite, { disabled: true });
+    if (update.state) assertEqual(invite.hidden, true, "active invitation hidden");
+    else checkAction(invite, { disabled: true });
     invite.click();
     assertEqual(dialog.open, false, "ineligible projection revokes invitation");
     assertEqual(document.activeElement, id("lobby-title"), "revocation focuses heading");
@@ -269,7 +275,11 @@ async function checkSongmasterControls() {
   assertEqual(getComputedStyle(document.body).backgroundColor, blue, "main background");
   assertEqual(getComputedStyle(id("waiting-card")).backgroundColor, "rgb(29, 57, 113)", "panel background");
   assertEqual(getComputedStyle(document.body).color, white, "foreground");
-  for (const name of ["start-game", "disconnect", "sm-controls", "music-action"]) {
+  checkAction(id("start-game"));
+  checkAction(id("sm-controls"));
+  click("player-controls");
+  assertEqual(document.activeElement, id("player-controls-back"), "player controls back receives focus");
+  for (const name of ["disconnect", "music-action", "sound-toggle"]) {
     checkAction(id(name));
   }
   checkAction(id("change-player"), { disabled: true });
@@ -293,11 +303,13 @@ async function checkSongmasterControls() {
   assertEqual(id("music-status-ready").getClientRects().length, 0, "ready icon is hidden on warning");
   assertEqual(id("music-action").textContent, "Check Music Output", "music action label");
   checkAction(id("music-action"));
-  checkAction(id("start-game"), { disabled: true });
+  assertEqual(id("start-game").getClientRects().length, 0, "start action stays in lobby");
   app.receiveState({ ...projection, recipient: { ...projection.recipient, audio_enabled: false } });
   assertEqual(id("music-status").textContent, "Off", "output off label");
   assertEqual(pill.querySelectorAll("svg:not([hidden])").length, 0, "output off has no icon");
   app.receiveState(projection);
+  click("player-controls-back");
+  assertEqual(document.activeElement, id("player-controls"), "focus returns to player controls entry");
   assertEqual(id("lobby-title").textContent, "Game Lobby", "shared room title");
   assertEqual(document.querySelector(".role-badge"), null, "Songmaster heading badge removed");
   assertEqual(document.querySelector(".participant-name > span").textContent, "hOST", "player name case preserved");
@@ -373,10 +385,8 @@ async function checkSongmasterControls() {
   click("acknowledge-eligibility-warning");
 
   app.receiveState({ ...projection, state: "playing", recipient: { ...projection.recipient, available_songmaster_operations: [] } });
-  assertEqual(id("controls-view").hidden, false, "same-role phase update leaves view open");
-  assertEqual(id("administration").hidden, true, "phase removes admin permissions");
-  click("back-to-game");
-  assertEqual(id("sm-controls").disabled, true, "playing controls disabled");
+  assertEqual(id("controls-view").hidden, true, "active round returns to gameplay");
+  assertEqual(id("sm-controls").hidden, true, "playing controls hidden");
   assertEqual(commands.length, 2, "back and warning dismissal sent no command");
   app.receiveState({ ...projection, state: "round_complete", recipient: {
     ...projection.recipient, available_songmaster_operations: ["set_game_settings", "transfer_songmaster", "play_song"],
@@ -402,7 +412,13 @@ async function checkSongmasterControls() {
   assertEqual(document.querySelector(".role-badge"), null, "contestant heading badge removed");
   assertEqual(id("selected-playlist").textContent, "Playlist 99 · 2 songs", "contestant sees playlist and count");
   assertEqual(id("setting-duration").textContent, "40s", "contestant sees applied settings");
+  click("player-controls");
   checkAction(id("change-player"));
+  click("change-player");
+  assertEqual(document.activeElement, id("display-name"), "player name receives focus");
+  click("cancel-player-selection");
+  assertEqual(document.activeElement, id("change-player"), "cancel restores player change focus");
+  click("player-controls-back");
 
   app.receiveState(projection);
   click("sm-controls");
