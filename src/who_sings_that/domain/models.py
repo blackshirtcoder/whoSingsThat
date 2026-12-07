@@ -251,15 +251,17 @@ class AudioPreparationResponseState:
     target_statuses: dict[str, AudioPreparationStatus]
     outcome_determined: bool = False
     failure_acknowledgement_pending: bool = False
+    unavailable_browser_tokens: set[str] = field(default_factory=set)
 
     @property
     def ready_browser_tokens(self) -> frozenset[str]:
-        """Return targets whose first accepted terminal response was READY."""
+        """Return READY targets whose original preparation connection is usable."""
 
         return frozenset(
             token
             for token, status in self.target_statuses.items()
             if status is AudioPreparationStatus.READY
+            and token not in self.unavailable_browser_tokens
         )
 
     @property

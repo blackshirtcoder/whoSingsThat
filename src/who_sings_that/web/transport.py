@@ -235,6 +235,7 @@ class TransportSession:
     mailbox: _OutboundMailbox = field(default_factory=_OutboundMailbox)
     sender_task: asyncio.Task[None] | None = None
     overload_task: asyncio.Task[None] | None = None
+    accepted_play_song_ids: set[str] = field(default_factory=set)
 
 
 class TransportConnections:
@@ -382,6 +383,7 @@ class TransportConnections:
                 if session is not None and session.game_session_id == game_id:
                     session.game_session_id = None
                     session.member_browser_token = None
+                    session.accepted_play_song_ids.clear()
             browser_keys = tuple(key for key in self._current_browsers if key[0] == game_id)
             for key in browser_keys:
                 self._current_browsers.pop(key, None)
@@ -616,7 +618,14 @@ class WebSocketTransport:
             return
 
         try:
+            if operation == "play_song" and request_id in session.accepted_play_song_ids:
+                raise ProtocolOperationError(
+                    "duplicate_request", "This Play Song request was already accepted."
+                )
             result = await self._execute(session, operation, payload)
+            if operation == "play_song":
+                # Only accepted advances are retained, so the deck bounds this set.
+                session.accepted_play_song_ids.add(request_id)
             await self._send_session_json(
                 session,
                 result_response(request_id, result),
@@ -1118,7 +1127,7 @@ _PUBLIC_MESSAGES: Final[dict[str, str]] = {
     "wrong_game": "The command does not target the current game.",
     "stale_connection": "This socket is no longer the member's current connection.",
     "buzz_not_allowed": "Buzzing is not allowed for this member or round.",
-    "no_valid_audio_target": "No connected audio-ready browser is available.",
+    "no_valid_audio_target": "Enable and confirm music output on at least one connected device before playing a song.",
     "no_playlist_selected": "Select one playlist before starting.",
     "playlist_not_found": "A selected playlist is unavailable.",
     "no_eligible_tracks": "The selected playlist contains no usable tracks.",

@@ -104,6 +104,10 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     phase = "lobby"
     is_songmaster = True
     solo = False
+    preparation_failed = False
+    contestant_audio_ready = False
+    displayed_song: dict | None = None
+    deferred_play_result: dict | None = None
     long_name = "W" * 23 + "w"
     socket: WebSocketRoute
 
@@ -117,21 +121,32 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
                 "scoreboard_order": ["host"] if solo else ["guest", "host", "third"],
                 "participants": [
                     {"public_participant_id": "host", "display_name": "hOST",
-                     "committed_score": 0, "connected": True, "is_songmaster": True,
-                     "music_output_ready": True},
+                     "committed_score": 0, "connected": True, "is_songmaster": True},
                     {"public_participant_id": "guest", "display_name": long_name,
                      "committed_score": 12, "connected": not is_songmaster},
                     {"public_participant_id": "third", "display_name": "tHIRD",
-                     "committed_score": 0, "connected": True},
+                     "committed_score": 0, "connected": True,
+                     "music_output_ready": contestant_audio_ready},
                 ][:1 if solo else 3],
-                "displayed_song": None, "current_round": {"has_played_song": False},
+                "deck": {"original_size": 3},
+                "displayed_song": displayed_song,
+                "current_round": {
+                    "has_played_song": displayed_song is not None,
+                    "preparation_id": "sample-preparation",
+                    "audio_preparation": {
+                        "failure_acknowledgement_pending": preparation_failed,
+                    },
+                },
                 "recipient": {
                     "public_participant_id": "host" if is_songmaster else "guest",
-                    "is_songmaster": is_songmaster, "audio_enabled": is_songmaster,
-                    "browser_audio_usable": is_songmaster,
-                    "available_songmaster_operations": (
-                        ["start_game"] if phase == "lobby" and is_songmaster else []
-                    ),
+                    "is_songmaster": is_songmaster, "audio_enabled": False,
+                    "browser_audio_usable": False,
+                    "has_authoritative_connection": True,
+                    "available_songmaster_operations": {
+                        "lobby": ["start_game"], "round_complete": ["play_song"],
+                        "audio_preparing": ["acknowledge_audio_preparation_failure"]
+                        if preparation_failed else [],
+                    }.get(phase, []) if is_songmaster else [],
                 },
             },
         }))
@@ -141,6 +156,7 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
         socket = route
 
         def on_command(raw: str | bytes) -> None:
+            nonlocal deferred_play_result
             request = json.loads(raw)
             operation = request["type"]
             commands.append(operation)
@@ -152,6 +168,14 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
                 project("state_snapshot")
             elif operation == "start_game" and commands.count("start_game") == 1:
                 response.update(ok=False, error={"message": "Start rejected."})
+            elif operation == "play_song" and commands.count("play_song") == 1:
+                response.update(ok=False, error={"code": "no_valid_audio_target"})
+            elif operation == "play_song":
+                deferred_play_result = dict(response, ok=True, result={"state": "audio_preparing"})
+                return
+            elif operation == "acknowledge_audio_preparation_failure":
+                assert request["payload"] == {"preparation_id": "sample-preparation"}
+                response.update(ok=True, result={"state": "round_complete"})
             else:
                 response.update(ok=True, result={})
             route.send(json.dumps(response))
@@ -195,10 +219,7 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
         )
         expect(roster.locator(".you-tag")).to_have_count(1)
         expect(roster.nth(1).get_by_text("YOU", exact=True)).to_be_visible()
-        diamond = roster.nth(1).locator(".music-output-indicator")
-        expect(diamond).to_be_visible()
-        expect(diamond).to_have_css("color", "rgb(34, 197, 94)")
-        expect(roster.locator(".music-output-indicator")).to_have_count(1)
+        expect(roster.locator(".music-output-indicator")).to_have_count(0)
         expect(panel).to_have_css("border-left-width", "1px")
         expect(roster.first).to_have_css("border-top-width", "0px")
         expect(roster.nth(1)).to_have_css("border-top-width", "1px")
@@ -232,6 +253,8 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     back.click()
     expect(player_controls).to_be_focused()
     start = page.get_by_role("button", name="Start Game")
+    expect(start).to_be_enabled()
+    expect(page.locator("#readiness-text")).to_have_text("Ready to start.")
     start.click()
     expect(page.get_by_role("alert")).to_have_text("Start rejected.")
     expect(page.get_by_role("heading", name="Game Lobby")).to_be_visible()
@@ -246,6 +269,10 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     expect(page.locator("#displayed-song")).to_be_hidden()
     expect(page.locator("#game-setup")).to_be_hidden()
     expect(page.get_by_role("button", name="SM Controls")).to_be_visible()
+    play_song = page.get_by_role("button", name="Play Song")
+    expect(play_song).to_be_visible()
+    page.mouse.move(0, 0)
+    expect(play_song).to_have_css("background-color", "rgb(255, 209, 102)")
     buzzer = page.get_by_role("button", name="Buzz In!")
     expect(buzzer).to_be_visible()
     expect(buzzer).to_be_disabled()
@@ -265,6 +292,7 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
 
     player_controls.click()
     expect(back).to_have_text("Back to Game")
+    expect(page.get_by_role("button", name="Check Music Output")).to_be_enabled()
     for active_phase in ["audio_preparing", "playing", "awaiting_reveal", "scoring"]:
         phase = active_phase
         project("state_update")
@@ -280,6 +308,68 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
         project("state_update")
         player_controls.click()
     back.click()
+
+    play_song.click()
+    no_target = page.get_by_role("dialog", name="No Music Output Ready")
+    expect(no_target).to_contain_text("Enable and confirm music output")
+    no_target.get_by_role("button", name="Understood").click()
+    expect(play_song).to_be_focused()
+    expect(ready).to_be_visible()
+    contestant_audio_ready = True
+    project("state_update")
+    diamond = roster.nth(2).locator(".music-output-indicator")
+    expect(diamond).to_be_visible()
+    expect(diamond).to_have_css("color", "rgb(34, 197, 94)")
+    expect(roster.locator(".music-output-indicator")).to_have_count(1)
+    expect(play_song).to_be_enabled()
+    play_song.click()
+    expect(play_song).to_be_disabled()
+    page.evaluate("document.querySelector('#play-song').click()")
+    expect(ready).to_be_visible()
+    assert deferred_play_result is not None
+    socket.send(json.dumps(deferred_play_result))
+
+    displayed_song = {"deck_position": 1, "artist": "Previous Artist", "title": "Previous Title"}
+    phase = "audio_preparing"
+    project("state_update")
+    expect(page.get_by_role("heading", name="Preparing Audio")).to_be_visible()
+    expect(page.locator("#song-answer")).to_have_text("Previous Artist — Previous Title")
+    expect(play_song).to_be_hidden()
+    skip = page.get_by_role("button", name="Skip This Song")
+    expect(skip).to_be_hidden()
+    preparation_failed = True
+    project("state_update")
+    expect(page.get_by_role("heading", name="Audio Prep Failed")).to_be_visible()
+    expect(skip).to_be_visible()
+    expect(page.locator("#song-answer")).to_have_text("Previous Artist — Previous Title")
+    skip.click()
+    expect(page.get_by_role("heading", name="Audio Prep Failed")).to_be_visible()
+    preparation_failed = False
+    phase = "round_complete"
+    project("state_update")
+    expect(play_song).to_be_visible()
+    expect(page.locator("#song-answer")).to_have_text("Previous Artist — Previous Title")
+
+    phase = "playing"
+    project("state_update")
+    expect(page.get_by_role("heading", name="Song Playing")).to_be_visible()
+    expect(page.locator("#song-answer")).to_have_text("")
+    expect(buzzer).to_be_disabled()
+    phase = "awaiting_reveal"
+    project("state_update")
+    expect(page.get_by_role("heading", name="Waiting for Reveal")).to_be_visible()
+    expect(page.locator("#song-answer")).to_have_text("")
+    expect(page.get_by_role("button", name="Reveal Answer")).to_have_count(0)
+    expect(buzzer).to_be_disabled()
+    phase = "finished"
+    project("state_update")
+    expect(page.get_by_role("heading", name="Final Standings")).to_be_visible()
+    expect(buzzer).to_be_hidden()
+    expect(play_song).to_be_hidden()
+    expect(page.locator("#lobby-toolbar")).to_be_hidden()
+    displayed_song = None
+    phase = "round_complete"
+    project("state_update")
 
     solo = True
     project("state_update")
@@ -298,6 +388,7 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
         page.evaluate("location.reload()")
     expect(ready).to_be_visible()
     expect(page.get_by_role("button", name="SM Controls")).to_have_count(0)
+    expect(play_song).to_be_hidden()
     expect(buzzer).to_be_disabled()
     expect(roster.nth(0)).to_contain_text("12 pts")
     expect(connected_count).to_have_text("3 of 3 here")
@@ -306,6 +397,7 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     expect(ready).to_be_visible()
     assert commands == [
         "establish_identity", "reconnect", "start_game", "start_game",
+        "play_song", "play_song", "acknowledge_audio_preparation_failure",
         "establish_identity", "reconnect", "establish_identity", "reconnect",
     ]
     player_controls.click()

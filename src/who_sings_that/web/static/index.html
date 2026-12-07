@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#142B59">
     <title>Who Sings That?</title>
-    <link rel="stylesheet" href="/static/production.css?v=11">
+    <link rel="icon" href="/favicon.ico" type="image/vnd.microsoft.icon">
+    <link rel="stylesheet" href="/static/production.css?v=13">
   </head>
   <body>
     <main class="app-shell">
@@ -77,6 +78,11 @@
           <div id="displayed-song" class="displayed-song" aria-live="polite" hidden>
             <p id="song-position" class="section-kicker"></p>
             <p id="song-answer"></p>
+          </div>
+          <div class="round-action">
+            <p id="round-status" role="status" hidden></p>
+            <button id="play-song" class="primary-button compact-button" type="button" hidden>Play Song</button>
+            <button id="acknowledge-preparation-failure" class="primary-button compact-button" type="button" aria-describedby="lobby-title" hidden>Skip This Song</button>
           </div>
           <button class="primary-button buzz-button" type="button" disabled>Buzz In!</button>
         </section>
@@ -240,8 +246,16 @@
       <button id="close-invite" class="primary-button" type="button" autofocus>Close</button>
     </dialog>
 
+    <dialog id="no-audio-target" class="sheet" aria-labelledby="no-audio-target-title" aria-describedby="no-audio-target-detail">
+      <h2 id="no-audio-target-title">No Music Output Ready</h2>
+      <p id="no-audio-target-detail">Enable and confirm music output on at least one connected device before playing a song.</p>
+      <form method="dialog">
+        <button class="primary-button compact-button" type="submit" autofocus>Understood</button>
+      </form>
+    </dialog>
+
     <audio id="mystery-audio" preload="auto" hidden></audio>
     <audio id="output-check-audio" preload="auto" hidden></audio>
-    <script type="module" src="/static/production.js?v=11"></script>
+    <script type="module" src="/static/production.js?v=13"></script>
   </body>
 </html>

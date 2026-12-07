@@ -276,6 +276,25 @@ def test_no_valid_audio_target_rejection_preserves_authoritative_facts() -> None
     engine.validate_invariants()
 
 
+def test_no_audio_target_leaves_duration_rescan_uncommitted() -> None:
+    engine = make_engine()
+    game = start_game(engine, TrackReference(1, 60), TrackReference(2, 180))
+    engine.set_game_settings(
+        "songmaster-token", GameSettings(playback_duration_seconds=90)
+    )
+    before = deepcopy(game)
+
+    with pytest.raises(NoValidAudioTargetError):
+        engine.play_song("songmaster-token")
+
+    assert game == before
+    enable_songmaster_audio(engine)
+    pending = engine.play_song("songmaster-token")
+    assert pending.deck_entry.original_position == 2
+    assert game.deck_pointer == 1
+    assert len(game.skipped_deck_entries) == 1
+
+
 def test_exhausted_play_song_requires_connected_songmaster_and_skips_audio_work(
 ) -> None:
     def unexpected_preparation_id() -> UUID:

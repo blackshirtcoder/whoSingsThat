@@ -336,7 +336,7 @@ test("Songmaster Controls entry requires the projected role and a between-round 
   }
 });
 
-test("authoritative playlist and music facts determine lobby start readiness", () => {
+test("playlist eligibility determines lobby start readiness independently of local output", () => {
   const base = {
     active: true,
     state: "lobby",
@@ -366,8 +366,8 @@ test("authoritative playlist and music facts determine lobby start readiness", (
   assert.match(none.startReadiness, /playlist/i);
 
   const selected = buildLobbyModel({ ...base, selected_playlist_ids: ["rock"] }, catalog);
-  assert.equal(selected.canStart, false);
-  assert.match(selected.startReadiness, /music output/i);
+  assert.equal(selected.canStart, true);
+  assert.equal(selected.startReadiness, "Ready to start.");
   assert.deepEqual(selected.selectedPlaylists, [
     { playlistId: "rock", name: "Rock", songCount: 8 },
   ]);
@@ -378,6 +378,22 @@ test("authoritative playlist and music facts determine lobby start readiness", (
     recipient: { ...base.recipient, browser_audio_usable: true },
   }, catalog);
   assert.equal(ready.canStart, true);
+
+  const disabled = buildLobbyModel({
+    ...base,
+    selected_playlist_ids: ["rock"],
+    recipient: { ...base.recipient, audio_enabled: false },
+  }, catalog);
+  assert.equal(disabled.canStart, true);
+  assert.equal(disabled.startReadiness, "Ready to start.");
+
+  const ineligible = buildLobbyModel({
+    ...base,
+    selected_playlist_ids: ["rock"],
+    recipient: { ...base.recipient, available_songmaster_operations: ["select_playlist"] },
+  }, catalog);
+  assert.equal(ineligible.canStart, false);
+  assert.match(ineligible.startReadiness, /no songs are long enough/i);
 
   const locked = buildLobbyModel({
     ...base,

@@ -25,6 +25,7 @@ from who_sings_that.application import (
 )
 from who_sings_that.database import create_sqlite_engine, upgrade_database
 from who_sings_that.domain import (
+    AudioPreparationStatus,
     BuzzNotAllowedError,
     GameEndReason,
     GameEngine,
@@ -496,6 +497,90 @@ async def test_disconnect_during_preparation_leaves_timeout_resolution_available
     assert game.members["player-token"].connected is False
     assert engine.state is GameState.AUDIO_PREPARING
     await controller.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("replace", [False, True])
+async def test_ready_contestant_connection_lost_before_evaluation_is_not_playable(
+    controller_storage: tuple[Engine, Path], replace: bool
+) -> None:
+    engine, _ = started_engine()
+    game = engine.active_game
+    engine.set_audio_preference("player-token", True)
+    engine.set_browser_audio_capability("player-token", True)
+    pending = engine.play_song("songmaster-token")
+    controller = controller_for_engine(controller_storage, engine)
+    await controller.start()
+    try:
+        old = "player-connection-a"
+        new = "player-connection-b"
+        controller.post_system_event(AudioPreparationReadyEvent(
+            GAME_IDS[0], pending.preparation_id, "player-token", old
+        ))
+        if not replace:
+            controller.post_system_event(MemberDisconnectedEvent(
+                GAME_IDS[0], "player-token", old
+            ))
+        else:
+            await controller.submit_request(RegisterConnectionRequest(
+                GAME_IDS[0], "player-token", new
+            ))
+        synchronize = RegisterConnectionRequest(
+            GAME_IDS[0], "songmaster-token", "songmaster-connection"
+        )
+        await controller.submit_request(synchronize)
+        responses = game.audio_preparation_responses
+        assert game.pending_audio_preparation is pending
+        assert responses.target_statuses["player-token"] is AudioPreparationStatus.READY
+        assert responses.ready_browser_tokens == frozenset()
+
+        controller.post_system_event(AudioPreparationTimeoutEvent(
+            GAME_IDS[0], pending.preparation_id
+        ))
+        await controller.submit_request(synchronize)
+        assert engine.state is GameState.AUDIO_PREPARING
+        assert responses.failure_acknowledgement_pending
+        assert game.deck_pointer == 0
+        assert game.active_round is None
+        assert controller.is_running
+    finally:
+        await controller.stop()
+
+
+@pytest.mark.asyncio
+async def test_replacement_cannot_prepare_the_predecessors_pending_target(
+    controller_storage: tuple[Engine, Path],
+) -> None:
+    engine, _ = started_engine()
+    engine.set_audio_preference("player-token", True)
+    engine.set_browser_audio_capability("player-token", True)
+    pending = engine.play_song("songmaster-token")
+    controller = controller_for_engine(controller_storage, engine)
+    await controller.start()
+    try:
+        replacement = RegisterConnectionRequest(
+            GAME_IDS[0], "player-token", "player-connection-b"
+        )
+        await controller.submit_request(replacement)
+        controller.post_system_event(AudioPreparationReadyEvent(
+            GAME_IDS[0], pending.preparation_id, "player-token", replacement.connection_id
+        ))
+        controller.post_system_event(AudioPreparationReadyEvent(
+            GAME_IDS[0], pending.preparation_id, "songmaster-token", "songmaster-connection"
+        ))
+        await controller.submit_request(replacement)
+        assert engine.state is GameState.AUDIO_PREPARING
+        assert isinstance(
+            controller.system_event_rejections[-1].error, PreparationEventInapplicableError
+        )
+        controller.post_system_event(AudioPreparationTimeoutEvent(
+            GAME_IDS[0], pending.preparation_id
+        ))
+        await controller.submit_request(replacement)
+        assert engine.state is GameState.PLAYING
+        assert engine.active_game.active_round.playback_clients == frozenset({"songmaster-token"})
+    finally:
+        await controller.stop()
 
 
 @pytest.mark.asyncio

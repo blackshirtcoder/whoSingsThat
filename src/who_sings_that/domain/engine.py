@@ -55,6 +55,7 @@ from .models import (
     player_name_uniqueness_key,
 )
 from .playback import (
+    DeckCandidateSelection,
     RemainingDeckEligibility,
     assess_remaining_deck_eligibility,
     calculate_effective_playback_offset,
@@ -831,29 +832,21 @@ class GameEngine:
         # A settings change may make entries under and after the pointer
         # ineligible without consuming them. Establish the next candidate only
         # when gameplay advances, preserving read-only settings assessment.
-        self._enter_round_complete()
         self._validate_state_invariants(GameState.ROUND_COMPLETE)
         deck = game.deck
         if deck is None:
             raise DomainInvariantError("Play Song requires an established deck")
-        if game.deck_exhausted:
+        selection = select_deck_candidate(
+            deck, game.deck_pointer, game.settings.playback_duration_seconds
+        )
+        deck_entry = selection.candidate
+        if deck_entry is None:
+            self._apply_deck_selection(game, selection)
             self._take_transition_k()
             return GameFinalizationResult(
                 end_reason=GameEndReason.DECK_EXHAUSTED,
                 final_standings=game.final_standings,
             )
-        if game.deck_pointer >= len(deck):
-            raise DomainInvariantError(
-                "a non-exhausted deck requires a candidate under the pointer"
-            )
-        deck_entry = deck[game.deck_pointer]
-        if not is_duration_eligible(
-            deck_entry.track, game.settings.playback_duration_seconds
-        ):
-            raise DomainInvariantError(
-                "ROUND_COMPLETE candidate must be duration eligible"
-            )
-
         audio_targets = frozenset(
             member.browser_token
             for member in game.members.values()
@@ -894,6 +887,7 @@ class GameEngine:
             audio_target_browser_tokens=audio_targets,
         )
 
+        self._apply_deck_selection(game, selection)
         game.pending_audio_preparation = pending
         game.audio_preparation_responses = AudioPreparationResponseState(
             preparation_id=preparation_id,
@@ -1913,6 +1907,10 @@ class GameEngine:
             raise PreparationEventInapplicableError(
                 "preparation response did not come from a targeted member"
             )
+        if browser_token in responses.unavailable_browser_tokens:
+            raise PreparationEventInapplicableError(
+                "the targeted preparation connection is no longer available"
+            )
         current_status = responses.target_statuses[browser_token]
         if current_status is not AudioPreparationStatus.PENDING:
             raise PreparationEventInapplicableError(
@@ -2131,6 +2129,7 @@ class GameEngine:
             # connection's capability assertion is never inherited.
             existing_member.browser_audio_usable = False
             if token != game.songmaster_browser_token:
+                self._retire_preparation_target(game, token)
                 self._void_round_for_playback_client_loss(token)
             if resume_indefinite_as_songmaster:
                 self.resume_indefinite_songmaster_recovery(token)
@@ -2337,6 +2336,7 @@ class GameEngine:
         was_audio_usable = member.browser_audio_usable
         member.connected = False
         member.browser_audio_usable = False
+        self._retire_preparation_target(game, token)
         self._void_round_for_playback_client_loss(token)
         try:
             self._validate_state_invariants(self._state)
@@ -2375,6 +2375,7 @@ class GameEngine:
         member.connected = True
         member.browser_audio_usable = False
         if token != game.songmaster_browser_token:
+            self._retire_preparation_target(game, token)
             self._void_round_for_playback_client_loss(token)
         if resume_indefinite_as_songmaster:
             self.resume_indefinite_songmaster_recovery(token)
@@ -2385,6 +2386,14 @@ class GameEngine:
             member.browser_audio_usable = was_audio_usable
             raise
         return member
+
+    @staticmethod
+    def _retire_preparation_target(game: GameSession, browser_token: str) -> None:
+        responses = game.audio_preparation_responses
+        if responses is not None and browser_token in responses.target_statuses:
+            # Retain the frozen targets and their terminal responses. A new
+            # connection cannot use media prepared by its predecessor.
+            responses.unavailable_browser_tokens.add(browser_token)
 
     def _void_round_for_playback_client_loss(self, browser_token: str) -> bool:
         """Consume and retain a PLAYING round interrupted at a playback client."""
@@ -2675,6 +2684,12 @@ class GameEngine:
             game.deck_pointer,
             game.settings.playback_duration_seconds,
         )
+        self._apply_deck_selection(game, selection)
+
+    @staticmethod
+    def _apply_deck_selection(
+        game: GameSession, selection: DeckCandidateSelection
+    ) -> None:
         new_skips = tuple(
             SkippedDeckEntry(
                 original_position=entry.original_position,
@@ -3751,6 +3766,8 @@ class GameEngine:
             raise DomainInvariantError(
                 "preparation response targets must match the immutable snapshot"
             )
+        if not responses.unavailable_browser_tokens <= pending.audio_target_browser_tokens:
+            raise DomainInvariantError("unavailable preparation targets must be snapshotted")
         if any(
             not isinstance(status, AudioPreparationStatus)
             for status in responses.target_statuses.values()

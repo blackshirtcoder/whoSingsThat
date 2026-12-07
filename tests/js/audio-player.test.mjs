@@ -187,6 +187,21 @@ test("Prepare reports FAILED on load error and on preparation deadline", async (
   assert.equal((await timedOut).outcome, "failed");
 });
 
+test("Readiness before the requested seek does not count toward READY", async () => {
+  const { player, media } = await makeEnabledPlayer();
+  const prepared = player.prepare(preparePayload());
+  media.emit("loadedmetadata");
+  media.readyState = 3;
+  media.emit("canplay");
+  media.readyState = 2;
+  media.emit("seeked");
+  await Promise.resolve();
+  assert.equal(player.status.state, AudioState.PREPARING);
+  media.readyState = 3;
+  media.emit("canplay");
+  assert.equal((await prepared).outcome, "ready");
+});
+
 test("Canceled preparation cannot report late READY", async () => {
   const { player, media } = await makeEnabledPlayer();
   const result = player.prepare(preparePayload());
@@ -262,11 +277,31 @@ test("Stop invalidates a pending play Promise so it cannot restart", async () =>
     resolvePlay = resolve;
   });
   const playing = player.play(playPayload());
+  const playCalls = media.playCalls;
+  assert.equal(await player.play(playPayload()), false);
+  assert.equal(media.playCalls, playCalls);
   assert.equal(player.stop(stopPayload()), true);
   resolvePlay();
   assert.equal(await playing, false);
   assert.equal(media.paused, true);
   assert.equal(player.status.state, AudioState.STOPPED);
+});
+
+test("Repeated Prepare cannot replace an in-flight preparation or restart an old one", async () => {
+  const { player, media } = await makeEnabledPlayer();
+  const prepared = player.prepare(preparePayload());
+  assert.equal((await player.prepare(preparePayload())).outcome, "canceled");
+  media.emit("loadedmetadata");
+  media.emit("seeked");
+  media.readyState = 3;
+  media.emit("canplay");
+  assert.equal((await prepared).outcome, "ready");
+  await player.play(playPayload());
+  assert.equal(player.stop(stopPayload(PREP1, ROUND2)), false);
+  assert.equal(player.stop(stopPayload()), true);
+  await completePreparation(player, media, preparePayload(PREP2));
+  assert.equal((await player.prepare(preparePayload(PREP1))).outcome, "canceled");
+  assert.equal(player.status.preparationId, PREP2);
 });
 
 test("Local duration failsafe uses N + 2 seconds and stops media without server Stop", async () => {

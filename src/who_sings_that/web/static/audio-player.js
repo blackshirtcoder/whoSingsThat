@@ -47,6 +47,7 @@ export class BrowserAudioPlayer {
     this._capable = false;
     this._generation = 0;
     this._identity = null;
+    this._seenPreparations = new Set();
     this._preparationCleanup = null;
     this._durationTimer = null;
     this._unlockCleanup = null;
@@ -144,7 +145,7 @@ export class BrowserAudioPlayer {
     try {
       prepared = validatePrepareCommand(command);
     } catch (error) {
-      this._setState(AudioState.FAILED, safeMediaError(error, "Invalid Prepare command."));
+      this._onRuntimeIssue(safeMediaError(error, "Invalid Prepare command."));
       return { outcome: "failed", reason: "invalid_prepare", identity: null };
     }
 
@@ -155,6 +156,12 @@ export class BrowserAudioPlayer {
       );
       return { outcome: "failed", reason: "audio_not_initialized", identity: prepared };
     }
+
+    const preparationKey = `${prepared.gameSessionId}/${prepared.preparationId}`;
+    if (this._seenPreparations.has(preparationKey)) {
+      return { outcome: "canceled", identity: prepared };
+    }
+    this._seenPreparations.add(preparationKey);
 
     const generation = ++this._generation;
     this._cancelAsyncWork();
@@ -198,6 +205,7 @@ export class BrowserAudioPlayer {
       !this._capable ||
       this._state !== AudioState.READY ||
       !samePreparation(this._identity, play) ||
+      this._identity.roundId !== null ||
       this._identity.offsetSeconds !== play.offsetSeconds ||
       this._identity.durationSeconds !== play.durationSeconds
     ) {
@@ -218,7 +226,6 @@ export class BrowserAudioPlayer {
         await playPromise;
       }
       if (generation !== this._generation || !sameRound(this._identity, play)) {
-        this.media.pause();
         return false;
       }
       this._setState(AudioState.PLAYING, "Playing the server-authorized interval.");
@@ -226,7 +233,6 @@ export class BrowserAudioPlayer {
       return true;
     } catch (error) {
       if (generation !== this._generation) {
-        this.media.pause();
         return false;
       }
       this._releaseMedia();
@@ -280,6 +286,7 @@ export class BrowserAudioPlayer {
     this._cleanupUnlockSource();
     this._identity = null;
     this._capable = false;
+    this._seenPreparations.clear();
     this._setState(AudioState.IDLE, reason);
   }
 
@@ -299,7 +306,6 @@ export class BrowserAudioPlayer {
     const preparation = new Promise((resolve, reject) => {
       let metadataLoaded = false;
       let seekComplete = false;
-      let playable = false;
       let settled = false;
 
       const finish = (error = null) => {
@@ -309,12 +315,13 @@ export class BrowserAudioPlayer {
         else resolve();
       };
       cancelPreparation = () => finish(new Error("Audio preparation was canceled."));
-      const check = () => {
+      const check = (event) => {
         if (!this._isCurrent(generation, prepared)) {
           finish(new Error("Audio preparation was canceled."));
           return;
         }
-        if (metadataLoaded && seekComplete && playable) finish();
+        if (metadataLoaded && seekComplete && !this.media.seeking
+          && (this.media.readyState >= HAVE_FUTURE_DATA || event?.type === "canplay")) finish();
       };
       const listen = (type, handler) => {
         this.media.addEventListener(type, handler);
@@ -336,10 +343,7 @@ export class BrowserAudioPlayer {
         check();
       });
       for (const eventName of ["loadeddata", "canplay"]) {
-        listen(eventName, () => {
-          playable = this.media.readyState >= HAVE_FUTURE_DATA || eventName === "canplay";
-          check();
-        });
+        listen(eventName, check);
       }
       listen("error", () => finish(mediaElementError(this.media)));
       listen("abort", () => finish(new Error("The browser aborted media loading.")));

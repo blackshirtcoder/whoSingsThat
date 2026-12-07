@@ -3,7 +3,7 @@ import {
   ToastMessageCenter,
   participantElement,
   playerNamePresentation,
-} from "/src/who_sings_that/web/static/production-ui.js?v=11";
+} from "/src/who_sings_that/web/static/production-ui.js?v=13";
 
 const fixture = document.querySelector("#fixture");
 const results = document.querySelector("#results");

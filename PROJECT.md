@@ -507,7 +507,11 @@ role, and score.
 
 Starting a game is separate from creating it.
 
-Requirements:
+Only the current connected Songmaster may start the game in `LOBBY`. Start Game
+is independent of every player's audio preference, connection capability, and
+output confirmation.
+
+Playlist requirements:
 
 - exactly one playlist selected and already prepared;
 - the prepared deck contains at least one entry eligible for the current
@@ -627,13 +631,18 @@ Defaults:
 - Songmaster device: ON
 - other player devices: OFF
 
-Each player controls only their own device.
+Each player controls only their own device. The Songmaster's enabled default is
+a preference. Any player can enable and confirm output after Start Game while
+in `ROUND_COMPLETE`.
 
 Audio preference may change only in `LOBBY` or `ROUND_COMPLETE`.
 
 ## 22. Valid Audio Target
 
-A valid audio target is a connected client that has audio enabled and has initialized/unlocked its browser audio subsystem sufficiently to participate in preparation.
+A valid audio target is a connected client with music output enabled and usable
+browser-audio capability on its current authoritative connection. In production,
+this capability requires confirmation of audible output. Transition C may use
+the Songmaster's device, other players' devices, or any combination of them.
 
 Browser-audio capability is connection-specific. It is reset to false whenever
 the authoritative connection changes, while the member's audio-enabled
@@ -645,10 +654,11 @@ connection, preference, and capability facts.
 If an eligible candidate exists and the Songmaster presses Play Song in
 `ROUND_COMPLETE` while no valid audio target exists:
 
-- show a Songmaster-only error dialog;
-- do not transition;
-- do not alter the deck pointer;
-- do not consume the selected song.
+- reject the request and show a Songmaster-only error dialog directing them to
+  enable and confirm music output on at least one connected device;
+- stay in `ROUND_COMPLETE` without beginning preparation;
+- leave the deck pointer, consumed entries, and skip records unchanged, even
+  if a settings change prompted a candidate rescan.
 
 If the deck is exhausted, the same authorized Play Song operation takes
 transition K without requiring or inspecting an audio target.
@@ -728,8 +738,8 @@ End Game and Songmaster disconnect/failover are global overlays and are intentio
 | ID | From | To | Trigger/condition |
 |---|---|---|---|
 | A | `NO_GAME` | `LOBBY` | Valid player requests Create Game |
-| B | `LOBBY` | `ROUND_COMPLETE` | Songmaster requests Start Game and the prepared deck has an eligible entry |
-| C | `ROUND_COMPLETE` | `AUDIO_PREPARING` | Play Song requested, deck not exhausted, valid audio target exists |
+| B | `LOBBY` | `ROUND_COMPLETE` | Current connected Songmaster requests Start Game with a selected playlist and a prepared deck containing an eligible entry. Audio output is optional. |
+| C | `ROUND_COMPLETE` | `AUDIO_PREPARING` | Current connected Songmaster requests Play Song, an eligible candidate exists, and at least one valid audio target exists |
 | D | `AUDIO_PREPARING` | `ROUND_COMPLETE` | No audio target can prepare selected song; SM acknowledges failure |
 | E | `AUDIO_PREPARING` | `PLAYING` | Preparation evaluation finds at least one READY target |
 | F | `PLAYING` | `AWAITING_REVEAL` | First valid buzz wins before timeout |
@@ -846,9 +856,10 @@ game merely because the scan reached the deck end.
 - join/disconnect/reconnect;
 - view standings.
 
-If Play Song is requested with no valid audio target, show warning and remain in `ROUND_COMPLETE`.
-This audio-target rejection applies only when an eligible candidate exists. An
-exhausted deck dispatches transition K before candidate-specific audio checks.
+If the authorized Play Song request finds an eligible candidate but no valid
+audio target, reject it as specified in Section 22. Candidate scan changes
+are committed only when C or K proceeds. An exhausted deck dispatches
+transition K before candidate-specific audio checks.
 
 The most recently completed buzz round may be score-corrected as an internal
 `ROUND_COMPLETE` action while its explicit round-scoped correction window is
@@ -862,7 +873,7 @@ Condition:
 
 ```text
 deck_exhausted == false
-AND Play Song requested
+AND Play Song requested by the current connected Songmaster
 AND valid audio target exists
 ```
 
@@ -871,7 +882,8 @@ Actions:
 - bind track under pointer as prospective next track;
 - snapshot round settings;
 - calculate effective offset;
-- snapshot the buzz-eligible player set for the prospective round;
+- snapshot the buzz-eligible player set and valid audio targets for the
+  prospective round;
 - create pending audio-preparation context;
 - close any previous round's score-correction window only when these transition
   actions successfully commit;
@@ -910,11 +922,12 @@ Target: `FINISHED`.
 
 Meaning:
 
-> A specific next song has been selected and audio-enabled clients are attempting to prepare it without playing it.
+> A specific next song has been selected and the targets snapshotted at
+> transition C are attempting to prepare it without playing it.
 
 Entry actions:
 
-- send opaque preparation/playback information to audio-enabled clients;
+- send opaque preparation/playback information to the snapshotted targets;
 - ask clients to preload/prepare without starting playback;
 - begin collecting readiness/failure responses.
 
@@ -959,7 +972,7 @@ Condition:
 
 Actions:
 
-- record current deck entry as skipped, e.g. `audio_prepare_failed`;
+- record current deck entry as skipped with reason `audio_preparation_failed`;
 - increment deck pointer;
 - discard pending preparation context;
 - leave previous-song display unchanged.
@@ -1147,7 +1160,7 @@ The termination outcome invariants are:
 - scores and playback-setting snapshots remain unchanged; and
 - artist/title remain hidden.
 
-Post-play display behavior after Reveal is:
+Post-play display behavior while awaiting Reveal is:
 
 - buzz case: show buzzer and buzz time;
 - timeout case: indicate play interval expired;
@@ -1747,7 +1760,11 @@ records later, but the current schema neither creates nor implies such a link.
 
 V1 readiness rule:
 
-> At least one audio-enabled client must successfully prepare the track before playback can begin.
+> At least one snapshotted target must be READY at evaluation before the game
+> can enter `PLAYING`. Any eligible player can provide that target.
+
+This rule applies to Play Song and preparation. Players can start the game
+with music output disabled everywhere.
 
 Preparation collection waits until every targeted client reports READY/FAILED or
 the five-second preparation timeout expires. The first READY response does not
@@ -1812,7 +1829,9 @@ without results.
 When another eligible song exists, the Songmaster sees:
 
 - **Play Next Song**, which invokes the existing authoritative Play Song
-  operation and takes transition C;
+  operation. Transition C requires a valid audio target. On rejection for
+  lack of a target, the Songmaster sees the Section 22 error and can retry
+  after any connected player confirms output in Player Controls;
 - **End Game**, which will invoke a separate voluntary early-termination
   operation and enter `FINISHED` with committed scores.
 
@@ -1884,7 +1903,8 @@ min multiplier: 1.0x
     candidate or exhaustion. A settings change may make the current pointer
     ineligible without consuming it; Play Song then performs the candidate scan
     before transition C/K.
-12. Transition C does not occur without a valid audio target; transition K does
+12. Transition B is independent of audio preferences and availability.
+    Transition C requires at least one valid audio target. Transition K does
     not require an audio target.
 13. No round becomes real until audio preparation succeeds.
 14. Audio preparation failure consumes/skips that candidate only after SM acknowledges failure.
@@ -2802,11 +2822,12 @@ Then:
    game as joinable; no game UUID entry is required.
 4. Select one of the names under **Development playlists**. Do not paste or
    hardcode a playlist ID.
-5. Press **Enable audio on this device** and confirm that the short tone is
-   audible and both preference and connection capability become `true`.
-6. Press **Start Game**, then **Play Next / Finish**. Observe `preparing` and
-   `ready`; transition E then supplies Play and the authorized MP3 should begin
-   at the projected effective offset.
+5. Press **Start Game**. Music output may still be off on every device.
+6. On any connected player device, press **Enable audio on this device** and
+   confirm that the tone is audible and both preference and connection
+   capability become `true`. As Songmaster, press **Play Next / Finish**.
+   Observe `preparing` and `ready`; transition E then supplies Play and the
+   authorized MP3 should begin at the projected effective offset.
 7. Press **Buzz** while eligible to exercise authoritative Stop immediately, or
    let the configured interval expire to observe server Stop/local failsafe.
    Reveal and the basic score buttons can complete the round if desired.
@@ -3066,12 +3087,16 @@ notification sounds or spoken announcements.
 Songmaster-only lobby actions include Start Game, confirmed Discard Game, and
 confirmed transfer to a connected participant through that participant's
 public game-local ID. The setup view uses projected allowed operations and
-still relies on server rejection as final authority. Start readiness requires a
-selected playlist and this default Songmaster device's confirmed output. A
-successful start replaces lobby setup actions with a concise temporary
-"Game started" view while continuing to show authoritative roster, locked
-playlist snapshots, settings, and the recipient's own music-output state.
-Buzz, Reveal, Scoring, Play Next, and other complete gameplay views remain D4.
+still relies on server rejection as final authority. D3b originally also gated
+the lobby Start Game button on confirmation of the Songmaster's output.
+Sections 16.3 and 22 supersede that gate. Lobby readiness follows the prepared
+playlist's eligibility and the authorized Start Game operation. Audio
+readiness indicators describe output availability for playback.
+
+D3b used a temporary "Game started" view. The production D4 screen now enters
+`ROUND_COMPLETE` with **Ready for First Song** and the shared scoreboard. Any
+connected player can use **Player Controls** to enable and confirm music output
+there. The Songmaster can then use **Play Song** with their own output off.
 
 The **Discard This Game?** confirmation explains that the current game and
 its player scores will be discarded and that saved playlists will be kept.
@@ -3095,3 +3120,22 @@ seconds and then dismiss automatically. Error notifications remain persistent
 until the user takes another action. While either kind is visible, the page
 retains enough bottom scroll clearance that the fixed notification does not
 cover the final content or control.
+
+### 57.1 Start Game and Play Song acceptance
+
+With a valid prepared playlist, an eligible next song, and the Songmaster
+issuing each command in its legal state:
+
+| Songmaster output | Contestant output | Start Game | Play Song |
+|---|---|---|---|
+| Disabled | Disabled | Allowed | Rejected |
+| Enabled and confirmed | Disabled | Allowed | Prepares Songmaster output |
+| Disabled | Enabled and confirmed | Allowed | Prepares contestant output |
+| Enabled and confirmed | Enabled and confirmed | Allowed | Prepares both outputs |
+
+A contestant who disconnects before Play Song is excluded from target selection.
+If that contestant was the only target, the request leaves the game in
+`ROUND_COMPLETE` with the deck and skip records intact and creates no
+preparation. The Songmaster can dismiss the output error and retry after any
+connected device confirms output. Only READY targets play when preparation
+succeeds.

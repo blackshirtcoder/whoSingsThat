@@ -207,6 +207,20 @@ def test_production_and_diagnostic_routes_are_registered(tmp_path: Path) -> None
         assert (static / "sounds" / name).read_bytes().startswith(b"RIFF")
 
 
+def test_production_favicon_is_linked_and_served() -> None:
+    client = TestClient(create_app())
+    page = client.get("/")
+    assert '<link rel="icon" href="/favicon.ico" type="image/vnd.microsoft.icon">' in page.text
+
+    icon = client.get("/favicon.ico")
+    assert icon.status_code == 200
+    assert icon.headers["content-type"] == "image/vnd.microsoft.icon"
+    assert icon.content[:6] == b"\x00\x00\x01\x00\x02\x00"
+    assert icon.content[6:8] == bytes((16, 16))
+    assert icon.content[22:24] == bytes((32, 32))
+    assert icon.content == client.get("/static/favicon.ico").content
+
+
 def test_production_assets_share_a_version_throughout_the_module_graph(
     tmp_path: Path,
 ) -> None:
@@ -218,7 +232,7 @@ def test_production_assets_share_a_version_throughout_the_module_graph(
     entrypoint = re.search(r'<script type="module" src="([^"]+)"', page.text)
     assert stylesheet and entrypoint
     version = urlsplit(stylesheet[1]).query
-    assert version == "v=11"
+    assert version == "v=13"
     assert client.get(stylesheet[1]).status_code == 200
 
     modules = [entrypoint[1]]

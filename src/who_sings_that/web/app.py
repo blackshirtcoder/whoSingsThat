@@ -83,6 +83,13 @@ def create_app(
             headers={"Cache-Control": "no-store"},
         )
 
+    @application.get("/favicon.ico", include_in_schema=False)
+    async def favicon() -> FileResponse:
+        return FileResponse(
+            _STATIC_DIRECTORY / "favicon.ico",
+            media_type="image/vnd.microsoft.icon",
+        )
+
     @application.get("/audio-test", include_in_schema=False)
     async def audio_test_page() -> FileResponse:
         return FileResponse(

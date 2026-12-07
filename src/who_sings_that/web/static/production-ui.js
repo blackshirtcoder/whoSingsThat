@@ -1,8 +1,8 @@
-import { AudioCommandRouter } from "./audio-protocol.js?v=11";
-import { BrowserAudioPlayer } from "./audio-player.js?v=11";
-import { MusicOutputWorkflow } from "./music-output.js?v=11";
-import { NotificationSoundManager } from "./notification-sounds.js?v=11";
-import { CommandError, WstSocketClient } from "./socket-client.js?v=11";
+import { AudioCommandRouter } from "./audio-protocol.js?v=13";
+import { BrowserAudioPlayer } from "./audio-player.js?v=13";
+import { MusicOutputWorkflow } from "./music-output.js?v=13";
+import { NotificationSoundManager } from "./notification-sounds.js?v=13";
+import { CommandError, WstSocketClient } from "./socket-client.js?v=13";
 
 const ACTION_SOUNDS = Object.freeze({
   connect: "connected",
@@ -202,7 +202,6 @@ export function buildLobbyModel(state, playlistCatalog = []) {
   let startReadiness = "Ready to start.";
   if (selectedIds.length === 0) startReadiness = "Select one playlist.";
   else if (!operations.has("start_game")) startReadiness = "No songs are long enough for the current playback duration.";
-  else if (!musicReady) startReadiness = "Confirm music output on this device.";
 
   return {
     isSongmaster,
@@ -233,7 +232,7 @@ export function buildLobbyModel(state, playlistCatalog = []) {
     canChangeMusic: canOpenPlayerControls,
     canEditSettings: isSongmaster && operations.has("set_game_settings"),
     canSelectPlaylists: isSongmaster && isLobby && operations.has("select_playlist"),
-    canStart: isSongmaster && operations.has("start_game") && selectedIds.length > 0 && musicReady,
+    canStart: isSongmaster && operations.has("start_game") && selectedIds.length > 0,
     startReadiness,
     canCancel: isSongmaster && operations.has("cancel_game"),
     canTransfer: isSongmaster && operations.has("transfer_songmaster"),
@@ -242,19 +241,42 @@ export function buildLobbyModel(state, playlistCatalog = []) {
 
 export function buildGameplayModel(state) {
   const song = state.displayed_song;
-  // The projection owns disclosure. During preparation this can still be the
-  // previous revealed song, independent of the current round and deck pointer.
+  const round = state.current_round;
+  const preparationFailed = state.state === "audio_preparing"
+    && round?.audio_preparation?.failure_acknowledgement_pending === true;
+  const recipient = state.recipient;
+  const operations = recipient?.available_songmaster_operations ?? [];
+  const canControl = recipient?.is_songmaster === true
+    && recipient.has_authoritative_connection === true
+    && !state.suspended_for_songmaster_recovery;
   let phase = safePhase(state.state);
   if (state.suspended_for_songmaster_recovery) {
     phase = "Waiting for Songmaster";
+  } else if (preparationFailed) {
+    phase = "Audio Prep Failed";
   } else if (state.state === "round_complete") {
     if (state.deck?.exhausted) phase = "Deck Exhausted";
-    else if (!state.current_round?.has_played_song && !song) phase = "Ready for First Song";
+    else if (!round?.has_played_song && !song) phase = "Ready for First Song";
   }
+  const canPlay = canControl && state.state === "round_complete" && operations.includes("play_song");
+  const failedPreparationId = canControl && preparationFailed
+    && operations.includes("acknowledge_audio_preparation_failure")
+    ? round.preparation_id : null;
+  const statuses = {
+    round_complete: "Waiting for the Songmaster.",
+    audio_preparing: preparationFailed ? "Waiting for the Songmaster." : "Getting music output ready.",
+    awaiting_reveal: "Playback has stopped. The Songmaster will reveal the answer.",
+  };
+  const showAnswer = state.state !== "playing" && state.state !== "awaiting_reveal";
   return {
     phase,
+    finished: state.state === "finished",
+    canPlay,
+    failedPreparationId,
+    status: canPlay || failedPreparationId || state.suspended_for_songmaster_recovery
+      ? "" : (statuses[state.state] ?? ""),
     songPosition: song ? `Song ${song.deck_position} of ${state.deck.original_size}` : "",
-    songAnswer: song?.artist && song?.title ? `${song.artist} — ${song.title}` : "",
+    songAnswer: showAnswer && song?.artist && song?.title ? `${song.artist} — ${song.title}` : "",
   };
 }
 
@@ -338,7 +360,6 @@ export class ProductionApp {
     });
     this.player = new BrowserAudioPlayer({
       mediaElement: this.elements.mysteryAudio,
-      onStatus: (status) => { this.audioStatus = status; },
       onRuntimeIssue: (message) => this.showError(message),
     });
     this.socket = new WstSocketClient({
@@ -460,6 +481,13 @@ export class ProductionApp {
     });
     this.elements.acknowledgeEligibilityWarning.addEventListener("click", () => this.dismissEligibilityWarning());
     this.elements.startGame.addEventListener("click", () => { void this.startGame(); });
+    this.elements.playSong.addEventListener("click", () => { void this.playSong(); });
+    this.elements.acknowledgePreparationFailure.addEventListener("click", () => {
+      void this.acknowledgePreparationFailure();
+    });
+    this.elements.noAudioTarget.addEventListener("close", () => {
+      if (!this.elements.lobbyView.hidden && !this.elements.playSong.hidden) this.elements.playSong.focus();
+    });
     this.elements.discardGame.addEventListener("click", () => this.confirmDiscardGame());
     this.elements.transferSongmaster.addEventListener("click", () => this.confirmTransfer());
     this.elements.confirmCancel.addEventListener("click", () => this.closeConfirmation());
@@ -530,6 +558,9 @@ export class ProductionApp {
     if (this.elements.inviteDialog.open && (
       this.elements.lobbyView.hidden || this.elements.invitePlayers.disabled
     )) this.closeInvitation();
+    if (this.elements.noAudioTarget.open && (
+      this.elements.lobbyView.hidden || !buildGameplayModel(this.projection).canPlay
+    )) this.elements.noAudioTarget.close();
     if (this.pendingConfirmation && (!controlsModel || !this.pendingConfirmation.isAllowed(controlsModel))) {
       this.closeConfirmation();
     }
@@ -633,13 +664,20 @@ export class ProductionApp {
     gamePhase.hidden = !model.isLobby;
     const title = gameplay?.phase ?? "Game Lobby";
     if (lobbyTitle.textContent !== title) lobbyTitle.textContent = title;
-    gameplayPanel.hidden = model.isLobby;
+    gameplayPanel.hidden = model.isLobby || gameplay.finished;
     waitingCard.hidden = !model.isLobby;
     gameSetup.hidden = !model.isLobby;
     lobbyToolbar.hidden = !model.canOpenPlayerControls;
     lobbyToolbar.parentElement.classList.toggle("gameplay-heading", !!gameplay);
 
     if (gameplay) {
+      const { playSong, acknowledgePreparationFailure, roundStatus } = this.elements;
+      playSong.hidden = !gameplay.canPlay;
+      playSong.disabled = !gameplay.canPlay || this.pendingCommand !== null;
+      acknowledgePreparationFailure.hidden = !gameplay.failedPreparationId;
+      acknowledgePreparationFailure.disabled = !gameplay.failedPreparationId || this.pendingCommand !== null;
+      if (roundStatus.textContent !== gameplay.status) roundStatus.textContent = gameplay.status;
+      roundStatus.hidden = !gameplay.status;
       this.elements.displayedSong.hidden = !gameplay.songPosition;
       this.elements.songPosition.textContent = gameplay.songPosition;
       this.elements.songAnswer.textContent = gameplay.songAnswer;
@@ -655,7 +693,8 @@ export class ProductionApp {
     this.elements.settingOffset.textContent = formatUnit(model.settings.playbackOffsetSeconds, "s");
     this.elements.settingDuration.textContent = formatUnit(model.settings.playbackDurationSeconds, "s");
     this.elements.settingPlateau.textContent = formatUnit(model.settings.speedBonusPlateauPercent, "%");
-    this.elements.playersTitle.textContent = gameplay ? "Players and Scores" : "Players";
+    this.elements.playersTitle.textContent = gameplay?.finished ? "Final Standings"
+      : (gameplay ? "Players and Scores" : "Players");
     this.renderParticipants(model.roster);
     this.renderSongmasterActions(model);
   }
@@ -988,6 +1027,20 @@ export class ProductionApp {
     if (result) this.showNotice("Game started.");
   }
 
+  async playSong() {
+    if (!this.socket.connected || this.elements.lobbyView.hidden
+      || !buildGameplayModel(this.projection).canPlay) return;
+    await this.runCommand("play_song", "play_song", {}, { quiet: true });
+  }
+
+  async acknowledgePreparationFailure() {
+    if (!this.socket.connected || this.elements.lobbyView.hidden) return;
+    const preparationId = buildGameplayModel(this.projection).failedPreparationId;
+    if (!preparationId) return;
+    await this.runCommand("acknowledge_audio_preparation_failure", "acknowledge_audio_preparation_failure",
+      { preparation_id: preparationId }, { quiet: true });
+  }
+
   confirmDiscardGame() {
     const model = buildLobbyModel(this.projection, this.playlistCatalog);
     if (!model?.canCancel) return;
@@ -1081,7 +1134,13 @@ export class ProductionApp {
       if (!quiet) this.showNotice("Game setup updated.");
       return result;
     } catch (error) {
-      this.showError(publicMessage(error));
+      if (operation === "play_song" && error instanceof CommandError && error.code === "no_valid_audio_target") {
+        if (!this.elements.lobbyView.hidden && buildGameplayModel(this.projection).canPlay) {
+          this.elements.noAudioTarget.showModal();
+        }
+      } else {
+        this.showError(publicMessage(error));
+      }
       return null;
     } finally {
       this.pendingCommand = null;
@@ -1215,6 +1274,8 @@ function collectElements(documentImpl) {
     selectedPlaylist: get("selected-playlist"), playlistControls: get("playlist-controls"), playlistOptions: get("playlist-options"),
     editSettings: get("edit-settings"), settingOffset: get("setting-offset"), settingDuration: get("setting-duration"), settingPlateau: get("setting-plateau"),
     gameplayPanel: get("gameplay-panel"), displayedSong: get("displayed-song"), songPosition: get("song-position"), songAnswer: get("song-answer"),
+    roundStatus: get("round-status"), playSong: get("play-song"), acknowledgePreparationFailure: get("acknowledge-preparation-failure"),
+    noAudioTarget: get("no-audio-target"),
     waitingCard: get("waiting-card"), gameSetup: get("game-setup"), playersTitle: get("players-title"),
     participantCount: get("participant-count"), participantList: get("participant-list"),
     songmasterActions: get("songmaster-actions"), readinessDot: get("readiness-dot"), readinessText: get("readiness-text"), startGame: get("start-game"),
@@ -1239,7 +1300,7 @@ function safeCount(value) {
 }
 
 function safePhase(value) {
-  const labels = { lobby: "Lobby", finished: "Game Complete", round_complete: "Between Songs", audio_preparing: "Preparing Audio", playing: "Song Playing", awaiting_reveal: "Answer Pending", scoring: "Scoring" };
+  const labels = { lobby: "Lobby", finished: "Game Complete", round_complete: "Between Songs", audio_preparing: "Preparing Audio", playing: "Song Playing", awaiting_reveal: "Waiting for Reveal", scoring: "Scoring" };
   return labels[value] ?? "Game Room";
 }
 
