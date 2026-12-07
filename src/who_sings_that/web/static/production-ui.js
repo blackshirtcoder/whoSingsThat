@@ -1,8 +1,8 @@
-import { AudioCommandRouter } from "./audio-protocol.js?v=13";
-import { BrowserAudioPlayer } from "./audio-player.js?v=13";
-import { MusicOutputWorkflow } from "./music-output.js?v=13";
-import { NotificationSoundManager } from "./notification-sounds.js?v=13";
-import { CommandError, WstSocketClient } from "./socket-client.js?v=13";
+import { AudioCommandRouter } from "./audio-protocol.js?v=14";
+import { BrowserAudioPlayer } from "./audio-player.js?v=14";
+import { MusicOutputWorkflow } from "./music-output.js?v=14";
+import { NotificationSoundManager } from "./notification-sounds.js?v=14";
+import { CommandError, WstSocketClient } from "./socket-client.js?v=14";
 
 const ACTION_SOUNDS = Object.freeze({
   connect: "connected",
@@ -262,17 +262,34 @@ export function buildGameplayModel(state) {
   const failedPreparationId = canControl && preparationFailed
     && operations.includes("acknowledge_audio_preparation_failure")
     ? round.preparation_id : null;
+  const isPlaying = state.state === "playing";
+  const isAwaitingReveal = state.state === "awaiting_reveal";
+  const buzzRoundId = state.active === true && isPlaying && state.game_session_id
+    && recipient?.public_participant_id && recipient.has_authoritative_connection === true
+    && recipient.eligible_to_buzz === true ? round?.round_id ?? null : null;
+  const winner = isAwaitingReveal && round?.termination_reason === "buzz"
+    && round.buzzer_public_participant_id
+    ? state.participants?.find(
+      (participant) => participant.public_participant_id === round.buzzer_public_participant_id,
+    ) : null;
+  const elapsed = round?.buzz_elapsed_seconds;
   const statuses = {
     round_complete: "Waiting for the Songmaster.",
     audio_preparing: preparationFailed ? "Waiting for the Songmaster." : "Getting music output ready.",
-    awaiting_reveal: "Playback has stopped. The Songmaster will reveal the answer.",
+    playing: recipient?.has_authoritative_connection !== true ? "Waiting for a current connection."
+      : (buzzRoundId ? "" : "You’re ineligible to buzz this round."),
+    awaiting_reveal: winner && Number.isFinite(elapsed)
+      ? `Buzz time: ${elapsed.toFixed(2)} seconds`
+      : (round?.termination_reason === "playback_timeout" ? "The playback interval expired." : "Playback has stopped."),
   };
-  const showAnswer = state.state !== "playing" && state.state !== "awaiting_reveal";
+  const showAnswer = !isPlaying && !isAwaitingReveal;
   return {
     phase,
     finished: state.state === "finished",
     canPlay,
     failedPreparationId,
+    buzzRoundId,
+    buzzWinner: winner ? `${winner.display_name} buzzed first!` : "",
     status: canPlay || failedPreparationId || state.suspended_for_songmaster_recovery
       ? "" : (statuses[state.state] ?? ""),
     songPosition: song ? `Song ${song.deck_position} of ${state.deck.original_size}` : "",
@@ -346,6 +363,7 @@ export class ProductionApp {
     this.controlsGameId = null;
     this.playerControlsOpen = false;
     this.pendingCommand = null;
+    this.pendingBuzz = null;
     this.eligibilityWarning = null;
     this.pendingConfirmation = null;
     this.outputState = { state: "idle", pending: false, playbackStarted: false };
@@ -371,6 +389,7 @@ export class ProductionApp {
       onAudioCommand: (type, payload) => { void this.audioRouter.handle(type, payload); },
       onProtocolIssue: (message) => this.showError(message),
       onConnectionLost: () => {
+        this.pendingBuzz = null;
         this.closeSettings();
         this.dismissEligibilityWarning();
         this.projection = null;
@@ -482,6 +501,7 @@ export class ProductionApp {
     this.elements.acknowledgeEligibilityWarning.addEventListener("click", () => this.dismissEligibilityWarning());
     this.elements.startGame.addEventListener("click", () => { void this.startGame(); });
     this.elements.playSong.addEventListener("click", () => { void this.playSong(); });
+    this.elements.buzz.addEventListener("click", () => { void this.buzzIn(); });
     this.elements.acknowledgePreparationFailure.addEventListener("click", () => {
       void this.acknowledgePreparationFailure();
     });
@@ -507,6 +527,11 @@ export class ProductionApp {
     const model = buildLobbyModel(state, this.playlistCatalog);
     const membershipChanged = state.game_session_id !== this.projection?.game_session_id
       || state.recipient?.public_participant_id !== this.projection?.recipient?.public_participant_id;
+    if (state.active === false || state.state !== "playing" || membershipChanged
+      || state.current_round?.round_id !== this.projection?.current_round?.round_id
+      || state.recipient?.has_authoritative_connection !== true) {
+      this.pendingBuzz = null;
+    }
     const leavingPlayerView = (this.playerControlsOpen || this.selectingPlayer) && (
       membershipChanged || !model?.canOpenPlayerControls || (this.selectingPlayer && !model.canChangePlayer)
     );
@@ -548,6 +573,7 @@ export class ProductionApp {
     const showingPlayerControls = connected && !showingEntry && this.playerControlsOpen;
     this.elements.playerControlsView.hidden = !showingPlayerControls;
     this.elements.lobbyView.hidden = !connected || showingEntry || showingControls || showingPlayerControls;
+    if (this.elements.lobbyView.hidden) this.elements.buzz.disabled = true;
     const controlsModel = showingControls ? buildLobbyModel(this.projection, this.playlistCatalog) : null;
     if (!connected) this.renderConnectView();
     else if (showingEntry) this.renderEntry();
@@ -671,13 +697,15 @@ export class ProductionApp {
     lobbyToolbar.parentElement.classList.toggle("gameplay-heading", !!gameplay);
 
     if (gameplay) {
-      const { playSong, acknowledgePreparationFailure, roundStatus } = this.elements;
+      const { playSong, acknowledgePreparationFailure, buzz, buzzWinner, roundDetail } = this.elements;
       playSong.hidden = !gameplay.canPlay;
       playSong.disabled = !gameplay.canPlay || this.pendingCommand !== null;
       acknowledgePreparationFailure.hidden = !gameplay.failedPreparationId;
       acknowledgePreparationFailure.disabled = !gameplay.failedPreparationId || this.pendingCommand !== null;
-      if (roundStatus.textContent !== gameplay.status) roundStatus.textContent = gameplay.status;
-      roundStatus.hidden = !gameplay.status;
+      buzz.disabled = !gameplay.buzzRoundId || !this.socket.connected || this.pendingBuzz !== null;
+      const status = gameplay.buzzRoundId && this.pendingBuzz ? "Sending buzz…" : gameplay.status;
+      if (buzzWinner.textContent !== gameplay.buzzWinner) buzzWinner.textContent = gameplay.buzzWinner;
+      if (roundDetail.textContent !== status) roundDetail.textContent = status;
       this.elements.displayedSong.hidden = !gameplay.songPosition;
       this.elements.songPosition.textContent = gameplay.songPosition;
       this.elements.songAnswer.textContent = gameplay.songAnswer;
@@ -1033,6 +1061,26 @@ export class ProductionApp {
     await this.runCommand("play_song", "play_song", {}, { quiet: true });
   }
 
+  async buzzIn() {
+    if (!this.socket.connected || !this.projection || this.elements.lobbyView.hidden || this.pendingBuzz) return;
+    const roundId = buildGameplayModel(this.projection).buzzRoundId;
+    if (!roundId) return;
+    const submission = {};
+    this.pendingBuzz = submission;
+    this.clearMessages();
+    this.render();
+    try {
+      // The authenticated socket is already bound to the game and member.
+      await this.socket.sendCommand("buzz", { round_id: roundId });
+      // Keep the buzzer disabled until the authoritative state leaves this round.
+    } catch (error) {
+      if (this.pendingBuzz !== submission) return;
+      this.pendingBuzz = null;
+      this.showError(publicMessage(error));
+      this.render();
+    }
+  }
+
   async acknowledgePreparationFailure() {
     if (!this.socket.connected || this.elements.lobbyView.hidden) return;
     const preparationId = buildGameplayModel(this.projection).failedPreparationId;
@@ -1274,7 +1322,8 @@ function collectElements(documentImpl) {
     selectedPlaylist: get("selected-playlist"), playlistControls: get("playlist-controls"), playlistOptions: get("playlist-options"),
     editSettings: get("edit-settings"), settingOffset: get("setting-offset"), settingDuration: get("setting-duration"), settingPlateau: get("setting-plateau"),
     gameplayPanel: get("gameplay-panel"), displayedSong: get("displayed-song"), songPosition: get("song-position"), songAnswer: get("song-answer"),
-    roundStatus: get("round-status"), playSong: get("play-song"), acknowledgePreparationFailure: get("acknowledge-preparation-failure"),
+    buzzWinner: get("buzz-winner"), roundDetail: get("round-detail"), buzz: get("buzz"),
+    playSong: get("play-song"), acknowledgePreparationFailure: get("acknowledge-preparation-failure"),
     noAudioTarget: get("no-audio-target"),
     waitingCard: get("waiting-card"), gameSetup: get("game-setup"), playersTitle: get("players-title"),
     participantCount: get("participant-count"), participantList: get("participant-list"),

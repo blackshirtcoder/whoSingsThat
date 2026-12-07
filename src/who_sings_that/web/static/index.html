@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#142B59">
     <title>Who Sings That?</title>
     <link rel="icon" href="/favicon.ico" type="image/vnd.microsoft.icon">
-    <link rel="stylesheet" href="/static/production.css?v=13">
+    <link rel="stylesheet" href="/static/production.css?v=14">
   </head>
   <body>
     <main class="app-shell">
@@ -80,11 +80,11 @@
             <p id="song-answer"></p>
           </div>
           <div class="round-action">
-            <p id="round-status" role="status" hidden></p>
+            <p id="round-status" role="status"><strong id="buzz-winner"></strong><span id="round-detail"></span></p>
             <button id="play-song" class="primary-button compact-button" type="button" hidden>Play Song</button>
             <button id="acknowledge-preparation-failure" class="primary-button compact-button" type="button" aria-describedby="lobby-title" hidden>Skip This Song</button>
           </div>
-          <button class="primary-button buzz-button" type="button" disabled>Buzz In!</button>
+          <button id="buzz" class="primary-button buzz-button" type="button" aria-describedby="round-status" disabled>Buzz In!</button>
         </section>
 
         <section id="game-setup" class="room-card" aria-labelledby="game-setup-title">
@@ -256,6 +256,6 @@
 
     <audio id="mystery-audio" preload="auto" hidden></audio>
     <audio id="output-check-audio" preload="auto" hidden></audio>
-    <script type="module" src="/static/production.js?v=13"></script>
+    <script type="module" src="/static/production.js?v=14"></script>
   </body>
 </html>

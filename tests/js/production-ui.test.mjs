@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   LocalActionCoordinator,
+  ProductionApp,
   ToastMessageCenter,
   buildGameplayModel,
   buildLobbyModel,
@@ -505,5 +506,142 @@ test("gameplay keeps displayed song separate from the deck pointer", () => {
     });
     assert.equal(current.songPosition, "Song 20 of 123");
     assert.equal(current.songAnswer, "");
+  }
+});
+
+const buzzProjection = {
+  active: true,
+  state: "playing",
+  game_session_id: "game",
+  current_round: { round_id: "actual-round" },
+  participants: [
+    { public_participant_id: "host", display_name: "StEvE" },
+    { public_participant_id: "guest", display_name: "Guest" },
+  ],
+  recipient: {
+    public_participant_id: "guest",
+    eligible_to_buzz: true,
+    has_authoritative_connection: true,
+    audio_enabled: false,
+    browser_audio_usable: false,
+  },
+};
+
+test("the buzzer requires a current eligible recipient and actual playing round", () => {
+  const render = (update) => buildGameplayModel({ ...buzzProjection, ...update });
+  assert.equal(render({}).buzzRoundId, "actual-round");
+  assert.equal(render({ recipient: { ...buzzProjection.recipient, is_songmaster: true } }).buzzRoundId, "actual-round");
+  const late = render({ recipient: { ...buzzProjection.recipient, eligible_to_buzz: false } });
+  assert.equal(late.buzzRoundId, null);
+  assert.match(late.status, /ineligible to buzz/);
+  assert.equal(render({ recipient: { ...buzzProjection.recipient, has_authoritative_connection: false } }).buzzRoundId, null);
+  assert.equal(render({ current_round: { preparation_id: "preparing" } }).buzzRoundId, null);
+  assert.equal(render({ active: false }).buzzRoundId, null);
+  for (const state of ["audio_preparing", "awaiting_reveal", "round_complete", "finished"]) {
+    assert.equal(render({ state }).buzzRoundId, null);
+  }
+});
+
+test("answer stays hidden and only a projected buzz outcome has a winner and time", () => {
+  const state = {
+    ...buzzProjection,
+    state: "awaiting_reveal",
+    deck: { original_size: 3 },
+    displayed_song: { deck_position: 1, artist: "Secret Artist", title: "Secret Title" },
+    current_round: {
+      round_id: "actual-round",
+      termination_reason: "buzz",
+      buzzer_public_participant_id: "host",
+      buzz_elapsed_seconds: 4.267,
+    },
+  };
+  const buzz = buildGameplayModel(state);
+  assert.equal(buzz.buzzWinner, "StEvE buzzed first!");
+  assert.equal(buzz.status, "Buzz time: 4.27 seconds");
+  assert.equal(buzz.songAnswer, "");
+  assert.equal(state.current_round.buzz_elapsed_seconds, 4.267);
+  const timeout = buildGameplayModel({
+    ...state,
+    current_round: { ...state.current_round, termination_reason: "playback_timeout" },
+  });
+  assert.equal(timeout.phase, "Waiting for Reveal");
+  assert.equal(timeout.buzzWinner, "");
+  assert.equal(timeout.status, "The playback interval expired.");
+  assert.equal(timeout.songAnswer, "");
+  const playing = buildGameplayModel({ ...state, state: "playing" });
+  assert.equal(playing.buzzWinner, "");
+  assert.equal(playing.songAnswer, "");
+});
+
+function buzzApp() {
+  const sent = [];
+  const errors = [];
+  const app = Object.assign(Object.create(ProductionApp.prototype), {
+    pendingBuzz: null,
+    projection: buzzProjection,
+    elements: { lobbyView: { hidden: false } },
+    controlsGameId: null,
+    socket: {
+      connected: true,
+      rememberMembership() {},
+      forgetMembership() {},
+      sendCommand(type, payload) {
+        const reply = deferred();
+        sent.push({ type, payload, reply });
+        return reply.promise;
+      },
+    },
+    output: { reset() {} },
+    render() {},
+    clearMessages() {},
+    showError(message) { errors.push(message); },
+  });
+  return { app, sent, errors };
+}
+
+test("buzz submission sends the actual round once and waits for the projection after success", async () => {
+  const { app, sent, errors } = buzzApp();
+  const first = app.buzzIn();
+  await app.buzzIn();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].type, "buzz");
+  assert.deepEqual(sent[0].payload, { round_id: "actual-round" });
+  sent[0].reply.reject(new Error("Buzzing is not allowed for this member or round."));
+  await first;
+  assert.equal(app.pendingBuzz, null);
+  assert.deepEqual(errors, ["Buzzing is not allowed for this member or round."]);
+
+  const retry = app.buzzIn();
+  sent[1].reply.resolve({ accepted: true, state: "awaiting_reveal" });
+  await retry;
+  await app.buzzIn();
+  assert.equal(sent.length, 2);
+  assert.equal(app.projection.state, "playing");
+  app.receiveState({ ...buzzProjection, state: "awaiting_reveal" });
+  assert.equal(app.pendingBuzz, null);
+});
+
+test("delayed buzz rejection cannot clear a newer submission or surface stale errors", async () => {
+  for (const update of [
+    { current_round: { round_id: "another-round" } },
+    { game_session_id: "another-game" },
+    { recipient: { ...buzzProjection.recipient, public_participant_id: "host" } },
+    { recipient: { ...buzzProjection.recipient, has_authoritative_connection: false } },
+    { state: "finished" },
+    { active: false },
+  ]) {
+    const { app, sent, errors } = buzzApp();
+    const old = app.buzzIn();
+    app.receiveState({ ...buzzProjection, ...update });
+    assert.equal(app.pendingBuzz, null);
+    app.receiveState(buzzProjection);
+    const current = app.buzzIn();
+    const guard = app.pendingBuzz;
+    sent[0].reply.reject(new Error("Old rejection"));
+    await old;
+    assert.equal(app.pendingBuzz, guard);
+    assert.deepEqual(errors, []);
+    sent[1].reply.resolve({ accepted: true });
+    await current;
   }
 });

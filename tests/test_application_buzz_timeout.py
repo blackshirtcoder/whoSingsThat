@@ -410,12 +410,16 @@ async def test_predeadline_buzz_queued_before_timeout_wins(
 
 
 @pytest.mark.asyncio
-async def test_postdeadline_buzz_queued_before_timeout_is_rejected_then_g_wins(
+@pytest.mark.parametrize(
+    "receipt", [130.0, 130.1], ids=["at-deadline", "after-deadline"]
+)
+async def test_late_buzz_queued_before_timeout_is_rejected_then_g_wins(
     controller_storage: tuple[Engine, Path],
+    receipt: float,
 ) -> None:
     clock = MutableMonotonicClock(100.0)
     engine = playing_engine(clock)
-    clock.value = 130.0
+    clock.value = receipt
     controller = gated_controller(controller_storage, engine)
     await controller.start()
 
@@ -599,8 +603,10 @@ async def test_timer_expiry_posts_fifo_event_and_takes_transition_g(
 
 
 @pytest.mark.asyncio
-async def test_two_audio_clients_play_and_receive_timeout_stop(
+@pytest.mark.parametrize("buzz_wins", [False, True], ids=["timeout", "buzz"])
+async def test_two_audio_clients_play_and_receive_stop(
     controller_storage: tuple[Engine, Path],
+    buzz_wins: bool,
 ) -> None:
     clock = MutableMonotonicClock(100.0)
     engine = round_complete_engine(clock)
@@ -652,20 +658,40 @@ async def test_two_audio_clients_play_and_receive_timeout_stop(
     }
     assert len({command.round_id for command in plays}) == 1
 
-    clock.value = 130.0
-    playback_sleep.release.set()
-    await controller.playback_timeout_processed.wait()
+    round_id = plays[0].round_id
+    if buzz_wins:
+        clock.value = 104.267
+        termination = await controller.submit_request(
+            BuzzRequest(GAME_ID, round_id, "player-token", "player-connection")
+        )
+        await playback_sleep.cancelled.wait()
+        assert termination.buzz_elapsed_seconds == pytest.approx(4.267)
+        assert termination.winning_browser_token == "player-token"
+        clock.value = 130.0
+        controller.post_system_event(PlaybackTimeoutEvent(GAME_ID, round_id))
+        await controller.playback_timeout_processed.wait()
+        assert engine.active_game.round_termination is termination
+    else:
+        clock.value = 130.0
+        playback_sleep.release.set()
+        await controller.playback_timeout_processed.wait()
 
     assert engine.state is GameState.AWAITING_REVEAL
     stops = [command for command in controls if isinstance(command, StopAudioCommand)]
+    assert len(stops) == 2
     assert {command.browser_token for command in stops} == {
         "songmaster-token",
         "player-token",
     }
     assert {command.reason for command in stops} == {
-        AudioStopReason.PLAYBACK_TIMEOUT
+        AudioStopReason.ACCEPTED_BUZZ if buzz_wins else AudioStopReason.PLAYBACK_TIMEOUT
     }
-    assert {command.round_id for command in stops} == {plays[0].round_id}
+    assert {command.round_id for command in stops} == {round_id}
+    assert engine.active_game.deck_pointer == 0
+    assert not engine.active_game.completed_rounds
+    assert all(
+        member.committed_score == 0 for member in engine.active_game.members.values()
+    )
     await controller.stop()
 
 

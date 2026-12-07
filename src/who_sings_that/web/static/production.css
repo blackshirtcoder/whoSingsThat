@@ -293,6 +293,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .gameplay-panel { display: grid; gap: .8rem; }
 .round-action { display: grid; align-items: center; min-height: 2.75rem; }
 .round-action p { margin: 0; color: var(--muted); font-size: .875rem; }
+#buzz-winner:not(:empty) { display: block; color: var(--text); overflow-wrap: anywhere; }
 #no-audio-target { width: min(calc(100% - 2rem), 32rem); color: var(--text); }
 #no-audio-target::backdrop { background: rgba(0, 0, 0, .68); }
 .buzz-button { width: 100%; min-height: 5rem; font-size: 1.3rem; }

@@ -154,13 +154,9 @@ def test_connection_registry_replacement_disconnect_idempotency_and_cleanup() ->
     assert duplicate.status is ConnectionRegistrationStatus.UNCHANGED
     assert replacement.status is ConnectionRegistrationStatus.REPLACED
     assert registry.is_current(GAME_IDS[0], "player-token", "connection-b")
-    assert not registry.mark_disconnected(
-        GAME_IDS[0], "player-token", "connection-a"
-    )
+    assert not registry.mark_disconnected(GAME_IDS[0], "player-token", "connection-a")
     assert registry.is_current(GAME_IDS[0], "player-token", "connection-b")
-    assert registry.mark_disconnected(
-        GAME_IDS[0], "player-token", "connection-b"
-    )
+    assert registry.mark_disconnected(GAME_IDS[0], "player-token", "connection-b")
     assert not registry.is_current(GAME_IDS[0], "player-token", "connection-b")
     assert (
         registry.register(GAME_IDS[0], "player-token", "connection-b").status
@@ -241,13 +237,23 @@ def test_new_member_joining_round_complete_is_eligible_at_next_transition_c() ->
     assert "late-token" in pending.buzz_eligible_browser_tokens
 
 
-def test_join_during_preparation_stays_ineligible_until_subsequent_transition_c(
+@pytest.mark.parametrize(
+    "returning", [False, True], ids=["new-member", "disconnected-member"]
+)
+def test_arrival_during_preparation_stays_ineligible_until_subsequent_transition_c(
+    returning: bool,
 ) -> None:
     engine, monotonic_clock = started_engine()
+    if returning:
+        engine.disconnect_member("player-token")
     pending = engine.play_song("songmaster-token")
-    late_member = engine.join_game("late-token", "Late Player")
+    late_member = (
+        engine.record_connection_established("player-token", connection_changed=True)
+        if returning
+        else engine.join_game("late-token", "Late Player")
+    )
 
-    assert "late-token" not in pending.buzz_eligible_browser_tokens
+    assert late_member.browser_token not in pending.buzz_eligible_browser_tokens
     engine.record_audio_preparation_ready(
         GAME_IDS[0], pending.preparation_id, "songmaster-token"
     )
@@ -265,15 +271,11 @@ def test_join_during_preparation_stays_ineligible_until_subsequent_transition_c(
         )
 
     monotonic_clock.value = first_round.playback_deadline_monotonic
-    engine.playback_timed_out(
-        GAME_IDS[0], first_round.round_id, monotonic_clock.value
-    )
-    engine.reveal_answer(
-        GAME_IDS[0], first_round.round_id, "songmaster-token"
-    )
+    engine.playback_timed_out(GAME_IDS[0], first_round.round_id, monotonic_clock.value)
+    engine.reveal_answer(GAME_IDS[0], first_round.round_id, "songmaster-token")
     next_pending = engine.play_song("songmaster-token")
 
-    assert "late-token" in next_pending.buzz_eligible_browser_tokens
+    assert late_member.browser_token in next_pending.buzz_eligible_browser_tokens
 
 
 def test_join_is_rejected_after_game_is_finished() -> None:
@@ -307,9 +309,7 @@ async def test_fifo_disconnect_reconnect_stale_events_then_current_connection_bu
     await controller.start()
 
     controller.post_system_event(
-        MemberDisconnectedEvent(
-            GAME_IDS[0], "player-token", "player-connection-a"
-        )
+        MemberDisconnectedEvent(GAME_IDS[0], "player-token", "player-connection-a")
     )
     await controller.submit_request(
         RegisterConnectionRequest(
@@ -329,9 +329,7 @@ async def test_fifo_disconnect_reconnect_stale_events_then_current_connection_bu
         )
 
     reconnection = await controller.submit_request(
-        RegisterConnectionRequest(
-            GAME_IDS[0], "player-token", "player-connection-b"
-        )
+        RegisterConnectionRequest(GAME_IDS[0], "player-token", "player-connection-b")
     )
     assert reconnection.status is ConnectionRegistrationStatus.REPLACED
     assert player.connected is True
@@ -344,9 +342,7 @@ async def test_fifo_disconnect_reconnect_stale_events_then_current_connection_bu
     assert active_round.buzz_eligible_browser_tokens is original_eligibility
 
     controller.post_system_event(
-        MemberDisconnectedEvent(
-            GAME_IDS[0], "player-token", "player-connection-a"
-        )
+        MemberDisconnectedEvent(GAME_IDS[0], "player-token", "player-connection-a")
     )
     controller.post_system_event(
         BrowserAudioCapabilityChangedEvent(
@@ -354,9 +350,7 @@ async def test_fifo_disconnect_reconnect_stale_events_then_current_connection_bu
         )
     )
     duplicate = await controller.submit_request(
-        RegisterConnectionRequest(
-            GAME_IDS[0], "player-token", "player-connection-b"
-        )
+        RegisterConnectionRequest(GAME_IDS[0], "player-token", "player-connection-b")
     )
     assert duplicate.status is ConnectionRegistrationStatus.UNCHANGED
     assert player.connected is True
@@ -405,9 +399,7 @@ async def test_duplicate_live_registration_preserves_current_round_eligibility(
     await controller.start()
 
     registration = await controller.submit_request(
-        RegisterConnectionRequest(
-            GAME_IDS[0], "player-token", "player-connection-a"
-        )
+        RegisterConnectionRequest(GAME_IDS[0], "player-token", "player-connection-a")
     )
     assert registration.status is ConnectionRegistrationStatus.UNCHANGED
     monotonic_clock.value = game.active_round.playback_started_monotonic + 1
@@ -478,9 +470,7 @@ async def test_disconnect_during_preparation_leaves_timeout_resolution_available
     await controller.start()
 
     controller.post_system_event(
-        MemberDisconnectedEvent(
-            GAME_IDS[0], "player-token", "player-connection-a"
-        )
+        MemberDisconnectedEvent(GAME_IDS[0], "player-token", "player-connection-a")
     )
     controller.post_system_event(
         AudioPreparationTimeoutEvent(GAME_IDS[0], pending.preparation_id)
@@ -514,17 +504,19 @@ async def test_ready_contestant_connection_lost_before_evaluation_is_not_playabl
     try:
         old = "player-connection-a"
         new = "player-connection-b"
-        controller.post_system_event(AudioPreparationReadyEvent(
-            GAME_IDS[0], pending.preparation_id, "player-token", old
-        ))
+        controller.post_system_event(
+            AudioPreparationReadyEvent(
+                GAME_IDS[0], pending.preparation_id, "player-token", old
+            )
+        )
         if not replace:
-            controller.post_system_event(MemberDisconnectedEvent(
-                GAME_IDS[0], "player-token", old
-            ))
+            controller.post_system_event(
+                MemberDisconnectedEvent(GAME_IDS[0], "player-token", old)
+            )
         else:
-            await controller.submit_request(RegisterConnectionRequest(
-                GAME_IDS[0], "player-token", new
-            ))
+            await controller.submit_request(
+                RegisterConnectionRequest(GAME_IDS[0], "player-token", new)
+            )
         synchronize = RegisterConnectionRequest(
             GAME_IDS[0], "songmaster-token", "songmaster-connection"
         )
@@ -534,9 +526,9 @@ async def test_ready_contestant_connection_lost_before_evaluation_is_not_playabl
         assert responses.target_statuses["player-token"] is AudioPreparationStatus.READY
         assert responses.ready_browser_tokens == frozenset()
 
-        controller.post_system_event(AudioPreparationTimeoutEvent(
-            GAME_IDS[0], pending.preparation_id
-        ))
+        controller.post_system_event(
+            AudioPreparationTimeoutEvent(GAME_IDS[0], pending.preparation_id)
+        )
         await controller.submit_request(synchronize)
         assert engine.state is GameState.AUDIO_PREPARING
         assert responses.failure_acknowledgement_pending
@@ -562,23 +554,36 @@ async def test_replacement_cannot_prepare_the_predecessors_pending_target(
             GAME_IDS[0], "player-token", "player-connection-b"
         )
         await controller.submit_request(replacement)
-        controller.post_system_event(AudioPreparationReadyEvent(
-            GAME_IDS[0], pending.preparation_id, "player-token", replacement.connection_id
-        ))
-        controller.post_system_event(AudioPreparationReadyEvent(
-            GAME_IDS[0], pending.preparation_id, "songmaster-token", "songmaster-connection"
-        ))
+        controller.post_system_event(
+            AudioPreparationReadyEvent(
+                GAME_IDS[0],
+                pending.preparation_id,
+                "player-token",
+                replacement.connection_id,
+            )
+        )
+        controller.post_system_event(
+            AudioPreparationReadyEvent(
+                GAME_IDS[0],
+                pending.preparation_id,
+                "songmaster-token",
+                "songmaster-connection",
+            )
+        )
         await controller.submit_request(replacement)
         assert engine.state is GameState.AUDIO_PREPARING
         assert isinstance(
-            controller.system_event_rejections[-1].error, PreparationEventInapplicableError
+            controller.system_event_rejections[-1].error,
+            PreparationEventInapplicableError,
         )
-        controller.post_system_event(AudioPreparationTimeoutEvent(
-            GAME_IDS[0], pending.preparation_id
-        ))
+        controller.post_system_event(
+            AudioPreparationTimeoutEvent(GAME_IDS[0], pending.preparation_id)
+        )
         await controller.submit_request(replacement)
         assert engine.state is GameState.PLAYING
-        assert engine.active_game.active_round.playback_clients == frozenset({"songmaster-token"})
+        assert engine.active_game.active_round.playback_clients == frozenset(
+            {"songmaster-token"}
+        )
     finally:
         await controller.stop()
 
@@ -595,9 +600,7 @@ async def test_buzz_only_contestant_disconnect_does_not_void_playing_round(
     await controller.start()
 
     controller.post_system_event(
-        MemberDisconnectedEvent(
-            GAME_IDS[0], "player-token", "player-connection-a"
-        )
+        MemberDisconnectedEvent(GAME_IDS[0], "player-token", "player-connection-a")
     )
     await controller.submit_request(
         RegisterConnectionRequest(
@@ -777,10 +780,7 @@ def test_domain_playback_client_disconnect_voids_and_consumes_once() -> None:
     assert game.last_voided_round is not None
     assert game.last_voided_round.active_round is active_round
     assert game.last_voided_round.reason is RoundVoidReason.PLAYBACK_CLIENT_LOST
-    assert (
-        game.last_voided_round.lost_playback_client_browser_token
-        == "player-token"
-    )
+    assert game.last_voided_round.lost_playback_client_browser_token == "player-token"
     assert game.last_voided_round.termination is None
     assert game.last_voided_round.answer_revealed is False
     assert {
@@ -811,9 +811,7 @@ async def test_playback_client_replacement_voids_and_rejects_predecessor(
     await controller.start()
 
     replacement = await controller.submit_request(
-        RegisterConnectionRequest(
-            GAME_IDS[0], "player-token", "player-connection-b"
-        )
+        RegisterConnectionRequest(GAME_IDS[0], "player-token", "player-connection-b")
     )
     await asyncio.sleep(0)
 
@@ -831,21 +829,15 @@ async def test_playback_client_replacement_voids_and_rejects_predecessor(
     assert controller._playback_timeout_task is None
 
     controller.post_system_event(
-        MemberDisconnectedEvent(
-            GAME_IDS[0], "player-token", "player-connection-a"
-        )
+        MemberDisconnectedEvent(GAME_IDS[0], "player-token", "player-connection-a")
     )
     duplicate = await controller.submit_request(
-        RegisterConnectionRequest(
-            GAME_IDS[0], "player-token", "player-connection-b"
-        )
+        RegisterConnectionRequest(GAME_IDS[0], "player-token", "player-connection-b")
     )
     assert duplicate.status is ConnectionRegistrationStatus.UNCHANGED
     assert game.deck_pointer == 1
     assert len(controller.system_event_rejections) == 1
-    assert isinstance(
-        controller.system_event_rejections[0].error, StaleConnectionError
-    )
+    assert isinstance(controller.system_event_rejections[0].error, StaleConnectionError)
     await controller.stop()
 
 
@@ -865,9 +857,7 @@ async def test_playback_client_duplicate_disconnect_consumes_only_once(
     timer = controller._playback_timeout_task
     await controller.start()
 
-    loss = MemberDisconnectedEvent(
-        GAME_IDS[0], "player-token", "player-connection-a"
-    )
+    loss = MemberDisconnectedEvent(GAME_IDS[0], "player-token", "player-connection-a")
     controller.post_system_event(loss)
     controller.post_system_event(loss)
     await controller.submit_request(
@@ -882,9 +872,7 @@ async def test_playback_client_duplicate_disconnect_consumes_only_once(
     assert timer is not None and timer.done()
     assert controller._playback_timeout_task is None
     assert len(controller.system_event_rejections) == 1
-    assert isinstance(
-        controller.system_event_rejections[0].error, StaleConnectionError
-    )
+    assert isinstance(controller.system_event_rejections[0].error, StaleConnectionError)
     await controller.stop()
 
 
@@ -894,9 +882,7 @@ def test_playback_loss_restores_previous_completed_song_display() -> None:
     assert game is not None and game.active_round is not None
     first_round = game.active_round
     monotonic_clock.value = first_round.playback_deadline_monotonic
-    engine.playback_timed_out(
-        GAME_IDS[0], first_round.round_id, monotonic_clock.value
-    )
+    engine.playback_timed_out(GAME_IDS[0], first_round.round_id, monotonic_clock.value)
     engine.reveal_answer(GAME_IDS[0], first_round.round_id, "songmaster-token")
     expected_display = (1, "Artist One", "Title One")
     assert (
@@ -987,9 +973,7 @@ async def test_fifo_playback_loss_before_buzz_rejects_later_buzz(
     await controller.start()
 
     controller.post_system_event(
-        MemberDisconnectedEvent(
-            GAME_IDS[0], "player-token", "player-connection-a"
-        )
+        MemberDisconnectedEvent(GAME_IDS[0], "player-token", "player-connection-a")
     )
     with pytest.raises(StaleConnectionError):
         await controller.submit_request(
@@ -1027,9 +1011,7 @@ async def test_fifo_buzz_before_playback_loss_prevents_retroactive_void(
         )
     )
     controller.post_system_event(
-        MemberDisconnectedEvent(
-            GAME_IDS[0], "player-token", "player-connection-a"
-        )
+        MemberDisconnectedEvent(GAME_IDS[0], "player-token", "player-connection-a")
     )
     await controller.submit_request(
         RegisterConnectionRequest(
@@ -1058,9 +1040,7 @@ async def test_fifo_playback_loss_before_timeout_makes_timeout_stale(
     await controller.start()
 
     controller.post_system_event(
-        MemberDisconnectedEvent(
-            GAME_IDS[0], "player-token", "player-connection-a"
-        )
+        MemberDisconnectedEvent(GAME_IDS[0], "player-token", "player-connection-a")
     )
     controller.post_system_event(
         PlaybackTimeoutEvent(GAME_IDS[0], active_round.round_id)
@@ -1093,9 +1073,7 @@ async def test_fifo_timeout_before_playback_loss_prevents_retroactive_void(
         PlaybackTimeoutEvent(GAME_IDS[0], active_round.round_id)
     )
     controller.post_system_event(
-        MemberDisconnectedEvent(
-            GAME_IDS[0], "player-token", "player-connection-a"
-        )
+        MemberDisconnectedEvent(GAME_IDS[0], "player-token", "player-connection-a")
     )
     await controller.submit_request(
         RegisterConnectionRequest(
@@ -1108,4 +1086,3 @@ async def test_fifo_timeout_before_playback_loss_prevents_retroactive_void(
     assert game.last_voided_round is None
     assert game.members["player-token"].connected is False
     await controller.stop()
-

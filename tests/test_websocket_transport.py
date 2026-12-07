@@ -663,9 +663,9 @@ async def test_playlist_selection_warning_is_informational_and_private_to_reques
             {
                 "playlist_id": playlist_id,
                 "playlist_name": "Secret Playlist",
-                "playlist_created_at": selected_state["payload"][
-                    "selected_playlists"
-                ][0]["playlist_created_at"],
+                "playlist_created_at": selected_state["payload"]["selected_playlists"][
+                    0
+                ]["playlist_created_at"],
                 "playlist_song_count": 1,
             }
         ]
@@ -937,6 +937,34 @@ async def test_replacement_socket_becomes_authoritative_and_old_cleanup_is_stale
 
 
 @pytest.mark.asyncio
+async def test_solo_songmaster_buzz_uses_the_same_command_and_projection(
+    running_server: RunningServer,
+) -> None:
+    host, _ = await _connect(running_server)
+    try:
+        await _identity(host)
+        assert (await _command(host, "create_game", {"display_name": "Steve"}))["ok"]
+        round_id, _ = await _start_playing_round(running_server, host)
+        playing = (await _next_state_after(host, state="playing"))["payload"]
+        assert playing["recipient"]["eligible_to_buzz"] is True
+        assert (await _command(host, "buzz", {"round_id": round_id}))["ok"]
+        stop = (await _next_unsolicited(host, message_type="stop_audio"))["payload"]
+        assert stop["round_id"] == round_id
+        assert stop["reason"] == "accepted_buzz"
+        waiting = (await _next_state_after(host, state="awaiting_reveal"))["payload"]
+        (winner,) = waiting["participants"]
+        outcome = waiting["current_round"]
+        assert (
+            outcome["buzzer_public_participant_id"] == winner["public_participant_id"]
+        )
+        assert winner["display_name"] == "Steve"
+        assert 0 <= outcome["buzz_elapsed_seconds"] < 30
+        assert winner["committed_score"] == 0
+    finally:
+        await host.close()
+
+
+@pytest.mark.asyncio
 async def test_real_concurrent_buzz_has_one_winner_and_leaks_no_answer(
     running_server: RunningServer,
 ) -> None:
@@ -965,11 +993,41 @@ async def test_real_concurrent_buzz_has_one_winner_and_leaks_no_answer(
         rejected = [response for response in (first, second) if not response["ok"]]
         assert len(accepted) == 1
         assert len(rejected) == 1
+        assert accepted[0]["result"] == {"accepted": True, "state": "awaiting_reveal"}
         assert rejected[0]["error"]["code"] == "buzz_not_allowed"
 
         game = running_server.app.state.game_controller.game_engine.active_game
         expected_winner = songmaster_token if first["ok"] else contestant_token
         assert game.round_termination.winning_browser_token == expected_winner
+        winner_id = str(game.members[expected_winner].public_participant_id)
+        states = [
+            (await _next_state_after(client, state="awaiting_reveal"))["payload"]
+            for client in (songmaster, contestant)
+        ]
+        assert states[0]["revision"] == states[1]["revision"]
+        assert states[0]["current_round"] == states[1]["current_round"]
+        for state in states:
+            outcome = state["current_round"]
+            assert outcome["buzzer_public_participant_id"] == winner_id
+            assert (
+                outcome["buzz_elapsed_seconds"]
+                == game.round_termination.buzz_elapsed_seconds
+            )
+            assert outcome["termination_reason"] == "buzz"
+            assert state["recipient"]["eligible_to_buzz"] is False
+            assert state["displayed_song"]["artist"] is None
+            assert state["displayed_song"]["title"] is None
+            assert state["deck"]["next_position"] == 1
+            assert all(
+                member["committed_score"] == 0 for member in state["participants"]
+            )
+            serialized = json.dumps(state)
+            for secret in ("Secret Artist", "Secret Title", "private/", "track_id"):
+                assert secret not in serialized
+        duplicate = await _command(
+            songmaster if first["ok"] else contestant, "buzz", {"round_id": round_id}
+        )
+        assert duplicate["error"]["code"] == "buzz_not_allowed"
     finally:
         await songmaster.close()
         await contestant.close()
@@ -1129,15 +1187,29 @@ async def test_start_game_and_play_song_audio_requirements(
     )
     try:
         playlist = _add_secret_playlist(running_server)
-        assert (await _command(host, "select_playlist", {"playlist_id": playlist}))["ok"]
+        assert (await _command(host, "select_playlist", {"playlist_id": playlist}))[
+            "ok"
+        ]
         for client, enabled in [(host, host_audio), (guest, guest_audio)]:
-            assert (await _command(client, "set_audio_preference", {
-                "audio_enabled": enabled,
-            }))["ok"]
+            assert (
+                await _command(
+                    client,
+                    "set_audio_preference",
+                    {
+                        "audio_enabled": enabled,
+                    },
+                )
+            )["ok"]
             if enabled:
-                assert (await _command(client, "set_audio_capability", {
-                    "browser_audio_usable": True,
-                }))["ok"]
+                assert (
+                    await _command(
+                        client,
+                        "set_audio_capability",
+                        {
+                            "browser_audio_usable": True,
+                        },
+                    )
+                )["ok"]
 
         assert not (await _command(guest, "start_game"))["ok"]
         assert not (await _command(host, "play_song"))["ok"]
@@ -1182,9 +1254,15 @@ async def test_start_game_and_play_song_audio_requirements(
         for client, _ in targets:
             prepare = await _next_unsolicited(client, message_type="prepare_audio")
             assert prepare["payload"]["preparation_id"] == preparation_id
-            assert (await _command(client, "audio_preparation_ready", {
-                "preparation_id": preparation_id,
-            }))["ok"]
+            assert (
+                await _command(
+                    client,
+                    "audio_preparation_ready",
+                    {
+                        "preparation_id": preparation_id,
+                    },
+                )
+            )["ok"]
 
         for client, _ in targets:
             play = await _next_unsolicited(client, message_type="play_audio")
@@ -1202,13 +1280,23 @@ async def test_failed_prepare_projects_songmaster_only_skip_without_revealing_an
     host, guest, *_ = await _create_two_player_game(running_server)
     try:
         playlist = _add_secret_playlist(running_server)
-        assert (await _command(host, "select_playlist", {"playlist_id": playlist}))["ok"]
+        assert (await _command(host, "select_playlist", {"playlist_id": playlist}))[
+            "ok"
+        ]
         assert (await _command(host, "start_game"))["ok"]
-        assert (await _command(host, "set_audio_capability", {
-            "browser_audio_usable": True,
-        }))["ok"]
+        assert (
+            await _command(
+                host,
+                "set_audio_capability",
+                {
+                    "browser_audio_usable": True,
+                },
+            )
+        )["ok"]
         assert (await _command(host, "play_song"))["ok"]
-        prepare = (await _next_unsolicited(host, message_type="prepare_audio"))["payload"]
+        prepare = (await _next_unsolicited(host, message_type="prepare_audio"))[
+            "payload"
+        ]
         preparing = [
             (await _next_state_after(client, state="audio_preparing"))["payload"]
             for client in (host, guest)
@@ -1218,15 +1306,17 @@ async def test_failed_prepare_projects_songmaster_only_skip_without_revealing_an
 
         operation = "acknowledge_audio_preparation_failure"
         for client, before in zip((host, guest), preparing, strict=True):
-            failure = (await _next_state_after(
-                client, before["revision"], state="audio_preparing"
-            ))["payload"]
+            failure = (
+                await _next_state_after(
+                    client, before["revision"], state="audio_preparing"
+                )
+            )["payload"]
             assert failure["current_round"]["audio_preparation"][
                 "failure_acknowledgement_pending"
             ]
-            assert (operation in failure["recipient"]["available_songmaster_operations"]) == (
-                client is host
-            )
+            assert (
+                operation in failure["recipient"]["available_songmaster_operations"]
+            ) == (client is host)
             assert failure["deck"]["next_position"] == 1
             assert "Secret Artist" not in json.dumps(failure)
             assert "Secret Title" not in json.dumps(failure)
@@ -1237,7 +1327,9 @@ async def test_failed_prepare_projects_songmaster_only_skip_without_revealing_an
         assert game.active_round is None
         assert not game.skipped_deck_entries
         assert not (await _command(guest, operation, payload))["ok"]
-        assert not (await _command(host, operation, {"preparation_id": str(uuid4())}))["ok"]
+        assert not (await _command(host, operation, {"preparation_id": str(uuid4())}))[
+            "ok"
+        ]
         assert game.deck_pointer == 0
         assert (await _command(host, operation, payload))["ok"]
         assert not (await _command(host, operation, payload))["ok"]
@@ -1261,27 +1353,49 @@ async def test_play_song_waits_for_reveal_after_solo_playback_timeout(
         await _identity(host)
         assert (await _command(host, "create_game", {"display_name": "Steve"}))["ok"]
         playlist = _add_secret_playlist(running_server)
-        assert (await _command(host, "select_playlist", {"playlist_id": playlist}))["ok"]
-        assert (await _command(host, "set_game_settings", {
-            "playback_offset_seconds": 150,
-            "playback_duration_seconds": 1,
-            "speed_bonus_plateau_percent": 10,
-        }))["ok"]
+        assert (await _command(host, "select_playlist", {"playlist_id": playlist}))[
+            "ok"
+        ]
+        assert (
+            await _command(
+                host,
+                "set_game_settings",
+                {
+                    "playback_offset_seconds": 150,
+                    "playback_duration_seconds": 1,
+                    "speed_bonus_plateau_percent": 10,
+                },
+            )
+        )["ok"]
         assert (await _command(host, "start_game"))["ok"]
         rejected = await _command(host, "play_song")
         assert rejected["error"]["code"] == "no_valid_audio_target"
-        assert (await _command(host, "set_audio_capability", {
-            "browser_audio_usable": True,
-        }))["ok"]
+        assert (
+            await _command(
+                host,
+                "set_audio_capability",
+                {
+                    "browser_audio_usable": True,
+                },
+            )
+        )["ok"]
 
         assert (await _command(host, "play_song", request_id="advance"))["ok"]
         duplicate = await _command(host, "play_song", request_id="advance")
         assert duplicate["error"]["code"] == "duplicate_request"
-        prepare = (await _next_unsolicited(host, message_type="prepare_audio"))["payload"]
+        prepare = (await _next_unsolicited(host, message_type="prepare_audio"))[
+            "payload"
+        ]
         assert prepare["effective_playback_offset_seconds"] == "119.0"
-        assert (await _command(host, "audio_preparation_ready", {
-            "preparation_id": prepare["preparation_id"],
-        }))["ok"]
+        assert (
+            await _command(
+                host,
+                "audio_preparation_ready",
+                {
+                    "preparation_id": prepare["preparation_id"],
+                },
+            )
+        )["ok"]
         play = (await _next_unsolicited(host, message_type="play_audio"))["payload"]
         stop = (await _next_unsolicited(host, message_type="stop_audio"))["payload"]
         assert stop["round_id"] == play["round_id"]
@@ -1301,10 +1415,14 @@ async def test_play_song_waits_for_reveal_after_solo_playback_timeout(
         assert not game.completed_rounds
 
         assert (await _command(host, "reveal", {"round_id": play["round_id"]}))["ok"]
-        assert (await _command(host, "set_audio_preference", {"audio_enabled": False}))["ok"]
+        assert (await _command(host, "set_audio_preference", {"audio_enabled": False}))[
+            "ok"
+        ]
         duplicate = await _command(host, "play_song", request_id="advance")
         assert duplicate["error"]["code"] == "duplicate_request"
-        assert running_server.controllers[0].game_engine.state is GameState.ROUND_COMPLETE
+        assert (
+            running_server.controllers[0].game_engine.state is GameState.ROUND_COMPLETE
+        )
         finished = (await _command(host, "play_song"))["result"]
         assert finished["state"] == "finished"
         assert finished["end_reason"] == "deck_exhausted"
@@ -2125,7 +2243,9 @@ async def test_start_game_projects_initial_gameplay_and_restores_membership(
         assert missing["error"]["code"] == "no_playlist_selected"
 
         playlist_id = _add_secret_playlist(running_server)
-        assert (await _command(host, "select_playlist", {"playlist_id": playlist_id}))["ok"]
+        assert (await _command(host, "select_playlist", {"playlist_id": playlist_id}))[
+            "ok"
+        ]
         settings = {
             "playback_offset_seconds": 30,
             "playback_duration_seconds": 121,
@@ -2147,7 +2267,9 @@ async def test_start_game_projects_initial_gameplay_and_restores_membership(
         if guest is not None:
             denied = await _command(guest, "play_song")
             assert denied["error"]["code"] == "not_songmaster"
-            states.append((await _next_state_after(guest, state="round_complete"))["payload"])
+            states.append(
+                (await _next_state_after(guest, state="round_complete"))["payload"]
+            )
         for state in states:
             assert state["revision"] == host_state["revision"]
             assert state["displayed_song"] is None
@@ -2171,7 +2293,9 @@ async def test_start_game_projects_initial_gameplay_and_restores_membership(
 
         replacement, _ = await _connect(running_server)
         assert await _identity(replacement, host_token) == host_token
-        assert (await _command(replacement, "reconnect", {"game_session_id": game_id}))["ok"]
+        assert (await _command(replacement, "reconnect", {"game_session_id": game_id}))[
+            "ok"
+        ]
         snapshot = await _next_state_after(replacement, state="round_complete")
         assert snapshot["type"] == "state_snapshot"
         assert snapshot["payload"]["displayed_song"] is None

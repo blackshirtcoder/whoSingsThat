@@ -99,7 +99,9 @@ def check_invitation(page: Page, url: str) -> None:
 
 
 def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> None:
-    page = browser.new_page(viewport={"width": width, "height": height})
+    page = browser.new_page(
+        viewport={"width": width, "height": height}, has_touch=width == 360
+    )
     commands: list[str] = []
     phase = "lobby"
     is_songmaster = True
@@ -108,59 +110,107 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     contestant_audio_ready = False
     displayed_song: dict | None = None
     deferred_play_result: dict | None = None
+    deferred_buzz_result: dict | None = None
+    eligible_to_buzz = False
+    termination_reason = None
     long_name = "W" * 23 + "w"
     socket: WebSocketRoute
 
     def project(message_type: str) -> None:
-        socket.send(json.dumps({
-            "version": 1, "type": message_type, "request_id": None,
-            "payload": {
-                "active": True, "game_session_id": "game", "state": phase,
-                "songmaster_public_participant_id": "host",
-                "selected_playlist_ids": ["playlist"],
-                "scoreboard_order": ["host"] if solo else ["guest", "host", "third"],
-                "participants": [
-                    {"public_participant_id": "host", "display_name": "hOST",
-                     "committed_score": 0, "connected": True, "is_songmaster": True},
-                    {"public_participant_id": "guest", "display_name": long_name,
-                     "committed_score": 12, "connected": not is_songmaster},
-                    {"public_participant_id": "third", "display_name": "tHIRD",
-                     "committed_score": 0, "connected": True,
-                     "music_output_ready": contestant_audio_ready},
-                ][:1 if solo else 3],
-                "deck": {"original_size": 3},
-                "displayed_song": displayed_song,
-                "current_round": {
-                    "has_played_song": displayed_song is not None,
-                    "preparation_id": "sample-preparation",
-                    "audio_preparation": {
-                        "failure_acknowledgement_pending": preparation_failed,
+        socket.send(
+            json.dumps(
+                {
+                    "version": 1,
+                    "type": message_type,
+                    "request_id": None,
+                    "payload": {
+                        "active": True,
+                        "game_session_id": "game",
+                        "state": phase,
+                        "songmaster_public_participant_id": "host",
+                        "selected_playlist_ids": ["playlist"],
+                        "scoreboard_order": ["host"]
+                        if solo
+                        else ["guest", "host", "third"],
+                        "participants": [
+                            {
+                                "public_participant_id": "host",
+                                "display_name": "hOST",
+                                "committed_score": 0,
+                                "connected": True,
+                                "is_songmaster": True,
+                            },
+                            {
+                                "public_participant_id": "guest",
+                                "display_name": long_name,
+                                "committed_score": 12,
+                                "connected": not is_songmaster,
+                            },
+                            {
+                                "public_participant_id": "third",
+                                "display_name": "tHIRD",
+                                "committed_score": 0,
+                                "connected": True,
+                                "music_output_ready": contestant_audio_ready,
+                            },
+                        ][: 1 if solo else 3],
+                        "deck": {"original_size": 3},
+                        "displayed_song": displayed_song,
+                        "current_round": {
+                            "has_played_song": displayed_song is not None,
+                            "preparation_id": "sample-preparation",
+                            "round_id": "actual-round",
+                            "termination_reason": termination_reason,
+                            "buzzer_public_participant_id": "host"
+                            if termination_reason == "buzz"
+                            else None,
+                            "buzz_elapsed_seconds": 4.267
+                            if termination_reason == "buzz"
+                            else None,
+                            "audio_preparation": {
+                                "failure_acknowledgement_pending": preparation_failed,
+                            },
+                        },
+                        "recipient": {
+                            "public_participant_id": "host"
+                            if is_songmaster
+                            else "guest",
+                            "is_songmaster": is_songmaster,
+                            "audio_enabled": False,
+                            "browser_audio_usable": False,
+                            "has_authoritative_connection": True,
+                            "eligible_to_buzz": eligible_to_buzz,
+                            "available_songmaster_operations": {
+                                "lobby": ["start_game"],
+                                "round_complete": ["play_song"],
+                                "audio_preparing": [
+                                    "acknowledge_audio_preparation_failure"
+                                ]
+                                if preparation_failed
+                                else [],
+                            }.get(phase, [])
+                            if is_songmaster
+                            else [],
+                        },
                     },
-                },
-                "recipient": {
-                    "public_participant_id": "host" if is_songmaster else "guest",
-                    "is_songmaster": is_songmaster, "audio_enabled": False,
-                    "browser_audio_usable": False,
-                    "has_authoritative_connection": True,
-                    "available_songmaster_operations": {
-                        "lobby": ["start_game"], "round_complete": ["play_song"],
-                        "audio_preparing": ["acknowledge_audio_preparation_failure"]
-                        if preparation_failed else [],
-                    }.get(phase, []) if is_songmaster else [],
-                },
-            },
-        }))
+                }
+            )
+        )
 
     def on_socket(route: WebSocketRoute) -> None:
         nonlocal socket
         socket = route
 
         def on_command(raw: str | bytes) -> None:
-            nonlocal deferred_play_result
+            nonlocal deferred_play_result, deferred_buzz_result
             request = json.loads(raw)
             operation = request["type"]
             commands.append(operation)
-            response = {"version": 1, "type": "result", "request_id": request["request_id"]}
+            response = {
+                "version": 1,
+                "type": "result",
+                "request_id": request["request_id"],
+            }
             if operation == "establish_identity":
                 response.update(ok=True, result={"browser_token": "token"})
             elif operation == "reconnect":
@@ -171,20 +221,33 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
             elif operation == "play_song" and commands.count("play_song") == 1:
                 response.update(ok=False, error={"code": "no_valid_audio_target"})
             elif operation == "play_song":
-                deferred_play_result = dict(response, ok=True, result={"state": "audio_preparing"})
+                deferred_play_result = dict(
+                    response, ok=True, result={"state": "audio_preparing"}
+                )
                 return
             elif operation == "acknowledge_audio_preparation_failure":
                 assert request["payload"] == {"preparation_id": "sample-preparation"}
                 response.update(ok=True, result={"state": "round_complete"})
+            elif operation == "buzz":
+                assert request["version"] == 1
+                assert set(request) == {"version", "type", "request_id", "payload"}
+                assert request["payload"] == {"round_id": "actual-round"}
+                deferred_buzz_result = response
+                return
             else:
                 response.update(ok=True, result={})
             route.send(json.dumps(response))
 
         route.on_message(on_command)
-        route.send(json.dumps({
-            "version": 1, "type": "transport_connected",
-            "result": {"connection_id": "connection"},
-        }))
+        route.send(
+            json.dumps(
+                {
+                    "version": 1,
+                    "type": "transport_connected",
+                    "result": {"connection_id": "connection"},
+                }
+            )
+        )
 
     page.route_web_socket("**/ws", on_socket)
     page.add_init_script("""
@@ -210,7 +273,9 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
         expect(roster.locator(".participant-name > span:first-child")).to_have_text(
             [long_name, "hOST", "tHIRD"]
         )
-        expect(roster.locator(".participant-score")).to_have_text(["12 pts", "0 pts", "0 pts"])
+        expect(roster.locator(".participant-score")).to_have_text(
+            ["12 pts", "0 pts", "0 pts"]
+        )
         expect(roster.locator(".participant-role")).to_have_text(
             ["Contestant", "Songmaster", "Contestant"]
         )
@@ -329,11 +394,17 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     assert deferred_play_result is not None
     socket.send(json.dumps(deferred_play_result))
 
-    displayed_song = {"deck_position": 1, "artist": "Previous Artist", "title": "Previous Title"}
+    displayed_song = {
+        "deck_position": 1,
+        "artist": "Previous Artist",
+        "title": "Previous Title",
+    }
     phase = "audio_preparing"
     project("state_update")
     expect(page.get_by_role("heading", name="Preparing Audio")).to_be_visible()
-    expect(page.locator("#song-answer")).to_have_text("Previous Artist — Previous Title")
+    expect(page.locator("#song-answer")).to_have_text(
+        "Previous Artist — Previous Title"
+    )
     expect(play_song).to_be_hidden()
     skip = page.get_by_role("button", name="Skip This Song")
     expect(skip).to_be_hidden()
@@ -341,23 +412,66 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     project("state_update")
     expect(page.get_by_role("heading", name="Audio Prep Failed")).to_be_visible()
     expect(skip).to_be_visible()
-    expect(page.locator("#song-answer")).to_have_text("Previous Artist — Previous Title")
+    expect(page.locator("#song-answer")).to_have_text(
+        "Previous Artist — Previous Title"
+    )
     skip.click()
     expect(page.get_by_role("heading", name="Audio Prep Failed")).to_be_visible()
     preparation_failed = False
     phase = "round_complete"
     project("state_update")
     expect(play_song).to_be_visible()
-    expect(page.locator("#song-answer")).to_have_text("Previous Artist — Previous Title")
+    expect(page.locator("#song-answer")).to_have_text(
+        "Previous Artist — Previous Title"
+    )
 
     phase = "playing"
     project("state_update")
     expect(page.get_by_role("heading", name="Song Playing")).to_be_visible()
     expect(page.locator("#song-answer")).to_have_text("")
     expect(buzzer).to_be_disabled()
+    expect(page.locator("#round-detail")).to_have_text(
+        "You’re ineligible to buzz this round."
+    )
+    solo = width == 360
+    eligible_to_buzz = True
+    project("state_update")
+    expect(buzzer).to_be_enabled()
+    expect(buzzer).to_have_css("background-color", "rgb(255, 209, 102)")
+    before_buzz = buzzer.bounding_box()
+    if solo:
+        buzzer.tap()
+    else:
+        buzzer.press("Space")
+    expect(buzzer).to_be_disabled()
+    expect(page.locator("#round-detail")).to_have_text("Sending buzz…")
+    page.evaluate("document.querySelector('#buzz').click()")
+    expect(page.locator("#buzz-winner")).to_have_text("")
+    assert commands.count("buzz") == 1
+    assert deferred_buzz_result is not None
+    deferred_buzz_result.update(
+        ok=True, result={"accepted": True, "state": "awaiting_reveal"}
+    )
+    socket.send(json.dumps(deferred_buzz_result))
+    expect(buzzer).to_be_disabled()
+    expect(page.locator("#buzz-winner")).to_have_text("")
     phase = "awaiting_reveal"
+    termination_reason = "buzz"
+    project("state_update")
+    expect(page.locator("#buzz-winner")).to_have_text("hOST buzzed first!")
+    expect(page.locator("#round-detail")).to_have_text("Buzz time: 4.27 seconds")
+    expect(buzzer).to_be_disabled()
+    after_buzz = buzzer.bounding_box()
+    assert before_buzz is not None and after_buzz is not None
+    for dimension in ["width", "height", "y"]:
+        assert abs(before_buzz[dimension] - after_buzz[dimension]) <= 1
+    expect(roster).to_have_count(1 if solo else 3)
+
+    termination_reason = "playback_timeout"
     project("state_update")
     expect(page.get_by_role("heading", name="Waiting for Reveal")).to_be_visible()
+    expect(page.locator("#buzz-winner")).to_have_text("")
+    expect(page.locator("#round-detail")).to_have_text("The playback interval expired.")
     expect(page.locator("#song-answer")).to_have_text("")
     expect(page.get_by_role("button", name="Reveal Answer")).to_have_count(0)
     expect(buzzer).to_be_disabled()
@@ -392,13 +506,33 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     expect(buzzer).to_be_disabled()
     expect(roster.nth(0)).to_contain_text("12 pts")
     expect(connected_count).to_have_text("3 of 3 here")
+    phase = "playing"
+    project("state_update")
+    expect(buzzer).to_be_enabled()
+    buzzer.click()
+    expect(buzzer).to_be_disabled()
+    expect(page.locator("#round-detail")).to_have_text("Sending buzz…")
     socket.close(code=1012)
     expect(status).to_have_text("Reconnecting…")
+    expect(buzzer).to_be_enabled()
+    expect(page.get_by_role("alert")).to_be_hidden()
+    phase = "round_complete"
+    project("state_update")
     expect(ready).to_be_visible()
     assert commands == [
-        "establish_identity", "reconnect", "start_game", "start_game",
-        "play_song", "play_song", "acknowledge_audio_preparation_failure",
-        "establish_identity", "reconnect", "establish_identity", "reconnect",
+        "establish_identity",
+        "reconnect",
+        "start_game",
+        "start_game",
+        "play_song",
+        "play_song",
+        "acknowledge_audio_preparation_failure",
+        "buzz",
+        "establish_identity",
+        "reconnect",
+        "buzz",
+        "establish_identity",
+        "reconnect",
     ]
     player_controls.click()
     expect(page.get_by_role("button", name="Change Player")).to_be_enabled()
@@ -412,7 +546,9 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     page.get_by_role("button", name="Check Music Output").click()
     heard = page.get_by_role("button", name="I Heard It")
     expect(heard).to_be_disabled()
-    expect(page.locator("#output-check-audio")).to_have_attribute("data-gesture", "true")
+    expect(page.locator("#output-check-audio")).to_have_attribute(
+        "data-gesture", "true"
+    )
     page.locator("#output-check-audio").dispatch_event("playing")
     heard.click()
     expect(heard).to_be_hidden()
@@ -429,9 +565,9 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     player_controls.click()
     toggle = page.get_by_role("button", name="Turn Interface Sounds Off")
     toggle.click()
-    expect(page.get_by_role("button", name="Turn Interface Sounds On")).to_have_attribute(
-        "aria-pressed", "false"
-    )
+    expect(
+        page.get_by_role("button", name="Turn Interface Sounds On")
+    ).to_have_attribute("aria-pressed", "false")
     page.get_by_role("button", name="Disconnect").click()
     expect(status).to_have_text("Not connected")
     expect(page.get_by_role("button", name="Connect to Game")).to_be_focused()
@@ -450,7 +586,9 @@ def main() -> None:
             with sync_playwright() as playwright:
                 browser = playwright.firefox.launch()
                 for width, height in [(1280, 800), (360, 640)]:
-                    check_gameplay(browser, f"http://127.0.0.1:{server.server_port}", width, height)
+                    check_gameplay(
+                        browser, f"http://127.0.0.1:{server.server_port}", width, height
+                    )
                     print(f"PASS {width}×{height} Firefox (lobby and gameplay)")
                     page = browser.new_page(viewport={"width": width, "height": height})
                     check_invitation(page, url)
