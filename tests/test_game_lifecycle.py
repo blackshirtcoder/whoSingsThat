@@ -209,15 +209,57 @@ def test_cancel_game_rejections_are_non_mutating() -> None:
     assert game == disconnected
 
 
-def test_cancel_game_is_rejected_after_start() -> None:
-    engine, _ = make_engine()
+@pytest.mark.parametrize("outcome", ["first_song", "buzz", "timeout"])
+def test_cancel_game_discards_round_complete(outcome: str) -> None:
+    engine, clock = make_engine()
+    game = start_game(engine, TRACKS[0])
+    if outcome == "buzz":
+        round_ = enter_scoring(engine, clock)
+        engine.accept_score(GAME_IDS[0], round_.round_id, "songmaster-token", ScoringChoice.BOTH)
+    elif outcome == "timeout":
+        round_ = enter_awaiting_reveal(engine, clock, buzz=False)
+        engine.reveal_answer(GAME_IDS[0], round_.round_id, "songmaster-token")
+    assert engine.state is GameState.ROUND_COMPLETE
+    assert game.deck_exhausted is (outcome != "first_song")
+    before = deepcopy(game)
+
+    with pytest.raises(CancelGameNotAllowedError, match="stale game"):
+        engine.cancel_game(GAME_IDS[1], "songmaster-token")
+    with pytest.raises(UnauthorizedCancelGameError):
+        engine.cancel_game(GAME_IDS[0], "player-token")
+    assert game == before
+
+    assert engine.cancel_game(GAME_IDS[0], "songmaster-token") is None
+    assert engine.state is GameState.NO_GAME
+    assert engine.active_game is None
+    assert game.ended_at is None
+    assert game.final_standings == ()
+    engine.validate_invariants()
+
+
+@pytest.mark.parametrize(
+    "state",
+    [GameState.AUDIO_PREPARING, GameState.PLAYING, GameState.AWAITING_REVEAL, GameState.SCORING],
+)
+def test_cancel_game_is_rejected_during_active_round(state: GameState) -> None:
+    engine, clock = make_engine()
     game = start_game(engine, *TRACKS)
+    if state is GameState.AUDIO_PREPARING:
+        engine.play_song("songmaster-token")
+    elif state is GameState.PLAYING:
+        begin_playing(engine)
+    elif state is GameState.AWAITING_REVEAL:
+        enter_awaiting_reveal(engine, clock, buzz=False)
+    else:
+        enter_scoring(engine, clock)
+    assert engine.state is state
     before = deepcopy(game)
 
     with pytest.raises(CancelGameNotAllowedError):
         engine.cancel_game(GAME_IDS[0], "songmaster-token")
 
     assert game == before
+    assert engine.state is state
 
 
 def test_end_game_from_round_complete_freezes_scores_and_preserves_candidate() -> None:

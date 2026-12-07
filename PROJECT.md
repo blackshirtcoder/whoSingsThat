@@ -493,11 +493,12 @@ The game enters `LOBBY`.
 
 ### 16.2 Discard Game
 
-The current connected Songmaster may discard an unstarted game only in `LOBBY`
-using the `cancel_game` operation. This discards the live `GameSession` and all
-game-local memberships, roles, names, scores, and playlist selections, then
-returns directly to `NO_GAME`. It does not enter `FINISHED`, freeze standings,
-or create completed history. Persistent catalog and playlist data are unaffected.
+The current connected Songmaster may discard a game in `LOBBY` or
+`ROUND_COMPLETE`, including when the deck is exhausted, using `cancel_game`.
+This discards the live `GameSession` and all game-local memberships, roles, names,
+scores, and playlist selections, then returns directly to `NO_GAME`. It does not
+enter `FINISHED`, freeze standings, or create completed history. Persistent
+catalog and playlist data are unaffected.
 
 The browser token mechanism is independent of game membership. A token from a
 discarded game may immediately create a new game with a fresh game-local name,
@@ -678,7 +679,7 @@ Start Game retains artist/title internally in each immutable game-deck track
 snapshot so Reveal remains a synchronous domain operation and later catalog
 changes cannot rewrite the answer for the active game. These internal deck,
 preparation, and actual-round objects are not player-facing response payloads
-and must not be serialized by a future transport before Reveal.
+and must not be serialized by the transport before Reveal.
 
 ## 24. Player-Facing Song Display vs Deck Pointer
 
@@ -716,6 +717,7 @@ stateDiagram-v2
 
     NO_GAME --> LOBBY: A Create Game
     LOBBY --> NO_GAME: Discard Game
+    ROUND_COMPLETE --> NO_GAME: Discard Game
     LOBBY --> ROUND_COMPLETE: B Start Game
 
     ROUND_COMPLETE --> AUDIO_PREPARING: C Play Song / candidate available
@@ -753,8 +755,8 @@ End Game and Songmaster disconnect/failover are global overlays and are intentio
 | K | `ROUND_COMPLETE` | `FINISHED` | Songmaster requests Play Song and deck is exhausted |
 | L | `FINISHED` | `NO_GAME` | Songmaster closes/resets finished session |
 
-Discard Game is an unlettered direct `LOBBY` to `NO_GAME` lifecycle operation,
-not an End Game path and not an additional normal-flow state.
+Discard Game is an unlettered lifecycle operation from `LOBBY` or
+`ROUND_COMPLETE` directly to `NO_GAME`.
 
 ## 27. State: `NO_GAME`
 
@@ -804,7 +806,7 @@ Internal work:
 - voluntary Songmaster transfer allowed.
 - connected Songmaster may discard the unstarted lobby directly to `NO_GAME`.
 
-Discard Game removes the unstarted session without final standings
+Discard Game removes the session without final standings
 or a retained results state.
 
 Playlist-selection internal action:
@@ -1146,7 +1148,7 @@ timeout entry before entering `ROUND_COMPLETE`.
 4. preserve the deck pointer on the bound current entry;
 5. preserve immutable round-start facts and the authoritative termination
    outcome;
-6. keep artist/title hidden and retain enough outcome data for a later UI to
+6. keep artist/title hidden and retain enough outcome data for the UI to
    show the buzzer/time or playback expiry.
 
 The domain entry behavior performs the authoritative state and buzz-disable
@@ -1251,9 +1253,13 @@ Each selection replaces the prior provisional choice, recalculates provisional p
 
 `Accept Score` is visible immediately but disabled until the first scoring option is selected.
 
-The current domain/application interface accepts the Songmaster's selected
-adjudication together with `Accept Score`; browser controls and separately
-broadcast provisional selections remain future UI/transport work.
+The production browser offers **Artist Only**, **Title Only**, **Both**, and
+**Neither** as a radio group with no initial selection. It sends each choice
+through `select_score` and waits for the authoritative projection before
+enabling **Accept Score**. **Neither** is an explicit zero-point selection.
+Contestants see the revealed answer, winner, buzz time, and provisional
+award in a read-only view. Acceptance sends the projected choice together
+with the round UUID through the existing `accept_score` command.
 
 ### Transition J — accept score
 
@@ -1304,6 +1310,9 @@ song is bound for preparation, and successful K closes it when the exhausted
 game is finalized. A later preparation failure and return to `ROUND_COMPLETE`
 does not reopen it. Only a later transition J may establish a new window for
 its own completed buzz round.
+
+Production D4d ends adjudication at acceptance. The score-correction
+operation and its window remain available to existing transport consumers.
 
 Target: `ROUND_COMPLETE`.
 
@@ -1418,8 +1427,8 @@ General rule:
 
 > Preserve everything already final; void anything still unresolved; then enter `FINISHED`.
 
-End Game is available only after Start Game. Discard Game takes an unstarted
-game directly from `LOBBY` to `NO_GAME`.
+End Game is available only after Start Game. Discard Game takes the
+game directly from `LOBBY` or `ROUND_COMPLETE` to `NO_GAME`.
 
 From `ROUND_COMPLETE`:
 
@@ -1836,30 +1845,29 @@ configuration states. An authoritative role transfer updates the Songmaster
 panel immediately while the Player Controls remain available. The screen may
 scroll vertically and must fit a 360×640 viewport without horizontal overflow.
 
-### Future no-round controls
+### No-round controls
 
-The future browser must present controls from authoritative `ROUND_COMPLETE`
-deck availability, not infer availability from `displayed_deck_position`.
+The browser presents controls from authoritative `ROUND_COMPLETE` deck
+availability. The displayed song position may be behind the internal pointer.
 
-In `LOBBY`, the connected Songmaster sees **Discard Game** in the Songmaster
-section of **Controls**. Confirming it invokes `cancel_game` and returns to
+In `LOBBY` and `ROUND_COMPLETE`, the connected Songmaster sees **Discard Game**
+in **Game Administration** under **Songmaster Controls**, even when the deck
+is exhausted. Confirming it invokes `cancel_game` and returns to
 `NO_GAME` without results.
 
-When another eligible song exists, the Songmaster sees:
-
-- **Play Next Song**, which invokes the existing authoritative Play Song
-  operation. Transition C requires a valid audio target. On rejection for
-  lack of a target, the Songmaster sees the Section 22 error and can retry
-  after any connected player confirms output in **Controls**;
-- **End Game**, which will invoke a separate voluntary early-termination
-  operation and enter `FINISHED` with committed scores.
+When another eligible song exists, the Songmaster sees **Play Song**, which
+invokes the authoritative Play Song operation. Transition C requires a valid
+audio target. On rejection for lack of a target, the Songmaster sees the
+Section 22 error and can retry after any connected player confirms output in
+**Controls**. A future **End Game** control will invoke the separate voluntary
+early-termination operation.
 
 When the deck is exhausted, the Songmaster instead sees only **Finish Game**.
-It invokes the same authoritative Play Song operation as Play Next Song, and the
+It invokes the same authoritative Play Song operation, and the
 server takes transition K because the established deck condition is exhausted.
-Do not also show End Game in this case. All applicable score-correction controls
-remain available, and other players can see that the deck is exhausted and the
-game is awaiting Songmaster finalization.
+Other players can see that the deck is exhausted and the game is awaiting
+Songmaster finalization. The existing score-correction operation retains its
+round-scoped window until transition K succeeds.
 
 In `FINISHED`, the eventual Songmaster control is **Close Game**, which will
 invoke transition L. End Game and Close Game are implemented as
@@ -1952,8 +1960,8 @@ min multiplier: 1.0x
 39. If Songmaster grace expires with zero connected players, the game is suspended in memory rather than ended; the first subsequently connected/joining player becomes Songmaster and resumes it.
 40. The Songmaster remains authoritative through `FINISHED`; only the connected
     Songmaster may close/reset the finished session through transition L.
-41. Discard Game is legal only in `LOBBY`, returns directly to `NO_GAME`, and
-    creates neither standings nor completed history.
+41. Discard Game is legal in `LOBBY` and `ROUND_COMPLETE`, returns directly to
+    `NO_GAME`, and creates neither standings nor completed history.
 42. End Game is legal only after Start Game and before `FINISHED`; the future UI
     requires confirmation without adding a state.
 43. End Game from an actual-round state retains that round as a zero-award void;
@@ -2402,7 +2410,7 @@ recipient
 ```
 
 Participants contain public participant ID, display name, committed score,
-current provisional contribution, displayed effective score, connected state,
+current provisional contribution, effective score, connected state,
 and Songmaster state. Scoreboard order is the ordered list of public IDs using
 effective score during `SCORING` and committed score otherwise. Ties retain
 game join order for deterministic display without inventing a competitive
@@ -2421,6 +2429,13 @@ public buzzer identity, termination status, preparation counts, and provisional
 adjudication facts. During an open `ROUND_COMPLETE` correction window, the
 public buzzer identity and `scoring_correction_round_id` refer to that completed
 round; both clear at the successful next-song advance boundary.
+
+When the displayed song matches the last completed round, `current_round`
+includes a `completed_result` during `ROUND_COMPLETE` and `AUDIO_PREPARING`.
+It contains the termination reason, optional public buzzer identity and
+trusted elapsed time, and awarded points. It carries no answer metadata.
+The award comes from the completed-round record, including any authorized
+correction. Timeout completion carries a zero award and no buzzer.
 
 ### 52.4 Recipient facts
 
@@ -2858,9 +2873,10 @@ start. Safari/iOS behavior and background-tab/device-route changes have not yet
 been physically verified. A successful confirmation tone cannot guarantee that
 a later MP3 or output-device change will work; every track still has to prepare.
 
-The production phone-first views, complete state-dependent controls and
-scoreboard, polished Songmaster dashboard, playlist administration, history UI,
-and broader browser/device usability testing remain future work.
+Phase C2 provided the diagnostic browser rather than the production game
+views. The production lobby, gameplay, and scoreboard are described in
+Sections 57 and 58. History browsing, additional Songmaster controls, and
+broader browser/device usability testing remain future work.
 
 ## 55. Phase D2.1 Production Connection UI and Notification Foundation
 
@@ -2880,11 +2896,9 @@ The page is intentionally not a compressed desktop dashboard. The existing
 `GET /audio-test` developer harness and its mystery-song audio path remain
 unchanged.
 
-The production page exposes only this increment's workflow: explicit server
-connection, Create or Join selection, and an initial participant lobby. It does
-not render game/session UUIDs, browser tokens, connection IDs, media URLs,
-round identities, deck facts, or answer-bearing projection fields. Dynamic
-content is assigned with `textContent`.
+The initial production page in D2.1 exposed explicit server connection,
+Create or Join selection, and an initial participant lobby. Later increments
+extend those views. Dynamic content is assigned with `textContent`.
 
 ### 55.2 Connection, discovery, and membership
 
@@ -2973,12 +2987,10 @@ audio in a fresh gesture and retries only the last requested notification.
 
 ### 55.4 Deferred production work
 
-D2.1 does not add playlist selection, settings changes, music-output enablement,
-Buzz/reveal/scoring/game-completion screens, full Songmaster controls, recovery
-controls, catalog administration, or history. Those remain later Phase D
-increments. The production page also does not yet consume Prepare/Play/Stop;
-the preserved diagnostic page remains the integration surface for the Phase C2
-mystery-song player until D3b.
+D2.1 deferred playlist selection, settings changes, music-output enablement,
+gameplay, and additional Songmaster controls to later increments. The
+diagnostic page was the integration surface for the Phase C2 mystery-song
+player until production took on Prepare/Play/Stop.
 
 ## 56. Phase D3c Prepared Deck and Eligibility Contract
 
@@ -3171,3 +3183,46 @@ If that contestant was the only target, the request leaves the game in
 preparation. The Songmaster can dismiss the output error and retry after any
 connected device confirms output. Only READY targets play when preparation
 succeeds.
+
+## 58. Phase D4d Production Reveal and Scoring
+
+In `AWAITING_REVEAL`, every player sees the winner and authoritative buzz time
+or a message that nobody buzzed before time expired. The mystery answer
+remains concealed and buzzing is disabled. The current connected Songmaster
+can press **Reveal Answer**. The controller checks the authenticated current
+connection, Songmaster role, game, actual round, and phase.
+
+Reveal after a buzz publishes the artist and title and enters `SCORING`.
+The existing engine applies the round's snapshotted duration and plateau to
+the server-recorded buzz time. The shared scoreboard shows committed totals in white. After a choice is
+selected, the winner's row shows a separate gold provisional award below the
+committed total, including `+0 provisional` for a zero-point decision.
+Acceptance updates the committed total and clears the annotation. The Songmaster can change the
+selection or score their own winning buzz under the same rules as any player.
+
+Accept Score records the award and completes and consumes the buzzed entry
+once. Reveal after a timeout completes and consumes the entry directly with
+zero points. The room shows the completed song at its original deck position
+with its outcome and the committed scoreboard. Candidate scanning follows
+normal `ROUND_COMPLETE` entry rules. The next playback or exhausted-deck
+finalization requires an explicit Songmaster action. Audio preparation
+failures remain skips under transition D.
+
+Snapshots reconstruct the pending or completed display for reconnecting
+contestants. Songmaster controls reflect current recipient permissions.
+Songmaster interruption during an unresolved round still follows Section 37
+and can void that round, including discarding any provisional award.
+
+Every player can open **Scoring Guide** from the information button beside
+**Players and Scores**. The read-only dialog lists the four base awards and
+illustrates the 3× plateau and linear ramp to 1× with a schematic SVG. Its
+two-decimal duration labels use the accepted game settings in the state
+projection. For 37 seconds and a 10% plateau, the guide displays 3.70s of
+plateau and 33.30s of ramp. The server still truncates fractional points after
+applying the multiplier. Close, Escape, and tapping outside the dialog dismiss
+it and return focus to the information button while the scoreboard is visible.
+
+The Royal Blue and Bright Gold production stylesheet and JavaScript module
+graph use revision `v=19`. Production HTML is served with
+`Cache-Control: no-store`. The favicon and diagnostic WAV revision `v=1`
+retain their established asset URLs.

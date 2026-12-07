@@ -4,6 +4,7 @@ import socket
 from collections.abc import AsyncIterator
 from copy import deepcopy
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
@@ -27,7 +28,12 @@ from who_sings_that.database import (
     create_playlist,
     import_tracks,
 )
-from who_sings_that.domain import GameState, RoundVoidReason
+from who_sings_that.domain import (
+    GameState,
+    RoundVoidReason,
+    ScoringChoice,
+    calculate_points,
+)
 from who_sings_that.web import ServerSettings, create_app
 
 _UNSOLICITED: dict[int, list[dict]] = {}
@@ -1423,11 +1429,35 @@ async def test_play_song_waits_for_reveal_after_solo_playback_timeout(
         assert waiting["displayed_song"]["title"] is None
         assert waiting["participants"][0]["committed_score"] == 0
         assert waiting["recipient"]["eligible_to_buzz"] is False
+        assert "cancel_game" not in waiting["recipient"]["available_songmaster_operations"]
+        denied = await _command(host, "cancel_game")
+        assert denied["error"]["code"] == "illegal_state"
         game = running_server.controllers[0].game_engine.active_game
         assert game.deck_pointer == 0
         assert not game.completed_rounds
 
         assert (await _command(host, "reveal", {"round_id": play["round_id"]}))["ok"]
+        completed = (
+            await _next_state_after(host, waiting["revision"], state="round_complete")
+        )["payload"]
+        assert completed["displayed_song"] == {
+            "deck_position": 1, "artist": "Secret Artist", "title": "Secret Title",
+        }
+        assert completed["current_round"]["completed_result"] == {
+            "termination_reason": "playback_timeout",
+            "buzzer_public_participant_id": None,
+            "buzz_elapsed_seconds": None,
+            "awarded_points": 0,
+        }
+        assert completed["participants"][0]["committed_score"] == 0
+        assert completed["deck"]["exhausted"] is True
+        assert "cancel_game" in completed["recipient"]["available_songmaster_operations"]
+        assert game.deck_pointer == 1
+        assert len(game.completed_rounds) == 1
+        duplicate_reveal = await _command(host, "reveal", {"round_id": play["round_id"]})
+        assert duplicate_reveal["error"]["code"] == "illegal_state"
+        assert game.deck_pointer == 1
+        assert len(game.completed_rounds) == 1
         assert (await _command(host, "set_audio_preference", {"audio_enabled": False}))[
             "ok"
         ]
@@ -1801,10 +1831,14 @@ async def test_public_id_songmaster_transfer_updates_every_recipient(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("songmaster_wins", [False, True])
 async def test_pre_reveal_payloads_are_secret_and_provisional_score_replaces(
     running_server: RunningServer,
+    songmaster_wins: bool,
 ) -> None:
-    songmaster, contestant, _, _, _ = await _create_two_player_game(running_server)
+    songmaster, contestant, _, contestant_token, game_id = await _create_two_player_game(
+        running_server
+    )
     try:
         await _next_state_after(songmaster)
         await _next_state_after(contestant)
@@ -1825,7 +1859,8 @@ async def test_pre_reveal_payloads_are_secret_and_provisional_score_replaces(
         assert "private/" not in pre_reveal
         assert ".mp3" not in pre_reveal
 
-        assert (await _command(contestant, "buzz", {"round_id": round_id}))["ok"]
+        buzzer = songmaster if songmaster_wins else contestant
+        assert (await _command(buzzer, "buzz", {"round_id": round_id}))["ok"]
         songmaster_awaiting = await _next_state_after(
             songmaster,
             state="awaiting_reveal",
@@ -1834,26 +1869,43 @@ async def test_pre_reveal_payloads_are_secret_and_provisional_score_replaces(
             contestant,
             state="awaiting_reveal",
         )
-        contestant_id = contestant_awaiting["payload"]["recipient"][
-            "public_participant_id"
-        ]
+        winner_view = songmaster_awaiting if songmaster_wins else contestant_awaiting
+        winner_id = winner_view["payload"]["recipient"]["public_participant_id"]
         assert (
             songmaster_awaiting["payload"]["current_round"][
                 "buzzer_public_participant_id"
             ]
-            == contestant_id
+            == winner_id
         )
         assert (
             contestant_awaiting["payload"]["current_round"][
                 "buzzer_public_participant_id"
             ]
-            == contestant_id
+            == winner_id
         )
         awaiting_payloads = json.dumps(
             (songmaster_awaiting["payload"], contestant_awaiting["payload"])
         )
         assert "Secret Artist" not in awaiting_payloads
         assert "Secret Title" not in awaiting_payloads
+        assert "Later Artist" not in awaiting_payloads
+        assert "Later Title" not in awaiting_payloads
+        unauthorized = await _command(contestant, "reveal", {"round_id": round_id})
+        assert unauthorized["error"]["code"] == "not_songmaster"
+        stale = await _command(songmaster, "reveal", {"round_id": str(uuid4())})
+        assert stale["error"]["code"] == "illegal_state"
+
+        await contestant.close()
+        contestant, _ = await _connect(running_server)
+        await _identity(contestant, contestant_token)
+        assert (await _command(contestant, "reconnect", {"game_session_id": game_id}))["ok"]
+        resumed = await _next_state_after(contestant, state="awaiting_reveal")
+        assert resumed["type"] == "state_snapshot"
+        assert resumed["payload"]["current_round"] == contestant_awaiting["payload"]["current_round"]
+        assert resumed["payload"]["displayed_song"]["artist"] is None
+
+        game = running_server.controllers[0].game_engine.active_game
+        assert game.deck_pointer == 0
         assert (await _command(songmaster, "reveal", {"round_id": round_id}))["ok"]
         scoring = await _next_state_after(songmaster, state="scoring")
         contestant_scoring = await _next_state_after(contestant, state="scoring")
@@ -1865,11 +1917,20 @@ async def test_pre_reveal_payloads_are_secret_and_provisional_score_replaces(
             ("Secret Artist", "Secret Title"),
             ("Later Artist", "Later Title"),
         }
+        assert scoring["payload"]["displayed_song"] == contestant_scoring["payload"]["displayed_song"]
+        assert scoring["payload"]["current_round"]["provisional_scoring_choice"] is None
+        duplicate_reveal = await _command(songmaster, "reveal", {"round_id": round_id})
+        assert duplicate_reveal["error"]["code"] == "illegal_state"
+        assert game.deck_pointer == 0
 
         unauthorized = await _command(
             contestant,
             "select_score",
             {"round_id": round_id, "scoring_choice": "both"},
+        )
+        assert unauthorized["error"]["code"] == "not_songmaster"
+        unauthorized = await _command(
+            contestant, "accept_score", {"round_id": round_id, "scoring_choice": "both"},
         )
         assert unauthorized["error"]["code"] == "not_songmaster"
 
@@ -1888,10 +1949,35 @@ async def test_pre_reveal_payloads_are_secret_and_provisional_score_replaces(
         both_row = next(
             item
             for item in both["payload"]["participants"]
-            if item["public_participant_id"] == contestant_id
+            if item["public_participant_id"] == winner_id
         )
         assert both_row["committed_score"] == 0
         assert both_row["provisional_score"] > 0
+
+        # Reconnection restores a selected score from the authoritative snapshot.
+        await contestant.close()
+        contestant, _ = await _connect(running_server)
+        await _identity(contestant, contestant_token)
+        assert (await _command(contestant, "reconnect", {"game_session_id": game_id}))["ok"]
+        resumed = await _next_state_after(contestant, state="scoring")
+        assert resumed["type"] == "state_snapshot"
+        assert resumed["payload"]["current_round"] == both["payload"]["current_round"]
+
+        elapsed = game.round_termination.buzz_elapsed_seconds
+        actual_round = game.active_round
+        revision = resumed["payload"]["revision"]
+        for choice in (ScoringChoice.TITLE, ScoringChoice.NEITHER):
+            assert (
+                await _command(
+                    songmaster, "select_score", {"round_id": round_id, "scoring_choice": choice.value},
+                )
+            )["ok"]
+            selected = await _next_state_after(contestant, revision, state="scoring")
+            revision = selected["payload"]["revision"]
+            assert selected["payload"]["current_round"]["provisional_points"] == calculate_points(
+                choice, actual_round.playback_duration_seconds,
+                actual_round.speed_bonus_plateau_percent / Decimal(100), elapsed,
+            )
 
         assert (
             await _command(
@@ -1902,16 +1988,21 @@ async def test_pre_reveal_payloads_are_secret_and_provisional_score_replaces(
         )["ok"]
         artist = await _next_state_after(
             contestant,
-            both["payload"]["revision"],
+            revision,
             state="scoring",
         )
         artist_row = next(
             item
             for item in artist["payload"]["participants"]
-            if item["public_participant_id"] == contestant_id
+            if item["public_participant_id"] == winner_id
         )
         assert 0 < artist_row["provisional_score"] < both_row["provisional_score"]
         assert artist_row["effective_score"] == artist_row["provisional_score"]
+        assert artist_row["effective_score"] == calculate_points(
+            ScoringChoice.ARTIST, actual_round.playback_duration_seconds,
+            actual_round.speed_bonus_plateau_percent / Decimal(100), elapsed,
+        )
+        assert game.deck_pointer == 0
 
         assert (
             await _command(
@@ -1928,17 +2019,28 @@ async def test_pre_reveal_payloads_are_secret_and_provisional_score_replaces(
         committed_row = next(
             item
             for item in committed["payload"]["participants"]
-            if item["public_participant_id"] == contestant_id
+            if item["public_participant_id"] == winner_id
         )
         assert committed_row["committed_score"] == artist_row["effective_score"]
         assert committed_row["provisional_score"] == 0
+        assert game.deck_pointer == 1
+        assert len(game.completed_rounds) == 1
+        completed_result = committed["payload"]["current_round"]["completed_result"]
+        assert completed_result["buzzer_public_participant_id"] == winner_id
+        assert completed_result["awarded_points"] == committed_row["committed_score"]
+        replay = await _command(
+            songmaster, "accept_score", {"round_id": round_id, "scoring_choice": "both"},
+        )
+        assert replay["error"]["code"] == "illegal_state"
+        assert game.deck_pointer == 1
+        assert len(game.completed_rounds) == 1
         assert (
             committed["payload"]["current_round"]["scoring_correction_round_id"]
             == round_id
         )
         assert (
             committed["payload"]["current_round"]["buzzer_public_participant_id"]
-            == contestant_id
+            == winner_id
         )
         assert (
             "correct_score"
@@ -1949,6 +2051,7 @@ async def test_pre_reveal_payloads_are_secret_and_provisional_score_replaces(
             songmaster,
             state="round_complete",
         )
+        assert songmaster_complete["payload"]["current_round"]["completed_result"] == completed_result
         assert (
             "correct_score"
             in songmaster_complete["payload"]["recipient"][
@@ -1971,7 +2074,7 @@ async def test_pre_reveal_payloads_are_secret_and_provisional_score_replaces(
         corrected_row = next(
             item
             for item in corrected["payload"]["participants"]
-            if item["public_participant_id"] == contestant_id
+            if item["public_participant_id"] == winner_id
         )
         assert corrected_row["committed_score"] > committed_row["committed_score"]
 
@@ -1990,7 +2093,7 @@ async def test_pre_reveal_payloads_are_secret_and_provisional_score_replaces(
         zeroed_row = next(
             item
             for item in zeroed["payload"]["participants"]
-            if item["public_participant_id"] == contestant_id
+            if item["public_participant_id"] == winner_id
         )
         assert zeroed_row["committed_score"] == 0
 
@@ -2009,7 +2112,7 @@ async def test_pre_reveal_payloads_are_secret_and_provisional_score_replaces(
         restored_row = next(
             item
             for item in restored["payload"]["participants"]
-            if item["public_participant_id"] == contestant_id
+            if item["public_participant_id"] == winner_id
         )
         assert restored_row["committed_score"] == corrected_row["committed_score"]
 
@@ -2020,7 +2123,13 @@ async def test_pre_reveal_payloads_are_secret_and_provisional_score_replaces(
         )
         assert unauthorized_correction["error"]["code"] == "not_songmaster"
 
-        next_preparation = await _command(songmaster, "play_song")
+        contestant_id = restored["payload"]["recipient"]["public_participant_id"]
+        assert (
+            await _command(
+                songmaster, "transfer_songmaster", {"recipient_public_participant_id": contestant_id},
+            )
+        )["ok"]
+        next_preparation = await _command(contestant, "play_song")
         assert next_preparation["ok"] is True
         preparation_id = next_preparation["result"]["preparation_id"]
         assert (
@@ -2054,6 +2163,20 @@ async def test_pre_reveal_payloads_are_secret_and_provisional_score_replaces(
             {"round_id": round_id, "scoring_choice": "artist"},
         )
         assert stale_correction["error"]["code"] == "illegal_state"
+
+        next_round_id = next_playing["payload"]["current_round"]["round_id"]
+        assert (await _command(contestant, "buzz", {"round_id": next_round_id}))["ok"]
+        stale_reveal = await _command(contestant, "reveal", {"round_id": round_id})
+        assert stale_reveal["error"]["code"] == "illegal_state"
+        reveal = {"round_id": next_round_id}
+        assert (await _command(songmaster, "reveal", reveal))["error"]["code"] == "not_songmaster"
+        assert (await _command(contestant, "reveal", reveal))["ok"]
+        zero = {"round_id": next_round_id, "scoring_choice": "neither"}
+        assert (await _command(songmaster, "accept_score", zero))["error"]["code"] == "not_songmaster"
+        assert (await _command(contestant, "select_score", zero))["ok"]
+        assert (await _command(contestant, "accept_score", zero))["ok"]
+        assert game.last_completed_round.awarded_points == 0
+        assert game.deck_pointer == 2
     finally:
         await songmaster.close()
         await contestant.close()
@@ -2247,6 +2370,7 @@ async def test_start_game_projects_initial_gameplay_and_restores_membership(
     game_id = created["result"]["game_session_id"]
     guest = None
     replacement = None
+    former_host = None
     try:
         if not solo:
             guest, _ = await _connect(running_server)
@@ -2301,6 +2425,7 @@ async def test_start_game_projects_initial_gameplay_and_restores_membership(
         assert [entry["display_name"] for entry in host_state["participants"]] == (
             ["hOST"] if solo else ["hOST", "gUESt"]
         )
+        assert "cancel_game" in host_state["recipient"]["available_songmaster_operations"]
         assert host_state["recipient"]["is_songmaster"] is True
         assert host_state["participants"][0]["is_songmaster"] is True
         if guest is not None:
@@ -2316,7 +2441,30 @@ async def test_start_game_projects_initial_gameplay_and_restores_membership(
         assert snapshot["type"] == "state_snapshot"
         assert snapshot["payload"]["displayed_song"] is None
         assert snapshot["payload"]["recipient"]["is_songmaster"] is True
+
+        if guest is not None:
+            guest_id = states[1]["recipient"]["public_participant_id"]
+            assert (await _command(
+                replacement, "transfer_songmaster", {"recipient_public_participant_id": guest_id}
+            ))["ok"]
+            denied = await _command(replacement, "cancel_game")
+            assert denied["error"]["code"] == "not_songmaster"
+
+            former_host, _ = await _connect(running_server)
+            await _identity(former_host, host_token)
+            assert (await _command(
+                former_host, "reconnect", {"game_session_id": game_id}
+            ))["ok"]
+            reconnected = await _next_state_after(former_host, state="round_complete")
+            assert reconnected["payload"]["recipient"]["available_songmaster_operations"] == []
+            denied = await _command(former_host, "cancel_game")
+            assert denied["error"]["code"] == "not_songmaster"
+            assert (await _command(guest, "cancel_game"))["ok"]
+            invalidated = await _next_state_after(former_host, state="no_game")
+            assert invalidated["payload"]["active"] is False
+            assert invalidated["payload"]["game_session_id"] == game_id
+            assert running_server.controllers[0].game_engine.active_game is None
     finally:
-        for connection in (replacement, guest, host):
+        for connection in (former_host, replacement, guest, host):
             if connection is not None:
                 await connection.close()

@@ -115,6 +115,11 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     deferred_buzz_result: dict | None = None
     eligible_to_buzz = False
     termination_reason = None
+    provisional_choice = None
+    provisional_points = 0
+    duration, plateau = 30, 10
+    awarded_points = None
+    deck_exhausted = False
     long_name = "W" * 23 + "w"
     socket: WebSocketRoute
 
@@ -131,14 +136,23 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
                         "state": phase,
                         "songmaster_public_participant_id": "host",
                         "selected_playlist_ids": ["playlist"],
+                        "settings": {
+                            "playback_offset_seconds": 0,
+                            "playback_duration_seconds": duration,
+                            "speed_bonus_plateau_percent": str(plateau),
+                        },
                         "scoreboard_order": ["host"]
                         if solo
+                        else ["host", "guest", "third"]
+                        if provisional_points > 12 or (awarded_points or 0) > 12
                         else ["guest", "host", "third"],
                         "participants": [
                             {
                                 "public_participant_id": "host",
                                 "display_name": "hOST",
-                                "committed_score": 0,
+                                "committed_score": awarded_points or 0,
+                                "provisional_score": provisional_points,
+                                "effective_score": (awarded_points or 0) + provisional_points,
                                 "connected": True,
                                 "is_songmaster": True,
                             },
@@ -156,7 +170,7 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
                                 "music_output_ready": contestant_audio_ready,
                             },
                         ][: 1 if solo else 3],
-                        "deck": {"original_size": 3},
+                        "deck": {"original_size": 3, "exhausted": deck_exhausted},
                         "displayed_song": displayed_song,
                         "current_round": {
                             "has_played_song": displayed_song is not None,
@@ -168,6 +182,20 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
                             else None,
                             "buzz_elapsed_seconds": 4.267
                             if termination_reason == "buzz"
+                            else None,
+                            "provisional_scoring_choice": provisional_choice,
+                            "provisional_points": provisional_points,
+                            "completed_result": {
+                                "termination_reason": termination_reason,
+                                "awarded_points": awarded_points,
+                                "buzzer_public_participant_id": "host"
+                                if termination_reason == "buzz"
+                                else None,
+                                "buzz_elapsed_seconds": 4.267
+                                if termination_reason == "buzz"
+                                else None,
+                            }
+                            if phase == "round_complete" and awarded_points is not None
                             else None,
                             "audio_preparation": {
                                 "failure_acknowledgement_pending": preparation_failed,
@@ -183,8 +211,10 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
                             "has_authoritative_connection": True,
                             "eligible_to_buzz": eligible_to_buzz,
                             "available_songmaster_operations": {
-                                "lobby": ["start_game"],
-                                "round_complete": ["play_song"],
+                                "lobby": ["start_game", "cancel_game"],
+                                "round_complete": ["play_song", "cancel_game"],
+                                "awaiting_reveal": ["reveal"],
+                                "scoring": ["select_score", "accept_score"],
                                 "audio_preparing": [
                                     "acknowledge_audio_preparation_failure"
                                 ]
@@ -243,6 +273,23 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
                 assert request["payload"] == {"round_id": "actual-round"}
                 deferred_buzz_result = response
                 return
+            elif operation == "cancel_game":
+                assert phase == "round_complete" and is_songmaster
+                assert request["payload"] == {}
+                response.update(ok=True, result={"accepted": True})
+                route.send(json.dumps({
+                    "version": 1,
+                    "type": "state_update",
+                    "request_id": None,
+                    "payload": {"active": False, "state": "no_game", "game_session_id": "game"},
+                }))
+            elif operation == "reveal":
+                assert request["payload"] == {"round_id": "actual-round"}
+                response.update(ok=True, result={})
+            elif operation in {"select_score", "accept_score"}:
+                assert request["payload"]["round_id"] == "actual-round"
+                assert request["payload"]["scoring_choice"] in {"artist", "title", "both", "neither"}
+                response.update(ok=True, result={})
             else:
                 response.update(ok=True, result={})
             route.send(json.dumps(response))
@@ -308,7 +355,65 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
         assert page.evaluate("document.documentElement.scrollWidth") == width
         return panel.locator(".participant-list").inner_html()
 
-    lobby_rows = check_roster("Players")
+    guide_button = page.get_by_role("button", name="How Scoring Works")
+    guide = page.get_by_role("dialog", name="Scoring Guide")
+    close_guide = guide.get_by_role("button", name="Close")
+
+    def check_durations(plateau_label: str, ramp_label: str) -> None:
+        expect(guide.locator("#guide-plateau-duration")).to_have_text(plateau_label)
+        expect(guide.locator("#guide-ramp-duration")).to_have_text(ramp_label)
+
+    lobby_rows = check_roster("Players and Scores")
+    expect(guide_button).to_be_visible()
+    heading = panel.get_by_role("heading")
+    expect(guide_button).to_have_css("color", heading.evaluate("h => getComputedStyle(h).color"))
+    heading_box = heading.bounding_box()
+    guide_button_box = guide_button.bounding_box()
+    count_box = connected_count.bounding_box()
+    assert guide_button_box["width"] >= 44 and guide_button_box["height"] >= 44
+    assert abs(heading_box["x"] + heading_box["width"] - guide_button_box["x"]) < 1
+    assert guide_button_box["x"] + guide_button_box["width"] <= count_box["x"]
+    before_guide = commands.copy()
+    if width == 360:
+        guide_button.tap()
+    else:
+        guide_button.press("Enter")
+    expect(guide).to_be_visible()
+    expect(close_guide).to_be_focused()
+    expect(guide.locator("dt")).to_have_text(["Artist", "Title", "Both", "Neither"])
+    expect(guide.locator("dd")).to_have_text(["20", "20", "60", "0"])
+    expect(guide.get_by_text("Score = Base × Multiplier", exact=True)).to_be_visible()
+    check_durations("3.00s", "27.00s")
+    duration = 37
+    project("state_update")
+    check_durations("3.70s", "33.30s")
+    diagram = guide.get_by_role("img", name="Speed multiplier over playback time")
+    expect(diagram).to_be_visible()
+    assert diagram.bounding_box()["width"] >= 250
+    assert diagram.locator(".guide-curve-both text").first.bounding_box()["height"] >= 16
+    assert guide.evaluate("dialog => dialog.scrollWidth === dialog.clientWidth")
+    assert page.evaluate("document.documentElement.scrollWidth") == width
+    plateau = 100
+    project("state_update")
+    check_durations("37.00s", "0.00s")
+    expect(diagram.locator(".guide-curve-plateau text")).to_be_visible()
+    expect(diagram.locator(".guide-curve-both text").first).to_be_hidden()
+    plateau = 0
+    project("state_update")
+    check_durations("0.00s", "37.00s")
+    expect(diagram.locator(".guide-curve-ramp text").last).to_be_visible()
+    plateau = 10
+    project("state_update")
+    page.keyboard.press("Tab")
+    expect(close_guide).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(guide).to_be_hidden()
+    expect(guide_button).to_be_focused()
+    guide_button.click()
+    page.mouse.click(2, 2)
+    expect(guide).to_be_hidden()
+    expect(guide_button).to_be_focused()
+    assert commands == before_guide
     solo = True
     project("state_update")
     expect(roster).to_have_count(1)
@@ -327,6 +432,19 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     admin_heading = page.get_by_role("heading", name="Songmaster Controls")
     expect(player_heading).to_be_visible()
     expect(admin_heading).to_be_visible()
+    discard = page.get_by_role("region", name="Game Administration").get_by_role(
+        "button", name="Discard Game", exact=True
+    )
+    expect(discard).to_be_visible()
+    is_songmaster = False
+    project("state_update")
+    controls.click()
+    expect(player_heading).to_be_visible()
+    expect(discard).to_have_count(0)
+    is_songmaster = True
+    project("state_update")
+    controls.click()
+    expect(discard).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth") == width
     expect(page.get_by_role("button", name="Change Player")).to_be_disabled()
     expect(page.get_by_role("checkbox", name="Play Music on This Device")).not_to_be_checked()
@@ -382,17 +500,23 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
 
     controls.click()
     expect(back).to_have_text("Back to Game")
+    expect(discard).to_be_visible()
     expect(page.get_by_role("button", name="Test Speaker")).to_be_disabled()
     for active_phase in ["audio_preparing", "playing", "awaiting_reveal", "scoring"]:
         phase = active_phase
         project("state_update")
         expect(back).to_be_hidden()
         expect(controls).to_be_hidden()
+        expect(discard).to_have_count(0)
         expect(page.locator("#invite-players")).to_be_hidden()
         expect(page.locator("#lobby-title")).to_be_focused()
-        expect(buzzer).to_be_disabled()
-        active_top = buzzer.evaluate("button => button.offsetTop")
-        assert abs(active_top - panel_top) <= 1, (active_phase, active_top, panel_top)
+        if active_phase == "scoring":
+            expect(page.locator("#buzz")).to_be_hidden()
+            expect(page.locator("#buzz")).to_be_disabled()
+        else:
+            expect(buzzer).to_be_disabled()
+            active_top = buzzer.evaluate("button => button.offsetTop")
+            assert abs(active_top - panel_top) <= 1, (active_phase, active_top, panel_top)
         phase = "round_complete"
         project("state_update")
         controls.click()
@@ -462,6 +586,14 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     project("state_update")
     expect(buzzer).to_be_enabled()
     expect(buzzer).to_have_css("background-color", "rgb(255, 209, 102)")
+    before_guide = commands.copy()
+    guide_button.click()
+    expect(close_guide).to_be_visible()
+    close_guide.click()
+    expect(guide_button).to_be_focused()
+    expect(buzzer).to_be_enabled()
+    assert commands == before_guide
+    page.evaluate("window.scrollTo(0, 0)")
     before_buzz = buzzer.bounding_box()
     if solo:
         buzzer.tap()
@@ -491,14 +623,147 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
         assert abs(before_buzz[dimension] - after_buzz[dimension]) <= 1
     expect(roster).to_have_count(1 if solo else 3)
 
+    reveal = page.get_by_role("button", name="Reveal Answer")
+    expect(reveal).to_be_enabled()
+    expect(page.locator("#song-answer")).to_have_text("")
+    if width == 360:
+        reveal.tap()
+    else:
+        reveal.press("Space")
+    assert commands[-1] == "reveal"
+    phase = "scoring"
+    answer = "An Artist With a Long Name — A Song With a Long Title for Small Screens"
+    displayed_song = {
+        "deck_position": 1,
+        "artist": "An Artist With a Long Name",
+        "title": "A Song With a Long Title for Small Screens",
+    }
+    project("state_update")
+    expect(reveal).to_be_hidden()
+    expect(page.locator("#song-answer")).to_have_text(answer)
+    expect(page.locator("#buzz-winner")).to_have_text("hOST buzzed first!")
+    expect(page.locator("#round-detail")).to_have_text("Buzz time: 4.27 seconds")
+    accept = page.get_by_role("button", name="Accept Score")
+    expect(accept).to_be_disabled()
+    expect(page.get_by_role("radio")).to_have_count(4)
+    provisional = roster.locator(".participant-provisional")
+    expect(provisional).to_have_count(0)
+    host_row = roster.filter(has=page.get_by_text("hOST", exact=True))
+    host_score = host_row.locator(".participant-score")
+    for label, choice, points in [
+        ("Artist Only", "artist", 53),
+        ("Title Only", "title", 53),
+        ("Neither", "neither", 0),
+        ("Both", "both", 160),
+    ]:
+        radio = page.get_by_role("radio", name=label, exact=True)
+        expect(radio).not_to_be_checked()
+        if width == 360:
+            page.locator(".scoring-choices label").filter(has=radio).tap()
+        else:
+            radio.press("Space")
+        assert commands[-1] == "select_score"
+        expect(accept).to_be_disabled()
+        provisional_choice, provisional_points = choice, points
+        project("state_update")
+        expect(radio).to_be_checked()
+        expect(page.locator("#provisional-score")).to_have_text(f"Provisional score: {points} pts")
+        expect(accept).to_be_enabled()
+        expect(host_score).to_have_text(f"0 pts+{points} provisional")
+        expect(provisional).to_have_count(1)
+        expect(provisional).to_have_css("color", "rgb(255, 209, 102)")
+    assert page.evaluate("document.documentElement.scrollWidth") == width
+    for row in page.locator(".scoring-choices label").all():
+        assert row.bounding_box()["height"] >= 44
+    page.evaluate("window.scrollTo(0, 0)")
+    accept_box = accept.bounding_box()
+    assert accept_box is not None and accept_box["y"] + accept_box["height"] <= height
+    expect(host_score).to_have_text("0 pts+160 provisional")
+
+    is_songmaster = False
+    project("state_update")
+    expect(accept).to_be_hidden()
+    expect(page.locator("#pending-score")).to_have_text("Provisional score: 160 pts")
+    expect(page.locator("#song-answer")).to_have_text(answer)
+    expect(host_score).to_have_text("0 pts+160 provisional")
+    before_guide = commands.copy()
+    guide_button.click()
+    check_durations("3.70s", "33.30s")
+    close_guide.click()
+    expect(guide_button).to_be_focused()
+    assert commands == before_guide
+    with page.expect_event("load"):
+        page.evaluate("location.reload()")
+    expect(status).to_have_text("Connected")
+    expect(host_score).to_have_text("0 pts+160 provisional")
+    expect(accept).to_be_hidden()
+    is_songmaster = True
+    project("state_update")
+    expect(page.get_by_role("radio", name="Both")).to_be_checked()
+    expect(host_score).to_have_text("0 pts+160 provisional")
+    accept.click()
+    assert commands[-1] == "accept_score"
+    phase = "round_complete"
+    awarded_points, provisional_points, provisional_choice = provisional_points, 0, None
+    project("state_update")
+    expect(accept).to_be_hidden()
+    expect(play_song).to_be_enabled()
+    expect(page.locator("#song-answer")).to_have_text(answer)
+    expect(page.locator("#round-detail")).to_contain_text("Awarded 160 pts.")
+    expect(host_score).to_have_text("160 pts")
+    expect(provisional).to_have_count(0)
+    controls.click()
+    expect(discard).to_be_visible()
+    back.click()
+
+    phase = "awaiting_reveal"
+    displayed_song = {"deck_position": 2, "artist": None, "title": None}
+    awarded_points = None
     termination_reason = "playback_timeout"
     project("state_update")
     expect(page.get_by_role("heading", name="Waiting for Reveal")).to_be_visible()
     expect(page.locator("#buzz-winner")).to_have_text("")
-    expect(page.locator("#round-detail")).to_have_text("The playback interval expired.")
+    expect(page.locator("#round-detail")).to_have_text("Nobody buzzed before time expired.")
     expect(page.locator("#song-answer")).to_have_text("")
-    expect(page.get_by_role("button", name="Reveal Answer")).to_have_count(0)
+    expect(reveal).to_be_enabled()
     expect(buzzer).to_be_disabled()
+    reveal.click()
+    assert commands[-1] == "reveal"
+    phase = "round_complete"
+    awarded_points = 0
+    displayed_song = {"deck_position": 2, "artist": "Timeout Artist", "title": "Timeout Song"}
+    project("state_update")
+    expect(page.locator("#song-answer")).to_have_text("Timeout Artist — Timeout Song")
+    expect(page.locator("#round-detail")).to_contain_text("0 pts awarded.")
+    expect(accept).to_be_hidden()
+    controls.click()
+    expect(discard).to_be_visible()
+    back.click()
+    deck_exhausted = True
+    project("state_update")
+    expect(page.get_by_role("button", name="Finish Game", exact=True)).to_be_enabled()
+    expect(play_song).to_be_hidden()
+    expect(page.locator("#song-position")).to_have_text("Song 2 of 3")
+    controls.click()
+    expect(discard).to_be_visible()
+    discard_dialog = page.get_by_role("dialog", name="Discard This Game?")
+    cancel_discard = discard_dialog.get_by_role("button", name="Cancel")
+    confirm_discard = discard_dialog.get_by_role("button", name="Discard Game")
+    before_discard = commands.copy()
+    discard.click()
+    expect(cancel_discard).to_be_focused()
+    page.mouse.move(0, 0)
+    expect(cancel_discard).to_have_css("background-color", "rgb(255, 209, 102)")
+    expect(confirm_discard).to_have_css("background-color", "rgb(20, 43, 89)")
+    expect(confirm_discard).to_have_css("border-top-color", "rgb(255, 209, 102)")
+    assert cancel_discard.bounding_box()["x"] < confirm_discard.bounding_box()["x"]
+    cancel_discard.click()
+    expect(discard_dialog).to_be_hidden()
+    expect(discard).to_be_focused()
+    assert commands == before_discard
+    back.click()
+    expect(page.locator("#song-answer")).to_have_text("Timeout Artist — Timeout Song")
+    expect(page.get_by_role("button", name="Finish Game", exact=True)).to_be_enabled()
     phase = "finished"
     project("state_update")
     expect(page.get_by_role("heading", name="Final Standings")).to_be_visible()
@@ -506,6 +771,8 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     expect(play_song).to_be_hidden()
     expect(page.locator("#lobby-toolbar")).to_be_hidden()
     displayed_song = None
+    awarded_points = None
+    deck_exhausted = False
     phase = "round_complete"
     project("state_update")
 
@@ -552,6 +819,15 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
         "play_song",
         "acknowledge_audio_preparation_failure",
         "buzz",
+        "reveal",
+        "select_score",
+        "select_score",
+        "select_score",
+        "select_score",
+        "establish_identity",
+        "reconnect",
+        "accept_score",
+        "reveal",
         "establish_identity",
         "reconnect",
         "buzz",
@@ -561,6 +837,7 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     controls.click()
     expect(player_heading).to_be_visible()
     expect(admin_heading).to_have_count(0)
+    expect(discard).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth") == width
     expect(page.get_by_role("button", name="Change Player")).to_be_enabled()
     page.evaluate("""() => {
@@ -623,6 +900,21 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     expect(status).to_have_text("Not connected")
     expect(page.get_by_role("button", name="Connect to Game")).to_be_focused()
     expect(back).to_be_hidden()
+
+    is_songmaster = True
+    deck_exhausted = True
+    page.get_by_role("button", name="Connect to Game").click()
+    expect(page.get_by_role("button", name="Finish Game", exact=True)).to_be_enabled()
+    controls.click()
+    before_discard = commands.copy()
+    discard.click()
+    expect(cancel_discard).to_be_focused()
+    assert commands == before_discard
+    confirm_discard.click()
+    expect(discard_dialog).to_be_hidden()
+    expect(page.get_by_role("heading", name="Create a New Game")).to_be_visible()
+    expect(back).to_be_hidden()
+    assert commands == [*before_discard, "cancel_game"]
     page.close()
 
 

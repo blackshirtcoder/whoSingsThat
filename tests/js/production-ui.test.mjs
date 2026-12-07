@@ -275,8 +275,8 @@ test("lobby presentation derives role and connection states but omits secret rou
   assert.equal(contestant.isSongmaster, false);
   assert.equal(contestant.songmasterName, "Alice");
   assert.deepEqual(contestant.participants, [
-    { publicParticipantId: "alice-public-id", displayName: "Alice", connected: true, isSongmaster: true, isSelf: false, musicOutputReady: true, committedScore: undefined },
-    { publicParticipantId: "bob-public-id", displayName: "Bob", connected: false, isSongmaster: false, isSelf: true, musicOutputReady: false, committedScore: undefined },
+    { publicParticipantId: "alice-public-id", displayName: "Alice", connected: true, isSongmaster: true, isSelf: false, musicOutputReady: true, committedScore: undefined, provisionalScore: null },
+    { publicParticipantId: "bob-public-id", displayName: "Bob", connected: false, isSongmaster: false, isSelf: true, musicOutputReady: false, committedScore: undefined, provisionalScore: null },
   ]);
   assert.doesNotMatch(JSON.stringify(contestant), /Secret|answer|private-game-id/);
   assert.equal(contestant.canSelectPlaylists, false);
@@ -327,7 +327,10 @@ test("Controls entry depends on phase, with identity and setup actions gated by 
         participants: [],
         recipient: {
           is_songmaster: isSongmaster,
-          available_songmaster_operations: state === "lobby" ? ["select_playlist", "cancel_game"] : [],
+          available_songmaster_operations: {
+            lobby: ["select_playlist", "cancel_game"],
+            round_complete: ["cancel_game"],
+          }[state] ?? [],
         },
       });
       const safePhase = ["lobby", "round_complete"].includes(state);
@@ -336,7 +339,7 @@ test("Controls entry depends on phase, with identity and setup actions gated by 
       assert.equal(model.canChangePlayer, safePhase && !isSongmaster);
       assert.equal(model.canInvite, safePhase && isSongmaster);
       assert.equal(model.canSelectPlaylists, isSongmaster && state === "lobby");
-      assert.equal(model.canCancel, isSongmaster && state === "lobby");
+      assert.equal(model.canCancel, isSongmaster && safePhase);
     }
   }
 });
@@ -472,11 +475,21 @@ test("lobby and gameplay share projected roster order, identities, and committed
   const gameplay = buildLobbyModel(state).roster;
   assert.deepEqual(lobby, gameplay);
   assert.deepEqual(lobby, [
-    { publicParticipantId: "guest", displayName: "gUESt", committedScore: 20,
+    { publicParticipantId: "guest", displayName: "gUESt", committedScore: 20, provisionalScore: null,
       connected: false, isSongmaster: false, isSelf: false, musicOutputReady: false },
-    { publicParticipantId: "host", displayName: "hOST", committedScore: 12,
+    { publicParticipantId: "host", displayName: "hOST", committedScore: 12, provisionalScore: null,
       connected: true, isSongmaster: true, isSelf: true, musicOutputReady: true },
   ]);
+  const scoring = buildLobbyModel({
+    ...state,
+    state: "scoring",
+    current_round: { provisional_scoring_choice: "both", buzzer_public_participant_id: "host" },
+    participants: [{ ...state.participants[0], provisional_score: 78 }, state.participants[1]],
+    scoreboard_order: ["host", "guest"],
+  }).roster;
+  assert.equal(scoring[0].committedScore, 12);
+  assert.equal(scoring[0].provisionalScore, 78);
+  assert.equal(scoring[1].provisionalScore, null);
 });
 
 test("gameplay keeps displayed song separate from the deck pointer", () => {
@@ -570,11 +583,66 @@ test("answer stays hidden and only a projected buzz outcome has a winner and tim
   });
   assert.equal(timeout.phase, "Waiting for Reveal");
   assert.equal(timeout.buzzWinner, "");
-  assert.equal(timeout.status, "The playback interval expired.");
+  assert.equal(timeout.status, "Nobody buzzed before time expired.");
   assert.equal(timeout.songAnswer, "");
   const playing = buildGameplayModel({ ...state, state: "playing" });
   assert.equal(playing.buzzWinner, "");
   assert.equal(playing.songAnswer, "");
+});
+
+test("reveal and scoring actions follow the projected role, round and choice", () => {
+  const host = {
+    ...buzzProjection.recipient,
+    is_songmaster: true,
+    available_songmaster_operations: ["reveal", "select_score", "accept_score"],
+  };
+  const round = {
+    round_id: "actual-round",
+    termination_reason: "buzz",
+    buzzer_public_participant_id: "host",
+    buzz_elapsed_seconds: 4.267,
+  };
+  const state = {
+    ...buzzProjection, state: "awaiting_reveal", current_round: round, recipient: host,
+    deck: { original_size: 3 },
+    displayed_song: { deck_position: 1, artist: "The Artist", title: "The Title" },
+  };
+  assert.equal(buildGameplayModel(state).revealRoundId, "actual-round");
+  assert.equal(buildGameplayModel(state).songAnswer, "");
+  assert.equal(buildGameplayModel({ ...state, recipient: buzzProjection.recipient }).revealRoundId, null);
+
+  const scoring = { ...state, state: "scoring" };
+  assert.equal(buildGameplayModel(scoring).songAnswer, "The Artist — The Title");
+  assert.equal(buildGameplayModel(scoring).revealRoundId, null);
+  assert.equal(buildGameplayModel(scoring).canAcceptScore, false);
+  for (const [choice, points] of [["artist", 43], ["title", 43], ["both", 130], ["neither", 0]]) {
+    const snapshot = {
+      ...scoring,
+      current_round: { ...round, provisional_scoring_choice: choice, provisional_points: points },
+    };
+    const view = buildGameplayModel(snapshot);
+    assert.equal(view.canAcceptScore, true);
+    assert.equal(view.scoringChoice, choice);
+    assert.equal(view.provisionalScore, `Provisional score: ${points} pts`);
+    const contestant = buildGameplayModel({ ...snapshot, recipient: buzzProjection.recipient });
+    assert.equal(contestant.scoringRoundId, null);
+    assert.equal(contestant.canAcceptScore, false);
+    assert.equal(contestant.provisionalScore, view.provisionalScore);
+  }
+});
+
+test("completed round is projected independently of the next deck position", () => {
+  const state = {
+    ...buzzProjection, state: "round_complete",
+    deck: { original_size: 3, next_position: 3 },
+    displayed_song: { deck_position: 1, artist: "The Artist", title: "The Title" },
+    current_round: { completed_result: { termination_reason: "playback_timeout", awarded_points: 0 } },
+  };
+  const timeout = buildGameplayModel(state);
+  assert.equal(timeout.songPosition, "Song 1 of 3");
+  assert.equal(timeout.songAnswer, "The Artist — The Title");
+  assert.match(timeout.status, /0 pts awarded/);
+  assert.equal(timeout.canAcceptScore, false);
 });
 
 function buzzApp() {

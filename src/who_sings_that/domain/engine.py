@@ -243,7 +243,7 @@ class UnauthorizedScoreCorrectionError(GameEngineError):
 
 
 class CancelGameNotAllowedError(GameEngineError):
-    """Raised when Cancel Game does not target the current lobby."""
+    """Raised when Cancel Game targets a stale game or disallowed state."""
 
 
 class UnauthorizedCancelGameError(GameEngineError):
@@ -438,12 +438,14 @@ class GameEngine:
         game_session_id: UUID,
         requesting_browser_token: str,
     ) -> None:
-        """Cancel an unstarted lobby directly into ``NO_GAME``."""
+        """Discard the current game directly into ``NO_GAME``."""
 
         self._reject_if_songmaster_recovery_active("Cancel Game")
 
-        if self._state is not GameState.LOBBY:
-            raise CancelGameNotAllowedError("Cancel Game is only allowed in LOBBY")
+        if self._state not in {GameState.LOBBY, GameState.ROUND_COMPLETE}:
+            raise CancelGameNotAllowedError(
+                "Cancel Game is only allowed in LOBBY or ROUND_COMPLETE"
+            )
         game = self._active_game
         if game is None or game.game_session_id != game_session_id:
             raise CancelGameNotAllowedError("Cancel Game targets a stale game")
@@ -455,7 +457,7 @@ class GameEngine:
             raise UnauthorizedCancelGameError(
                 "only the current connected Songmaster may cancel the game"
             )
-        self._validate_state_invariants(GameState.LOBBY)
+        self._validate_state_invariants(self._state)
 
         self._active_game = None
         self._transition_to(GameState.NO_GAME)

@@ -3,7 +3,7 @@ import {
   ToastMessageCenter,
   participantElement,
   playerNamePresentation,
-} from "/src/who_sings_that/web/static/production-ui.js?v=16";
+} from "/src/who_sings_that/web/static/production-ui.js?v=19";
 
 const fixture = document.querySelector("#fixture");
 const results = document.querySelector("#results");
@@ -450,13 +450,13 @@ async function checkSongmasterControls() {
   assertEqual(id("open-controls").hidden, true, "playing controls hidden");
   assertEqual(commands.length, 2, "back and warning dismissal sent no command");
   app.receiveState({ ...projection, state: "round_complete", recipient: {
-    ...projection.recipient, available_songmaster_operations: ["set_game_settings", "transfer_songmaster", "play_song"],
+    ...projection.recipient, available_songmaster_operations: ["set_game_settings", "transfer_songmaster", "play_song", "cancel_game"],
   } });
   assertEqual(id("open-controls").disabled, false, "between-round controls enabled");
   click("open-controls");
   assertEqual(id("back-to-game").textContent, "Back to Game", "between-round return label");
   assertEqual(id("playlist-controls").hidden, true, "playlist locked after Start Game");
-  assertEqual(id("discard-game").hidden, true, "discard stays lobby-only");
+  assertEqual(id("discard-game").hidden, false, "discard is available between songs");
 
   id("transfer-recipient").value = "guest";
   id("transfer-recipient").dispatchEvent(new Event("change"));

@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#142B59">
     <title>Who Sings That?</title>
     <link rel="icon" href="/favicon.ico" type="image/vnd.microsoft.icon">
-    <link rel="stylesheet" href="/static/production.css?v=16">
+    <link rel="stylesheet" href="/static/production.css?v=19">
   </head>
   <body>
     <main class="app-shell">
@@ -82,6 +82,19 @@
             <button id="acknowledge-preparation-failure" class="primary-button compact-button" type="button" aria-describedby="lobby-title" hidden>Skip This Song</button>
           </div>
           <button id="buzz" class="primary-button buzz-button" type="button" aria-describedby="round-status" disabled>Buzz In!</button>
+          <button id="reveal-answer" class="primary-button" type="button" hidden>Reveal Answer</button>
+          <fieldset id="scoring-controls" hidden disabled>
+            <legend>What did the player identify?</legend>
+            <div class="scoring-choices">
+              <label><input type="radio" name="score-choice" value="artist"> Artist Only</label>
+              <label><input type="radio" name="score-choice" value="title"> Title Only</label>
+              <label><input type="radio" name="score-choice" value="both"> Both</label>
+              <label><input type="radio" name="score-choice" value="neither"> Neither</label>
+            </div>
+            <p id="provisional-score" role="status"></p>
+            <button id="accept-score" class="primary-button" type="button" disabled>Accept Score</button>
+          </fieldset>
+          <p id="pending-score" class="card-detail" role="status" hidden></p>
         </section>
 
         <section id="game-setup" class="room-card" aria-labelledby="game-setup-title">
@@ -99,7 +112,10 @@
 
         <section id="room-players" class="scoreboard" aria-labelledby="players-title">
           <div class="participants-heading">
-            <h2 id="players-title">Players</h2>
+            <div class="scoreboard-title">
+              <h2 id="players-title">Players and Scores</h2>
+              <button id="scoring-guide-button" class="scoreboard-info" type="button" aria-label="How Scoring Works" aria-haspopup="dialog" aria-controls="scoring-guide"><span aria-hidden="true">ⓘ</span></button>
+            </div>
             <span id="participant-count">0 here</span>
           </div>
           <ul id="participant-list" class="participant-list"></ul>
@@ -239,6 +255,52 @@
       <button id="close-invite" class="primary-button" type="button" autofocus>Close</button>
     </dialog>
 
+    <dialog id="scoring-guide" class="sheet scoring-guide" aria-labelledby="scoring-guide-title">
+      <h2 id="scoring-guide-title">Scoring Guide</h2>
+      <section class="scoring-guide-panel" aria-labelledby="base-scores-title">
+        <h3 id="base-scores-title">Base Scores</h3>
+        <dl class="guide-base-scores">
+          <div><dt>Artist</dt><dd>20</dd></div>
+          <div><dt>Title</dt><dd>20</dd></div>
+          <div><dt>Both</dt><dd>60</dd></div>
+          <div><dt>Neither</dt><dd>0</dd></div>
+        </dl>
+      </section>
+      <section id="guide-multiplier" class="scoring-guide-panel" aria-labelledby="guide-multiplier-title" hidden>
+        <h3 id="guide-multiplier-title">Multiplier</h3>
+        <div class="guide-durations">
+          <span>Plateau <strong id="guide-plateau-duration"></strong></span>
+          <span>Ramp <strong id="guide-ramp-duration"></strong></span>
+        </div>
+        <svg class="guide-curve" viewBox="0 0 300 88" role="img" aria-labelledby="guide-curve-title guide-curve-description">
+          <title id="guide-curve-title">Speed multiplier over playback time</title>
+          <desc id="guide-curve-description">The multiplier stays at three during the plateau, then falls steadily to one during the ramp. A zero-length phase is omitted.</desc>
+          <g class="guide-curve-both">
+            <path class="guide-plateau-fill" d="M 6,12 H 108 V 80 H 6 Z"/>
+            <path class="guide-curve-line" d="M 6,12 H 108 L 294,80"/>
+            <text x="57" y="56" text-anchor="middle">3×</text>
+            <text x="294" y="62" text-anchor="end">1×</text>
+          </g>
+          <g class="guide-curve-plateau">
+            <path class="guide-plateau-fill" d="M 6,12 H 294 V 80 H 6 Z"/>
+            <path class="guide-curve-line" d="M 6,12 H 294"/>
+            <text x="150" y="56" text-anchor="middle">3×</text>
+          </g>
+          <g class="guide-curve-ramp">
+            <path class="guide-curve-line" d="M 6,12 L 294,80"/>
+            <text x="6" y="42">3×</text>
+            <text x="294" y="62" text-anchor="end">1×</text>
+          </g>
+        </svg>
+        <p class="guide-note">Playback time shown schematically.</p>
+      </section>
+      <p class="guide-formula">Score = Base × Multiplier</p>
+      <p class="guide-note">The final award drops any fractional points.</p>
+      <form method="dialog">
+        <button class="primary-button" type="submit" autofocus>Close</button>
+      </form>
+    </dialog>
+
     <dialog id="no-audio-target" class="sheet" aria-labelledby="no-audio-target-title" aria-describedby="no-audio-target-detail">
       <h2 id="no-audio-target-title">No Music Output Ready</h2>
       <p id="no-audio-target-detail">Enable and confirm music output on at least one connected device before playing a song.</p>
@@ -249,6 +311,6 @@
 
     <audio id="mystery-audio" preload="auto" hidden></audio>
     <audio id="output-check-audio" preload="auto" hidden></audio>
-    <script type="module" src="/static/production.js?v=16"></script>
+    <script type="module" src="/static/production.js?v=19"></script>
   </body>
 </html>

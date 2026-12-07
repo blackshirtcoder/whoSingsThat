@@ -487,6 +487,21 @@ def _round_status(
         # These fields are copied only after the authoritative reveal transition.
         result["artist"] = game.displayed_artist
         result["title"] = game.displayed_title
+    completed = game.last_completed_round
+    if (
+        state in {GameState.ROUND_COMPLETE, GameState.AUDIO_PREPARING}
+        and completed is not None
+        and completed.active_round.original_deck_position == game.displayed_deck_position
+    ):
+        winner = completed.termination.winning_browser_token
+        result["completed_result"] = {
+            "termination_reason": completed.termination.reason.value,
+            "buzzer_public_participant_id": (
+                None if winner is None else str(public_ids[winner])
+            ),
+            "buzz_elapsed_seconds": completed.termination.buzz_elapsed_seconds,
+            "awarded_points": completed.awarded_points,
+        }
     if game.last_voided_round is not None:
         voided = game.last_voided_round
         lost = voided.lost_playback_client_browser_token
@@ -533,7 +548,7 @@ def _songmaster_operations(
                 operations.append("start_game")
     if state is GameState.ROUND_COMPLETE:
         operations.extend(
-            ("play_song", "set_game_settings", "transfer_songmaster")
+            ("play_song", "set_game_settings", "transfer_songmaster", "cancel_game")
         )
         if not game.deck_exhausted:
             operations.append("end_game")

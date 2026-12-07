@@ -1,8 +1,8 @@
-import { AudioCommandRouter } from "./audio-protocol.js?v=16";
-import { BrowserAudioPlayer } from "./audio-player.js?v=16";
-import { MusicOutputWorkflow } from "./music-output.js?v=16";
-import { NotificationSoundManager } from "./notification-sounds.js?v=16";
-import { CommandError, WstSocketClient } from "./socket-client.js?v=16";
+import { AudioCommandRouter } from "./audio-protocol.js?v=19";
+import { BrowserAudioPlayer } from "./audio-player.js?v=19";
+import { MusicOutputWorkflow } from "./music-output.js?v=19";
+import { NotificationSoundManager } from "./notification-sounds.js?v=19";
+import { CommandError, WstSocketClient } from "./socket-client.js?v=19";
 
 const ACTION_SOUNDS = Object.freeze({
   connect: "connected",
@@ -160,6 +160,9 @@ export function buildLobbyModel(state, playlistCatalog = []) {
   if (!state?.active || !state.recipient || !Array.isArray(state.participants)) return null;
   const recipientId = state.recipient.public_participant_id;
   const operations = new Set(state.recipient.available_songmaster_operations ?? []);
+  const round = state.current_round;
+  const provisionalWinner = state.state === "scoring" && scoringChoices.has(round?.provisional_scoring_choice)
+    ? round.buzzer_public_participant_id : null;
   const participants = state.participants.map((participant) => ({
     publicParticipantId: participant.public_participant_id,
     displayName: safeName(participant.display_name, "Player"),
@@ -168,9 +171,11 @@ export function buildLobbyModel(state, playlistCatalog = []) {
     isSelf: participant.public_participant_id === recipientId,
     musicOutputReady: participant.music_output_ready === true,
     committedScore: participant.committed_score,
+    provisionalScore: participant.public_participant_id === provisionalWinner
+      ? participant.provisional_score ?? null : null,
   }));
   const byId = new Map(participants.map((player) => [player.publicParticipantId, player]));
-  // The server orders ties by join order for display. D4a shows committed totals.
+  // The server orders ties by join order for display.
   const roster = (state.scoreboard_order ?? []).map((id) => byId.get(id)).filter(Boolean);
   const songmaster = participants.find((participant) => participant.isSongmaster);
   const catalogById = new Map(
@@ -238,6 +243,8 @@ export function buildLobbyModel(state, playlistCatalog = []) {
   };
 }
 
+const scoringChoices = new Set(["artist", "title", "both", "neither"]);
+
 export function buildGameplayModel(state) {
   const song = state.displayed_song;
   const round = state.current_round;
@@ -263,34 +270,55 @@ export function buildGameplayModel(state) {
     ? round.preparation_id : null;
   const isPlaying = state.state === "playing";
   const isAwaitingReveal = state.state === "awaiting_reveal";
+  const isScoring = state.state === "scoring";
+  const revealRoundId = canControl && isAwaitingReveal && operations.includes("reveal")
+    ? round?.round_id ?? null : null;
+  const scoringRoundId = canControl && isScoring && operations.includes("select_score")
+    ? round?.round_id ?? null : null;
+  const scoringChoice = isScoring && scoringChoices.has(round?.provisional_scoring_choice)
+    ? round.provisional_scoring_choice : null;
+  const canAcceptScore = !!scoringRoundId && !!scoringChoice && operations.includes("accept_score");
   const buzzRoundId = state.active === true && isPlaying && state.game_session_id
     && recipient?.public_participant_id && recipient.has_authoritative_connection === true
     && recipient.eligible_to_buzz === true ? round?.round_id ?? null : null;
-  const winner = isAwaitingReveal && round?.termination_reason === "buzz"
-    && round.buzzer_public_participant_id
+  const completed = state.state === "round_complete" ? round?.completed_result : null;
+  const outcome = isAwaitingReveal || isScoring ? round : completed;
+  const winner = outcome?.termination_reason === "buzz"
     ? state.participants?.find(
-      (participant) => participant.public_participant_id === round.buzzer_public_participant_id,
+      (participant) => participant.public_participant_id === outcome.buzzer_public_participant_id,
     ) : null;
-  const elapsed = round?.buzz_elapsed_seconds;
+  const elapsed = outcome?.buzz_elapsed_seconds;
+  const buzzTime = winner && Number.isFinite(elapsed) ? `Buzz time: ${elapsed.toFixed(2)} seconds` : "";
   const statuses = {
     round_complete: "Waiting for the Songmaster.",
     audio_preparing: preparationFailed ? "Waiting for the Songmaster." : "Getting music output ready.",
     playing: recipient?.has_authoritative_connection !== true ? "Waiting for a current connection."
       : (buzzRoundId ? "" : "You’re ineligible to buzz this round."),
-    awaiting_reveal: winner && Number.isFinite(elapsed)
-      ? `Buzz time: ${elapsed.toFixed(2)} seconds`
-      : (round?.termination_reason === "playback_timeout" ? "The playback interval expired." : "Playback has stopped."),
+    awaiting_reveal: buzzTime
+      || (round?.termination_reason === "playback_timeout" ? "Nobody buzzed before time expired." : "Playback has stopped."),
+    scoring: buzzTime,
   };
   const showAnswer = !isPlaying && !isAwaitingReveal;
   return {
     phase,
     finished: state.state === "finished",
     canPlay,
+    playLabel: state.deck?.exhausted ? "Finish Game" : "Play Song",
     failedPreparationId,
     buzzRoundId,
+    isScoring,
+    revealRoundId,
+    scoringRoundId,
+    scoringChoice,
+    canAcceptScore,
+    provisionalScore: scoringChoice ? `Provisional score: ${round.provisional_points} pts`
+      : (isScoring ? "Waiting for the Songmaster to select a score." : ""),
     buzzWinner: winner ? `${winner.display_name} buzzed first!` : "",
-    status: canPlay || failedPreparationId || state.suspended_for_songmaster_recovery
-      ? "" : (statuses[state.state] ?? ""),
+    status: completed
+      ? (winner ? `Awarded ${completed.awarded_points} pts. ${buzzTime}`.trim()
+        : "Nobody buzzed before time expired. 0 pts awarded.")
+      : (canPlay || failedPreparationId || state.suspended_for_songmaster_recovery
+        ? "" : (statuses[state.state] ?? "")),
     songPosition: song ? `Song ${song.deck_position} of ${state.deck.original_size}` : "",
     songAnswer: showAnswer && song?.artist && song?.title ? `${song.artist} — ${song.title}` : "",
   };
@@ -365,6 +393,7 @@ export class ProductionApp {
     this.controlsOpen = false;
     this.pendingCommand = null;
     this.pendingBuzz = null;
+    this.pendingScoreSelection = null;
     this.eligibilityWarning = null;
     this.pendingConfirmation = null;
     this.runningConfirmation = null;
@@ -393,6 +422,7 @@ export class ProductionApp {
       onProtocolIssue: (message) => this.showError(message),
       onConnectionLost: () => {
         this.pendingBuzz = null;
+        this.pendingScoreSelection = null;
         this.closeSettings();
         this.dismissEligibilityWarning();
         this.projection = null;
@@ -470,6 +500,22 @@ export class ProductionApp {
     this.elements.inviteDialog.addEventListener("keydown", (event) => {
       if (event.key === "Tab") event.preventDefault();
     });
+    const { scoringGuideButton, scoringGuide } = this.elements;
+    scoringGuideButton.addEventListener("click", () => scoringGuide.showModal());
+    scoringGuide.addEventListener("close", () => {
+      if (!scoringGuide.open && !this.elements.lobbyView.hidden) scoringGuideButton.focus();
+    });
+    scoringGuide.addEventListener("keydown", (event) => {
+      // Close is the dialog's only interactive control.
+      if (event.key === "Tab") event.preventDefault();
+    });
+    scoringGuide.addEventListener("click", (event) => {
+      if (event.target !== scoringGuide) return;
+      const { left, right, top, bottom } = scoringGuide.getBoundingClientRect();
+      if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) {
+        scoringGuide.close();
+      }
+    });
     this.elements.backToGame.addEventListener("click", () => this.returnToGame());
     this.elements.playlistSearch.addEventListener("input", () => {
       this.elements.playlistOptions.scrollTop = 0;
@@ -490,6 +536,11 @@ export class ProductionApp {
     this.elements.startGame.addEventListener("click", () => { void this.startGame(); });
     this.elements.playSong.addEventListener("click", () => { void this.playSong(); });
     this.elements.buzz.addEventListener("click", () => { void this.buzzIn(); });
+    this.elements.revealAnswer.addEventListener("click", () => { void this.revealAnswer(); });
+    this.elements.scoringControls.addEventListener("change", (event) => {
+      void this.selectScore(event.target.value);
+    });
+    this.elements.acceptScore.addEventListener("click", () => { void this.acceptScore(); });
     this.elements.acknowledgePreparationFailure.addEventListener("click", () => {
       void this.acknowledgePreparationFailure();
     });
@@ -524,6 +575,13 @@ export class ProductionApp {
       || state.current_round?.round_id !== this.projection?.current_round?.round_id
       || state.recipient?.has_authoritative_connection !== true) {
       this.pendingBuzz = null;
+    }
+    if (this.pendingScoreSelection) {
+      const { scoringRoundId, scoringChoice } = buildGameplayModel(state);
+      if (membershipChanged || scoringRoundId !== this.pendingScoreSelection.roundId
+        || scoringChoice === this.pendingScoreSelection.choice) {
+        this.pendingScoreSelection = null;
+      }
     }
     const leavingControls = (this.controlsOpen || this.selectingPlayer) && (
       membershipChanged || !model?.canOpenControls
@@ -581,6 +639,9 @@ export class ProductionApp {
     else if (this.projection) this.renderRoom();
     this.renderOutputSheet();
     this.renderEligibilityWarning();
+    if (this.elements.scoringGuide.open && this.elements.lobbyView.hidden) {
+      this.elements.scoringGuide.close();
+    }
     if (this.elements.inviteDialog.open && (
       this.elements.lobbyView.hidden || this.elements.invitePlayers.disabled
     )) this.closeInvitation();
@@ -700,9 +761,11 @@ export class ProductionApp {
       const { playSong, acknowledgePreparationFailure, buzz, buzzWinner, roundDetail } = this.elements;
       playSong.hidden = !gameplay.canPlay;
       playSong.disabled = !gameplay.canPlay || this.pendingCommand !== null;
+      playSong.textContent = gameplay.playLabel;
       acknowledgePreparationFailure.hidden = !gameplay.failedPreparationId;
       acknowledgePreparationFailure.disabled = !gameplay.failedPreparationId || this.pendingCommand !== null;
       buzz.disabled = !gameplay.buzzRoundId || !this.socket.connected || this.pendingBuzz !== null;
+      buzz.hidden = gameplay.isScoring;
       const status = gameplay.buzzRoundId && this.pendingBuzz ? "Sending buzz…" : gameplay.status;
       if (buzzWinner.textContent !== gameplay.buzzWinner) buzzWinner.textContent = gameplay.buzzWinner;
       if (roundDetail.textContent !== status) roundDetail.textContent = status;
@@ -710,6 +773,7 @@ export class ProductionApp {
       this.elements.songPosition.textContent = gameplay.songPosition;
       this.elements.songAnswer.textContent = gameplay.songAnswer;
       this.elements.songAnswer.hidden = !gameplay.songAnswer;
+      this.renderScoring(gameplay);
     } else {
       this.elements.waitingTitle.textContent = model.isSongmaster ? "Set Up the Game" : `Waiting for ${model.songmasterName}`;
       this.elements.waitingDetail.textContent = model.isSongmaster
@@ -721,10 +785,43 @@ export class ProductionApp {
     this.elements.settingOffset.textContent = formatUnit(model.settings.playbackOffsetSeconds, "s");
     this.elements.settingDuration.textContent = formatUnit(model.settings.playbackDurationSeconds, "s");
     this.elements.settingPlateau.textContent = formatUnit(model.settings.speedBonusPlateauPercent, "%");
-    this.elements.playersTitle.textContent = gameplay?.finished ? "Final Standings"
-      : (gameplay ? "Players and Scores" : "Players");
+    this.elements.playersTitle.textContent = gameplay?.finished ? "Final Standings" : "Players and Scores";
+    this.renderScoringGuide(model.settings);
     this.renderParticipants(model.roster);
     this.renderSongmasterActions(model);
+  }
+
+  renderScoringGuide({ playbackDurationSeconds: duration, speedBonusPlateauPercent }) {
+    const { guideMultiplier, guidePlateauDuration, guideRampDuration } = this.elements;
+    // The settings projection serializes the authoritative Decimal as a string.
+    const percent = Number(speedBonusPlateauPercent);
+    const hasSettings = Number.isFinite(duration) && Number.isFinite(percent);
+    guideMultiplier.hidden = !hasSettings;
+    if (!hasSettings) return;
+    const plateau = duration * (percent / 100);
+    guidePlateauDuration.textContent = `${plateau.toFixed(2)}s`;
+    guideRampDuration.textContent = `${(duration - plateau).toFixed(2)}s`;
+    guideMultiplier.dataset.curve = percent === 100 ? "plateau" : percent === 0 ? "ramp" : "both";
+  }
+
+  renderScoring(gameplay) {
+    const { revealAnswer, scoringControls, provisionalScore, pendingScore, acceptScore } = this.elements;
+    const commandPending = this.pendingCommand !== null || this.pendingScoreSelection !== null;
+    revealAnswer.hidden = !gameplay.revealRoundId;
+    revealAnswer.disabled = commandPending;
+    scoringControls.hidden = !gameplay.scoringRoundId;
+    scoringControls.disabled = !gameplay.scoringRoundId;
+    acceptScore.disabled = commandPending || !gameplay.canAcceptScore;
+    for (const choice of scoringControls.querySelectorAll("input")) {
+      choice.checked = choice.value === gameplay.scoringChoice;
+    }
+    provisionalScore.textContent = gameplay.scoringRoundId
+      ? (gameplay.scoringChoice ? gameplay.provisionalScore : "Select a choice to preview the score.")
+      : "";
+    pendingScore.hidden = !!gameplay.scoringRoundId || !gameplay.provisionalScore;
+    if (pendingScore.textContent !== gameplay.provisionalScore) {
+      pendingScore.textContent = gameplay.provisionalScore;
+    }
   }
 
   async evaluateEnteredName() {
@@ -1166,6 +1263,43 @@ export class ProductionApp {
       { preparation_id: preparationId }, { quiet: true });
   }
 
+  async revealAnswer() {
+    if (!this.socket.connected || !this.projection || this.elements.lobbyView.hidden) return;
+    const roundId = buildGameplayModel(this.projection).revealRoundId;
+    if (!roundId) return;
+    await this.runCommand("reveal", "reveal", { round_id: roundId }, { quiet: true });
+  }
+
+  async selectScore(choice) {
+    if (!this.socket.connected || !this.projection || this.elements.lobbyView.hidden) return;
+    const gameplay = buildGameplayModel(this.projection);
+    if (this.pendingCommand !== null || this.pendingScoreSelection) {
+      this.renderScoring(gameplay);
+      return;
+    }
+    const roundId = gameplay.scoringRoundId;
+    if (!roundId || !scoringChoices.has(choice) || choice === gameplay.scoringChoice) return;
+    const selection = { choice, roundId };
+    this.pendingScoreSelection = selection;
+    const result = await this.runCommand("select_score", "select_score",
+      { round_id: roundId, scoring_choice: choice }, { quiet: true });
+    // A command result can arrive before its state update. Keep acceptance
+    // disabled until the new choice and award are visible in the projection.
+    if (!result && this.pendingScoreSelection === selection) {
+      this.pendingScoreSelection = null;
+      this.render();
+    }
+  }
+
+  async acceptScore() {
+    if (!this.socket.connected || !this.projection || this.elements.lobbyView.hidden || this.pendingScoreSelection) return;
+    const gameplay = buildGameplayModel(this.projection);
+    if (!gameplay.canAcceptScore) return;
+    await this.runCommand("accept_score", "accept_score", {
+      round_id: gameplay.scoringRoundId, scoring_choice: gameplay.scoringChoice,
+    }, { quiet: true });
+  }
+
   confirmDisconnect() {
     const model = buildLobbyModel(this.projection, this.playlistCatalog);
     if (!this.controlsOpen || !this.socket.connected || !model?.canOpenControls) return;
@@ -1377,10 +1511,13 @@ export function participantElement(documentImpl, participant) {
     textElement(documentImpl, "span", presentation.connectionClass, presentation.connection),
   );
   copy.append(name, state);
-  item.append(
-    copy,
-    textElement(documentImpl, "span", "participant-score", `${participant.committedScore} pts`),
-  );
+  const score = textElement(documentImpl, "span", "participant-score",
+    `${participant.committedScore} pts`);
+  if (participant.provisionalScore != null) {
+    score.append(textElement(documentImpl, "span", "participant-provisional",
+      `+${participant.provisionalScore} provisional`));
+  }
+  item.append(copy, score);
   return item;
 }
 
@@ -1429,6 +1566,9 @@ function collectElements(documentImpl) {
     musicStatus: get("music-status"), musicStatusWarning: get("music-status-warning"), musicStatusReady: get("music-status-ready"), musicToggle: get("music-toggle"), musicAction: get("music-action"),
     lobbyToolbar: get("lobby-toolbar"), openControls: get("open-controls"),
     controlsView: get("controls-view"), backToGame: get("back-to-game"), songmasterControls: get("songmaster-controls"),
+    scoringGuideButton: get("scoring-guide-button"), scoringGuide: get("scoring-guide"),
+    guideMultiplier: get("guide-multiplier"), guidePlateauDuration: get("guide-plateau-duration"),
+    guideRampDuration: get("guide-ramp-duration"),
     invitePlayers: get("invite-players"), inviteDialog: get("invite-dialog"),
     inviteQr: get("invite-qr"), closeInvite: get("close-invite"),
     playlistSearch: get("playlist-search"), playlistStatus: get("playlist-status"), playlistLocked: get("playlist-locked"),
@@ -1436,6 +1576,8 @@ function collectElements(documentImpl) {
     editSettings: get("edit-settings"), settingOffset: get("setting-offset"), settingDuration: get("setting-duration"), settingPlateau: get("setting-plateau"),
     gameplayPanel: get("gameplay-panel"), displayedSong: get("displayed-song"), songPosition: get("song-position"), songAnswer: get("song-answer"),
     buzzWinner: get("buzz-winner"), roundDetail: get("round-detail"), buzz: get("buzz"),
+    revealAnswer: get("reveal-answer"), scoringControls: get("scoring-controls"),
+    provisionalScore: get("provisional-score"), pendingScore: get("pending-score"), acceptScore: get("accept-score"),
     playSong: get("play-song"), acknowledgePreparationFailure: get("acknowledge-preparation-failure"),
     noAudioTarget: get("no-audio-target"),
     waitingCard: get("waiting-card"), gameSetup: get("game-setup"), playersTitle: get("players-title"),
