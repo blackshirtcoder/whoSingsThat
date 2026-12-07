@@ -186,6 +186,7 @@ def round_complete_engine(
     )
     engine.create_game("songmaster-token", "Songmaster")
     engine.join_game("player-token", "Player")
+    engine.set_audio_preference("songmaster-token", True)
     engine.set_browser_audio_capability("songmaster-token", True)
     engine.select_playlist("songmaster-token", resolved_playlist())
     engine.start_game("songmaster-token")

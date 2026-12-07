@@ -1,8 +1,8 @@
-import { AudioCommandRouter } from "./audio-protocol.js?v=14";
-import { BrowserAudioPlayer } from "./audio-player.js?v=14";
-import { MusicOutputWorkflow } from "./music-output.js?v=14";
-import { NotificationSoundManager } from "./notification-sounds.js?v=14";
-import { CommandError, WstSocketClient } from "./socket-client.js?v=14";
+import { AudioCommandRouter } from "./audio-protocol.js?v=16";
+import { BrowserAudioPlayer } from "./audio-player.js?v=16";
+import { MusicOutputWorkflow } from "./music-output.js?v=16";
+import { NotificationSoundManager } from "./notification-sounds.js?v=16";
+import { CommandError, WstSocketClient } from "./socket-client.js?v=16";
 
 const ACTION_SOUNDS = Object.freeze({
   connect: "connected",
@@ -198,7 +198,7 @@ export function buildLobbyModel(state, playlistCatalog = []) {
   const musicReady = musicEnabled && state.recipient.browser_audio_usable === true;
   const isLobby = state.state === "lobby";
   const isSongmaster = state.recipient.is_songmaster === true;
-  const canOpenPlayerControls = isLobby || state.state === "round_complete";
+  const canOpenControls = isLobby || state.state === "round_complete";
   let startReadiness = "Ready to start.";
   if (selectedIds.length === 0) startReadiness = "Select one playlist.";
   else if (!operations.has("start_game")) startReadiness = "No songs are long enough for the current playback duration.";
@@ -226,10 +226,9 @@ export function buildLobbyModel(state, playlistCatalog = []) {
     },
     musicEnabled,
     musicReady,
-    canOpenPlayerControls,
-    canChangePlayer: canOpenPlayerControls && !isSongmaster,
-    canOpenControls: isSongmaster && canOpenPlayerControls,
-    canChangeMusic: canOpenPlayerControls,
+    canOpenControls,
+    canChangePlayer: canOpenControls && !isSongmaster,
+    canChangeMusic: canOpenControls,
     canEditSettings: isSongmaster && operations.has("set_game_settings"),
     canSelectPlaylists: isSongmaster && isLobby && operations.has("select_playlist"),
     canStart: isSongmaster && operations.has("start_game") && selectedIds.length > 0,
@@ -307,6 +306,9 @@ export function validateSettingsProposal(values) {
   if (!/^[1-9]\d*$/.test(durationText)) {
     return { error: "Playback duration must be a positive whole number of seconds." };
   }
+  if (![offsetText, durationText].every((value) => Number.isSafeInteger(Number(value)))) {
+    return { error: "Enter offset and duration values this browser can represent exactly." };
+  }
   const plateau = Number(plateauText);
   if (plateauText === "" || !Number.isFinite(plateau) || plateau < 0 || plateau > 100) {
     return { error: "Speed-bonus plateau must be from 0 through 100 percent." };
@@ -360,12 +362,13 @@ export class ProductionApp {
     this.playlistCatalog = [];
     this.playlistsLoaded = false;
     this.playlistsLoading = false;
-    this.controlsGameId = null;
-    this.playerControlsOpen = false;
+    this.controlsOpen = false;
     this.pendingCommand = null;
     this.pendingBuzz = null;
     this.eligibilityWarning = null;
     this.pendingConfirmation = null;
+    this.runningConfirmation = null;
+    this.factoryRequest = null;
     this.outputState = { state: "idle", pending: false, playbackStarted: false };
     this.selectingPlayer = false;
     this.nameEvaluation = null;
@@ -393,8 +396,7 @@ export class ProductionApp {
         this.closeSettings();
         this.dismissEligibilityWarning();
         this.projection = null;
-        this.controlsGameId = null;
-        this.playerControlsOpen = false;
+        this.controlsOpen = false;
         this.resetPlayerSelection();
         this.output.reset();
         this.render();
@@ -427,11 +429,7 @@ export class ProductionApp {
 
   start() {
     this.elements.connect.addEventListener("click", () => { this.clearMessages(); void this.actions.connect(); });
-    this.elements.disconnect.addEventListener("click", () => {
-      this.clearMessages();
-      this.socket.disconnect();
-      this.elements.connect.focus();
-    });
+    this.elements.disconnect.addEventListener("click", () => this.confirmDisconnect());
     this.elements.membershipForm.addEventListener("submit", (event) => {
       event.preventDefault();
       this.clearMessages();
@@ -439,26 +437,15 @@ export class ProductionApp {
       void this.completeMembershipSelection(name);
     });
     this.elements.displayName.addEventListener("input", () => { void this.evaluateEnteredName(); });
-    this.elements.playerControls.addEventListener("click", () => {
-      const model = buildLobbyModel(this.projection, this.playlistCatalog);
-      if (!model?.canOpenPlayerControls || !this.socket.connected) return;
-      this.playerControlsOpen = true;
-      this.render();
-      this.elements.playerControlsBack.focus();
-    });
-    this.elements.playerControlsBack.addEventListener("click", () => {
-      this.playerControlsOpen = false;
-      this.render();
-      this.elements.playerControls.focus();
-    });
     this.elements.changePlayer.addEventListener("click", () => this.beginPlayerChange());
     this.elements.cancelPlayerSelection.addEventListener("click", () => this.cancelPlayerChange());
-    this.elements.soundToggle.addEventListener("click", () => this.toggleSounds());
+    this.elements.soundToggle.addEventListener("change", () => this.toggleSounds());
     this.elements.retrySound.addEventListener("click", () => {
       this.elements.soundIssue.hidden = true;
       void this.sounds.retryFromUserGesture();
     });
-    this.elements.musicAction.addEventListener("click", () => this.changeMusicOutput());
+    this.elements.musicToggle.addEventListener("change", () => this.changeMusicOutput());
+    this.elements.musicAction.addEventListener("click", () => this.testSpeaker());
     this.elements.outputCheckSheet.addEventListener("keydown", (event) => {
       if (event.key !== "Tab") return;
       const actions = [this.elements.heardOutput, this.elements.replayOutput, this.elements.cancelOutput]
@@ -473,7 +460,7 @@ export class ProductionApp {
     this.elements.heardOutput.addEventListener("click", () => { void this.output.confirmHeard(); });
     this.elements.replayOutput.addEventListener("click", () => this.output.replay());
     this.elements.cancelOutput.addEventListener("click", () => { void this.output.cancel(); });
-    this.elements.smControls.addEventListener("click", () => this.openControls());
+    this.elements.openControls.addEventListener("click", () => this.openControls());
     this.elements.invitePlayers.addEventListener("click", () => this.openInvitation());
     this.elements.closeInvite.addEventListener("click", () => this.closeInvitation());
     this.elements.inviteDialog.addEventListener("cancel", (event) => {
@@ -494,6 +481,7 @@ export class ProductionApp {
       this.closeSettings();
       this.elements.editSettings.focus();
     });
+    this.elements.restoreSettings.addEventListener("click", () => { void this.restoreFactorySettings(); });
     this.elements.settingsForm.addEventListener("submit", (event) => {
       event.preventDefault();
       void this.submitSettings();
@@ -513,6 +501,11 @@ export class ProductionApp {
     this.elements.confirmCancel.addEventListener("click", () => this.closeConfirmation());
     this.elements.confirmAction.addEventListener("click", () => { void this.runConfirmation(); });
     this.elements.confirmSheet.addEventListener("keydown", (event) => this.handleConfirmationKey(event));
+    this.elements.confirmSheet.addEventListener("click", (event) => {
+      if (event.target === this.elements.confirmSheet && this.pendingConfirmation?.dismissOnBackdrop) {
+        this.closeConfirmation();
+      }
+    });
     globalThis.window?.addEventListener("pagehide", () => this.socket.disconnect(), { once: true });
     this.renderSoundPreference();
     this.render();
@@ -532,18 +525,24 @@ export class ProductionApp {
       || state.recipient?.has_authoritative_connection !== true) {
       this.pendingBuzz = null;
     }
-    const leavingPlayerView = (this.playerControlsOpen || this.selectingPlayer) && (
-      membershipChanged || !model?.canOpenPlayerControls || (this.selectingPlayer && !model.canChangePlayer)
+    const leavingControls = (this.controlsOpen || this.selectingPlayer) && (
+      membershipChanged || !model?.canOpenControls
     );
-    if (leavingPlayerView) {
-      this.playerControlsOpen = false;
+    const gainedPlaylistAccess = model?.canSelectPlaylists && !this.projection?.recipient?.is_songmaster;
+    const lostSongmaster = this.controlsOpen && this.projection?.recipient?.is_songmaster === true
+      && !model?.isSongmaster;
+    const focusInSongmasterControls = lostSongmaster && (
+      this.elements.songmasterControls.contains(this.document.activeElement)
+      || this.pendingConfirmation || this.eligibilityWarning
+    );
+    const selectionRevoked = this.selectingPlayer && model?.isSongmaster;
+    if (leavingControls) {
+      this.controlsOpen = false;
+      this.resetPlayerSelection();
+    } else if (selectionRevoked) {
       this.resetPlayerSelection();
     }
-    if (this.controlsGameId !== null && (
-      !model?.canOpenControls || membershipChanged
-      || (this.projection?.state === "lobby" && state.state === "round_complete")
-    )) {
-      this.controlsGameId = null;
+    if (leavingControls || lostSongmaster) {
       this.closeSettings();
       this.dismissEligibilityWarning();
     }
@@ -556,9 +555,13 @@ export class ProductionApp {
       this.socket.rememberMembership(state.game_session_id);
     }
     if (membershipChanged) this.output.reset();
-    else if (leavingPlayerView) this.output.dismissUnconfirmedCheck();
+    else if (leavingControls) this.output.dismissUnconfirmedCheck();
     this.render();
-    if (leavingPlayerView && !this.elements.lobbyView.hidden) this.elements.lobbyTitle.focus();
+    if (leavingControls && !this.elements.lobbyView.hidden) this.elements.lobbyTitle.focus();
+    if (gainedPlaylistAccess && !this.elements.controlsView.hidden) void this.loadPlaylists();
+    if ((focusInSongmasterControls || selectionRevoked) && !this.elements.controlsView.hidden) {
+      this.elements.backToGame.focus();
+    }
   }
 
   render() {
@@ -567,20 +570,17 @@ export class ProductionApp {
     this.renderConnectionStatus();
     this.elements.connectionView.hidden = connected;
     this.elements.entryView.hidden = !showingEntry;
-    const showingControls = connected && !showingEntry && this.controlsGameId !== null
-      && this.projection.recipient?.is_songmaster === true;
+    const showingControls = connected && !showingEntry && this.controlsOpen;
     this.elements.controlsView.hidden = !showingControls;
-    const showingPlayerControls = connected && !showingEntry && this.playerControlsOpen;
-    this.elements.playerControlsView.hidden = !showingPlayerControls;
-    this.elements.lobbyView.hidden = !connected || showingEntry || showingControls || showingPlayerControls;
+    this.elements.lobbyView.hidden = !connected || showingEntry || showingControls;
     if (this.elements.lobbyView.hidden) this.elements.buzz.disabled = true;
     const controlsModel = showingControls ? buildLobbyModel(this.projection, this.playlistCatalog) : null;
     if (!connected) this.renderConnectView();
     else if (showingEntry) this.renderEntry();
     else if (controlsModel) this.renderControls(controlsModel);
-    else if (showingPlayerControls) this.renderPlayerControls(buildLobbyModel(this.projection, this.playlistCatalog));
     else if (this.projection) this.renderRoom();
     this.renderOutputSheet();
+    this.renderEligibilityWarning();
     if (this.elements.inviteDialog.open && (
       this.elements.lobbyView.hidden || this.elements.invitePlayers.disabled
     )) this.closeInvitation();
@@ -610,7 +610,7 @@ export class ProductionApp {
   openControls() {
     const model = buildLobbyModel(this.projection, this.playlistCatalog);
     if (!model?.canOpenControls || !this.socket.connected) return;
-    this.controlsGameId = this.projection.game_session_id;
+    this.controlsOpen = true;
     this.elements.playlistSearch.value = "";
     this.elements.playlistOptions.scrollTop = 0;
     this.render();
@@ -619,11 +619,11 @@ export class ProductionApp {
   }
 
   returnToGame() {
-    this.controlsGameId = null;
+    this.controlsOpen = false;
     this.closeSettings();
+    this.output.dismissUnconfirmedCheck();
     this.render();
-    const focusTarget = this.elements.smControls.disabled ? this.elements.lobbyTitle : this.elements.smControls;
-    focusTarget.focus();
+    this.elements.openControls.focus();
   }
 
   renderConnectionStatus() {
@@ -693,7 +693,7 @@ export class ProductionApp {
     gameplayPanel.hidden = model.isLobby || gameplay.finished;
     waitingCard.hidden = !model.isLobby;
     gameSetup.hidden = !model.isLobby;
-    lobbyToolbar.hidden = !model.canOpenPlayerControls;
+    lobbyToolbar.hidden = !model.canOpenControls;
     lobbyToolbar.parentElement.classList.toggle("gameplay-heading", !!gameplay);
 
     if (gameplay) {
@@ -713,7 +713,7 @@ export class ProductionApp {
     } else {
       this.elements.waitingTitle.textContent = model.isSongmaster ? "Set Up the Game" : `Waiting for ${model.songmasterName}`;
       this.elements.waitingDetail.textContent = model.isSongmaster
-        ? "Select a playlist in SM Controls and confirm music output."
+        ? "Select a playlist in Controls and confirm music output."
         : "The Songmaster is preparing the game.";
     }
 
@@ -771,7 +771,7 @@ export class ProductionApp {
 
   beginPlayerChange() {
     const model = buildLobbyModel(this.projection, this.playlistCatalog);
-    if (!this.playerControlsOpen || !model?.canChangePlayer || !this.socket.connected) return;
+    if (!this.controlsOpen || !model?.canChangePlayer || !this.socket.connected) return;
     this.clearMessages();
     this.selectingPlayer = true;
     this.renderedEntryAction = null;
@@ -794,7 +794,6 @@ export class ProductionApp {
   }
 
   renderPlayerControls(model) {
-    this.elements.playerControlsBack.textContent = model.isLobby ? "Back to Lobby" : "Back to Game";
     this.elements.changePlayer.disabled = !model.canChangePlayer || this.outputState.pending;
     this.elements.changePlayer.title = model.isSongmaster
       ? "Transfer the Songmaster role before changing players."
@@ -803,24 +802,14 @@ export class ProductionApp {
   }
 
   renderMusic(model) {
-    let label = "Off";
-    let detail = "Mystery songs will play somewhere else.";
-    if (model.musicEnabled && !model.musicReady) {
-      label = "Check Needed";
-      detail = "The preference is selected, but audible output is not confirmed for this connection.";
-    }
-    if (model.musicReady) {
-      label = "Ready";
-      detail = "This device can be selected for mystery-song playback.";
-    }
-    if (this.outputState.pending) detail = "Saving this device’s music-output choice…";
+    const checking = ["checking", "error", "enabling"].includes(this.outputState.state);
+    const label = model.musicReady ? "Ready" : (model.musicEnabled || checking ? "Check Needed" : "Off");
     if (this.elements.musicStatus.textContent !== label) this.elements.musicStatus.textContent = label;
     this.elements.musicStatusWarning.toggleAttribute("hidden", !model.musicEnabled || model.musicReady);
     this.elements.musicStatusReady.toggleAttribute("hidden", !model.musicReady);
-    this.elements.musicDetail.textContent = detail;
-    this.elements.musicAction.hidden = !model.canChangeMusic;
-    this.elements.musicAction.disabled = this.outputState.pending;
-    this.elements.musicAction.textContent = model.musicReady ? "Disable Music on This Device" : "Check Music Output";
+    this.elements.musicToggle.checked = model.musicEnabled || checking;
+    this.elements.musicToggle.disabled = !model.canChangeMusic || this.outputState.pending;
+    this.elements.musicAction.disabled = !model.canChangeMusic || !model.musicEnabled || this.outputState.pending;
   }
 
   renderPlaylists(model) {
@@ -874,12 +863,10 @@ export class ProductionApp {
   }
 
   renderSongmasterActions(model) {
-    this.elements.playerControls.hidden = !model.canOpenPlayerControls;
-    this.elements.smControls.hidden = !model.canOpenControls;
-    this.elements.smControls.disabled = !model.canOpenControls;
+    this.elements.openControls.hidden = !model.canOpenControls;
     const { invitePlayers, inviteQr } = this.elements;
     const hasAddress = inviteQr.dataset.src.startsWith("data:image/svg+xml");
-    invitePlayers.hidden = !model.canOpenControls;
+    invitePlayers.hidden = !model.isSongmaster || !model.canOpenControls;
     invitePlayers.disabled = !model.canInvite || !hasAddress || !this.socket.connected;
     invitePlayers.title = hasAddress ? "Invite Players" : "Set WST_PUBLIC_URL to enable invitations.";
     this.elements.songmasterActions.hidden = !(model.isSongmaster && model.isLobby);
@@ -891,6 +878,11 @@ export class ProductionApp {
   }
 
   renderControls(model) {
+    this.elements.backToGame.textContent = model.isLobby ? "Back to Lobby" : "Back to Game";
+    this.renderPlayerControls(model);
+    this.elements.songmasterControls.hidden = !model.isSongmaster;
+    if (!model.isSongmaster) return;
+
     this.elements.playlistControls.hidden = !model.canSelectPlaylists;
     this.elements.playlistLocked.hidden = model.canSelectPlaylists;
     if (model.canSelectPlaylists) this.renderPlaylistChoices(model);
@@ -904,7 +896,11 @@ export class ProductionApp {
     ].join(" · ");
     this.elements.editSettings.hidden = !model.canEditSettings;
     this.elements.editSettings.disabled = this.pendingCommand !== null;
-    this.elements.saveSettings.disabled = !model.canEditSettings || this.pendingCommand !== null;
+    const settingsBusy = this.pendingCommand !== null || this.factoryRequest !== null;
+    for (const field of [
+      this.elements.settingsOffset, this.elements.settingsDuration, this.elements.settingsPlateau,
+      this.elements.saveSettings, this.elements.restoreSettings,
+    ]) field.disabled = !model.canEditSettings || settingsBusy;
     if (!model.canEditSettings) this.closeSettings();
 
     this.elements.administration.hidden = !model.canTransfer && !model.canCancel;
@@ -925,13 +921,16 @@ export class ProductionApp {
   }
 
   renderOutputSheet() {
-    const open = !this.elements.playerControlsView.hidden
+    const open = !this.elements.controlsView.hidden
       && ["checking", "error", "enabling"].includes(this.outputState.state);
     const wasOpen = !this.elements.outputCheckSheet.hidden;
     this.elements.outputCheckSheet.hidden = !open;
-    this.elements.playerControlsView.inert = open;
+    this.elements.controlsView.inert = open;
     if (!open) {
-      if (wasOpen && !this.elements.playerControlsView.hidden) this.elements.musicAction.focus();
+      if (wasOpen && !this.elements.controlsView.hidden) {
+        const trigger = this.outputTrigger;
+        (trigger && !trigger.disabled ? trigger : this.elements.musicToggle).focus();
+      }
       return;
     }
     const failed = this.outputState.state === "error";
@@ -968,10 +967,22 @@ export class ProductionApp {
 
   changeMusicOutput() {
     const model = buildLobbyModel(this.projection, this.playlistCatalog);
-    if (!this.playerControlsOpen || !model?.canChangeMusic || this.outputState.pending) return;
+    if (!this.controlsOpen || !model?.canChangeMusic || this.outputState.pending) return;
     this.clearMessages();
-    if (model.musicReady) void this.output.disable();
-    else this.output.begin();
+    if (this.elements.musicToggle.checked) {
+      this.outputTrigger = this.elements.musicToggle;
+      this.output.begin();
+    } else {
+      void this.output.disable();
+    }
+  }
+
+  testSpeaker() {
+    const model = buildLobbyModel(this.projection, this.playlistCatalog);
+    if (!this.controlsOpen || !model?.canChangeMusic || !model.musicEnabled || this.outputState.pending) return;
+    this.clearMessages();
+    this.outputTrigger = this.elements.musicAction;
+    this.output.begin({ retainOutput: model.musicReady });
   }
 
   async selectPlaylist(playlistId) {
@@ -984,31 +995,65 @@ export class ProductionApp {
   openSettings() {
     const model = buildLobbyModel(this.projection, this.playlistCatalog);
     if (!model?.canEditSettings) return;
-    const values = {
+    if (!this.elements.settingsForm.hidden) {
+      this.closeSettings();
+      return;
+    }
+    this.fillSettings({
       playback_offset_seconds: model.settings.playbackOffsetSeconds,
       playback_duration_seconds: model.settings.playbackDurationSeconds,
       speed_bonus_plateau_percent: model.settings.speedBonusPlateauPercent,
-    };
-    this.elements.settingsOffset.value = String(values.playback_offset_seconds ?? "");
-    this.elements.settingsDuration.value = String(values.playback_duration_seconds ?? "");
-    this.elements.settingsPlateau.value = String(values.speed_bonus_plateau_percent ?? "");
-    this.elements.settingsError.hidden = true;
+    });
     this.elements.settingsForm.hidden = false;
     this.elements.settingsCurrent.hidden = true;
     this.elements.editSettings.setAttribute("aria-expanded", "true");
     this.elements.settingsOffset.focus();
   }
 
+  fillSettings(values) {
+    this.elements.settingsOffset.value = String(values.playback_offset_seconds ?? "");
+    this.elements.settingsDuration.value = String(values.playback_duration_seconds ?? "");
+    this.elements.settingsPlateau.value = String(values.speed_bonus_plateau_percent ?? "");
+    this.elements.settingsError.hidden = true;
+  }
+
   closeSettings() {
+    this.factoryRequest?.abort();
+    this.factoryRequest = null;
     this.elements.settingsForm.hidden = true;
     this.elements.settingsCurrent.hidden = false;
     this.elements.editSettings.setAttribute("aria-expanded", "false");
     this.elements.settingsError.hidden = true;
   }
 
+  async restoreFactorySettings() {
+    const model = buildLobbyModel(this.projection, this.playlistCatalog);
+    if (!model?.canEditSettings || this.elements.settingsForm.hidden || this.factoryRequest || this.pendingCommand !== null) return;
+    const request = new AbortController();
+    this.factoryRequest = request;
+    this.clearMessages();
+    this.render();
+    try {
+      const response = await this.fetch("/api/playback-factory-defaults", {
+        cache: "no-store", signal: request.signal,
+      });
+      if (!response.ok) throw new Error("Factory defaults could not be loaded. Check the saved factory values.");
+      const values = await response.json();
+      if (this.factoryRequest === request) this.fillSettings(values);
+    } catch (error) {
+      if (this.factoryRequest === request) this.showError(publicMessage(error));
+    } finally {
+      if (this.factoryRequest === request) {
+        this.factoryRequest = null;
+        this.render();
+        this.elements.restoreSettings.focus();
+      }
+    }
+  }
+
   async submitSettings() {
     const model = buildLobbyModel(this.projection, this.playlistCatalog);
-    if (!model?.canEditSettings || this.pendingCommand !== null) return;
+    if (!model?.canEditSettings || this.elements.settingsForm.hidden || this.factoryRequest || this.pendingCommand !== null) return;
     const validated = validateSettingsProposal({
       playbackOffsetSeconds: this.elements.settingsOffset.value,
       playbackDurationSeconds: this.elements.settingsDuration.value,
@@ -1020,8 +1065,39 @@ export class ProductionApp {
       return;
     }
     this.elements.settingsError.hidden = true;
-    const result = await this.runCommand("settings", "set_game_settings", validated.proposal, { quiet: true });
+    await this.savePlaybackSettings(validated.proposal);
+  }
+
+  async savePlaybackSettings(proposal) {
+    const result = await this.runCommand("settings", "set_game_settings", proposal, { quiet: true });
     if (!result) return;
+    if (!result.applied) {
+      if (this.elements.settingsForm.hidden) return;
+      const warnings = result.confirmations_required;
+      const details = [];
+      if (warnings.includes("long_offset")) {
+        details.push(`The playback offset is ${proposal.playback_offset_seconds} seconds. Confirm that you want to use an offset over 120 seconds.`);
+      }
+      if (warnings.includes("majority_ineligible")) {
+        details.push(`${result.warning.ineligible_song_count} of ${result.warning.remaining_song_count} remaining songs are too short for this duration and will be skipped.`);
+      }
+      this.openConfirmation({
+        title: "Save Playback Settings?",
+        detail: details.join("\n\n"),
+        label: "Save Settings",
+        trapFocus: true,
+        trigger: this.elements.saveSettings,
+        isAllowed: (model) => model.canEditSettings && !this.elements.settingsForm.hidden,
+        run: () => {
+          this.closeConfirmation();
+          return this.savePlaybackSettings({
+            ...proposal,
+            confirmed_warnings: [...(proposal.confirmed_warnings ?? []), ...warnings],
+          });
+        },
+      });
+      return;
+    }
     this.closeSettings();
     this.showNotice("Game settings updated.");
     if (result.warning) this.showEligibilityWarning(result.warning);
@@ -1029,12 +1105,13 @@ export class ProductionApp {
 
   renderEligibilityWarning() {
     const warning = this.eligibilityWarning;
-    this.elements.eligibilityWarningSheet.hidden = warning === null;
+    this.elements.eligibilityWarningSheet.hidden = warning === null || !this.elements.outputCheckSheet.hidden;
     if (!warning) return;
     this.elements.warningConditions.textContent = warning.message;
   }
 
   showEligibilityWarning(warning) {
+    if (this.elements.controlsView.hidden || this.elements.songmasterControls.hidden) return;
     try {
       this.eligibilityWarning = eligibilityWarningPresentation(warning);
       this.renderEligibilityWarning();
@@ -1089,6 +1166,35 @@ export class ProductionApp {
       { preparation_id: preparationId }, { quiet: true });
   }
 
+  confirmDisconnect() {
+    const model = buildLobbyModel(this.projection, this.playlistCatalog);
+    if (!this.controlsOpen || !this.socket.connected || !model?.canOpenControls) return;
+    const isSongmaster = model.isSongmaster;
+    this.openConfirmation({
+      title: "Disconnect from Game?",
+      detail: isSongmaster
+        ? "This device will disconnect from the current game. Your player name and earned points will be retained.\n\nThe game may assign another connected player as Songmaster. You can reconnect from this device, but you may no longer be Songmaster."
+        : "This device will disconnect from the current game. Your player name and any points you've earned will be retained.\n\nYou can reconnect from this device to resume participating.",
+      label: "Disconnect",
+      destructive: true,
+      dismissOnBackdrop: true,
+      trigger: this.elements.disconnect,
+      isAllowed: (current) => current.isSongmaster === isSongmaster && this.socket.connected,
+      run: async () => {
+        this.clearMessages();
+        try {
+          await this.socket.disconnect();
+          this.elements.connect.focus();
+          return true;
+        } catch {
+          this.closeConfirmation();
+          this.showError("Could not disconnect from the game. Please try again.");
+          return false;
+        }
+      },
+    });
+  }
+
   confirmDiscardGame() {
     const model = buildLobbyModel(this.projection, this.playlistCatalog);
     if (!model?.canCancel) return;
@@ -1097,6 +1203,7 @@ export class ProductionApp {
       detail: "The current game and its player scores will be discarded. Saved playlists will not be affected.",
       label: "Discard Game",
       destructive: true,
+      trigger: this.elements.discardGame,
       isAllowed: (model) => model.canCancel,
       run: () => this.runCommand("cancel_game", "cancel_game", {}, { quiet: true }),
     });
@@ -1111,6 +1218,7 @@ export class ProductionApp {
       title: `Make ${recipient.displayName} the Songmaster?`,
       detail: "They will immediately receive Songmaster controls. Scores and game setup stay unchanged.",
       label: "Transfer Songmaster",
+      cancelLabel: "Go Back",
       isAllowed: (model) => model.canTransfer && model.participants.some(
         (participant) => participant.publicParticipantId === participantId && participant.connected,
       ),
@@ -1126,19 +1234,21 @@ export class ProductionApp {
     confirmTitle.textContent = confirmation.title;
     confirmDetail.textContent = confirmation.detail;
     confirmAction.textContent = confirmation.label;
+    confirmCancel.textContent = confirmation.cancelLabel ?? "Cancel";
+    confirmAction.disabled = false;
     confirmAction.classList.toggle("primary-button", !destructive);
     confirmAction.classList.toggle("secondary-button", destructive);
     confirmCancel.classList.toggle("primary-button", destructive);
     confirmCancel.classList.toggle("secondary-button", !destructive);
     confirmSheet.hidden = false;
-    if (destructive) {
+    if (destructive || confirmation.trapFocus) {
       appShell.inert = true;
       confirmCancel.focus();
     }
   }
 
   handleConfirmationKey(event) {
-    if (!this.pendingConfirmation?.destructive) return;
+    if (!this.pendingConfirmation?.destructive && !this.pendingConfirmation?.trapFocus) return;
     const { confirmCancel, confirmAction } = this.elements;
     if (event.key === "Escape") {
       event.preventDefault();
@@ -1154,11 +1264,10 @@ export class ProductionApp {
     const confirmation = this.pendingConfirmation;
     this.pendingConfirmation = null;
     this.elements.confirmSheet.hidden = true;
-    if (confirmation?.destructive) {
-      const { appShell, discardGame, backToGame, displayName, lobbyTitle, connect, soundToggle } = this.elements;
+    if (confirmation?.destructive || confirmation?.trapFocus) {
+      const { appShell, backToGame, displayName, lobbyTitle, connect, soundToggle } = this.elements;
       appShell.inert = false;
-      // The discard button can disappear when a server update closes the sheet.
-      const target = [discardGame, backToGame, displayName, lobbyTitle, connect, soundToggle]
+      const target = [confirmation.trigger, backToGame, displayName, lobbyTitle, connect, soundToggle]
         .find((element) => !element.disabled && element.getClientRects().length > 0);
       target?.focus();
     }
@@ -1166,9 +1275,16 @@ export class ProductionApp {
 
   async runConfirmation() {
     const confirmation = this.pendingConfirmation;
-    if (!confirmation || this.pendingCommand !== null) return;
-    const result = await confirmation.run();
-    if (result && this.pendingConfirmation === confirmation) this.closeConfirmation();
+    if (!confirmation || this.runningConfirmation || this.pendingCommand !== null) return;
+    this.runningConfirmation = confirmation;
+    this.elements.confirmAction.disabled = true;
+    try {
+      const result = await confirmation.run();
+      if (result && this.pendingConfirmation === confirmation) this.closeConfirmation();
+    } finally {
+      this.runningConfirmation = null;
+      if (this.pendingConfirmation === confirmation) this.elements.confirmAction.disabled = false;
+    }
   }
 
   async runCommand(key, operation, payload = {}, { quiet = false } = {}) {
@@ -1176,7 +1292,6 @@ export class ProductionApp {
     this.clearMessages();
     this.pendingCommand = key;
     this.render();
-    this.renderEligibilityWarning();
     try {
       const result = await this.socket.sendCommand(operation, payload);
       if (!quiet) this.showNotice("Game setup updated.");
@@ -1193,12 +1308,12 @@ export class ProductionApp {
     } finally {
       this.pendingCommand = null;
       this.render();
-      this.renderEligibilityWarning();
     }
   }
 
   toggleSounds() {
-    const enabled = !this.sounds.enabled;
+    const enabled = this.elements.soundToggle.checked;
+    this.clearMessages();
     this.sounds.setEnabled(enabled);
     if (enabled) this.sounds.initializeFromUserGesture();
     this.renderSoundPreference();
@@ -1208,8 +1323,7 @@ export class ProductionApp {
 
   renderSoundPreference() {
     const enabled = this.sounds.enabled;
-    this.elements.soundToggle.setAttribute("aria-pressed", String(enabled));
-    this.elements.soundToggle.setAttribute("aria-label", `Turn Interface Sounds ${enabled ? "Off" : "On"}`);
+    this.elements.soundToggle.checked = enabled;
   }
 
   showError(message) {
@@ -1312,10 +1426,9 @@ function collectElements(documentImpl) {
     entryEyebrow: get("entry-eyebrow"), entryTitle: get("entry-title"), entryDetail: get("entry-detail"), membershipForm: get("membership-form"),
     displayName: get("display-name"), nameGuidance: get("name-guidance"), membershipAction: get("membership-action"), cancelPlayerSelection: get("cancel-player-selection"), lobbyView: get("lobby-view"), gamePhase: get("game-phase"),
     lobbyTitle: get("lobby-title"), changePlayer: get("change-player"), waitingTitle: get("waiting-title"), waitingDetail: get("waiting-detail"),
-    musicStatus: get("music-status"), musicStatusWarning: get("music-status-warning"), musicStatusReady: get("music-status-ready"), musicDetail: get("music-detail"), musicAction: get("music-action"),
-    lobbyToolbar: get("lobby-toolbar"), playerControls: get("player-controls"),
-    playerControlsView: get("player-controls-view"), playerControlsBack: get("player-controls-back"),
-    smControls: get("sm-controls"), controlsView: get("controls-view"), backToGame: get("back-to-game"),
+    musicStatus: get("music-status"), musicStatusWarning: get("music-status-warning"), musicStatusReady: get("music-status-ready"), musicToggle: get("music-toggle"), musicAction: get("music-action"),
+    lobbyToolbar: get("lobby-toolbar"), openControls: get("open-controls"),
+    controlsView: get("controls-view"), backToGame: get("back-to-game"), songmasterControls: get("songmaster-controls"),
     invitePlayers: get("invite-players"), inviteDialog: get("invite-dialog"),
     inviteQr: get("invite-qr"), closeInvite: get("close-invite"),
     playlistSearch: get("playlist-search"), playlistStatus: get("playlist-status"), playlistLocked: get("playlist-locked"),
@@ -1332,7 +1445,7 @@ function collectElements(documentImpl) {
     transferControls: get("transfer-controls"), transferRecipient: get("transfer-recipient"), transferSongmaster: get("transfer-songmaster"), discardGame: get("discard-game"),
     error: get("error"), notice: get("notice"), soundIssue: get("sound-issue"), soundIssueText: get("sound-issue-text"), retrySound: get("retry-sound"),
     settingsForm: get("settings-form"), settingsOffset: get("settings-offset"), settingsDuration: get("settings-duration"), settingsPlateau: get("settings-plateau"),
-    settingsError: get("settings-error"), closeSettings: get("close-settings"), saveSettings: get("save-settings"),
+    settingsError: get("settings-error"), closeSettings: get("close-settings"), saveSettings: get("save-settings"), restoreSettings: get("restore-settings"),
     eligibilityWarningSheet: get("eligibility-warning-sheet"), warningConditions: get("warning-conditions"), acknowledgeEligibilityWarning: get("acknowledge-eligibility-warning"),
     outputCheckSheet: get("output-check-sheet"), outputCheckDetail: get("output-check-detail"), heardOutput: get("heard-output"), replayOutput: get("replay-output"), cancelOutput: get("cancel-output"),
     confirmSheet: get("confirm-sheet"), confirmTitle: get("confirm-title"), confirmDetail: get("confirm-detail"), confirmCancel: get("confirm-cancel"), confirmAction: get("confirm-action"),

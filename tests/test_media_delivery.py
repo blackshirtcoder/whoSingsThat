@@ -26,7 +26,13 @@ class MutableMonotonicClock:
         return self.value
 
 
-def test_media_capability_is_opaque_scoped_promoted_and_expired() -> None:
+def test_media_capability_is_opaque_scoped_promoted_and_expired(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    random_token = "5Dcyawg2A8wya2b__MiKlse_A42O11WwUD4J9IWkeaY"
+    monkeypatch.setattr(
+        "who_sings_that.application.audio.token_urlsafe", lambda _size: random_token
+    )
     clock = MutableMonotonicClock()
     store = MediaCapabilityStore(10.0, clock)
     game_id = uuid4()
@@ -41,7 +47,7 @@ def test_media_capability_is_opaque_scoped_promoted_and_expired() -> None:
     )
 
     assert len(issued.opaque_token) >= 32
-    assert "42" not in issued.opaque_token
+    assert issued.opaque_token == random_token
     assert store.authorize(issued.opaque_token) == issued
     store.promote_ready(
         preparation_id,

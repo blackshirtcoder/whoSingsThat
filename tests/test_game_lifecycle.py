@@ -107,6 +107,7 @@ def create_lobby(engine: GameEngine):
 
 def start_game(engine: GameEngine, *tracks: TrackReference):
     game = create_lobby(engine)
+    engine.set_audio_preference("songmaster-token", True)
     engine.set_browser_audio_capability("songmaster-token", True)
     engine.select_playlist("songmaster-token", resolved_playlist(*tracks))
     engine.start_game("songmaster-token")
@@ -277,6 +278,7 @@ def test_end_game_from_exhausted_round_complete_is_voluntary_not_k() -> None:
     engine.set_game_settings(
         "songmaster-token",
         GameSettings(playback_duration_seconds=10_000),
+        confirmed_warnings=("majority_ineligible",),
     )
     assert game.deck_exhausted is True
 
@@ -461,6 +463,7 @@ def test_natural_and_voluntary_finished_reasons_are_distinct() -> None:
     natural_engine.set_game_settings(
         "songmaster-token",
         GameSettings(playback_duration_seconds=10_000),
+        confirmed_warnings=("majority_ineligible",),
     )
     natural_result = natural_engine.play_song("songmaster-token")
 

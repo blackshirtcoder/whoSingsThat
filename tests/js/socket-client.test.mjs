@@ -221,3 +221,23 @@ test("unexpected closure stops the session and schedules bounded backoff reconne
   assert.equal(FakeWebSocket.instances.length, 2);
   client.disconnect();
 });
+
+test("a failed explicit close leaves the connected socket usable", async () => {
+  const losses = [];
+  const { client, socket } = await connectedClient({
+    onConnectionLost: (loss) => losses.push(loss),
+  });
+  const close = socket.close.bind(socket);
+  socket.close = () => { throw new Error("close failed"); };
+  assert.throws(() => client.disconnect(), /close failed/);
+  assert.equal(client.connected, true);
+  assert.deepEqual(losses, []);
+
+  const command = client.sendCommand("still_connected");
+  respond(socket, socket.sent.at(-1), { accepted: true });
+  assert.deepEqual(await command, { accepted: true });
+  socket.close = close;
+  client.disconnect();
+  assert.equal(client.connected, false);
+  assert.deepEqual(losses, [{ explicit: true, code: 1000 }]);
+});

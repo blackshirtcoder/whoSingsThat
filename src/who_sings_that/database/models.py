@@ -24,6 +24,20 @@ from .base import Base
 from .types import UTCDateTimeText
 
 
+class PlaybackPreferenceRow(Base):
+    """An application-wide remembered or factory playback settings set."""
+
+    __tablename__ = "playback_preferences"
+    __table_args__ = (
+        CheckConstraint("kind IN ('remembered', 'factory')", name="ck_playback_preferences_kind"),
+    )
+
+    kind: Mapped[str] = mapped_column(Text, primary_key=True)
+    playback_offset_seconds: Mapped[str] = mapped_column(Text)
+    playback_duration_seconds: Mapped[str] = mapped_column(Text)
+    speed_bonus_plateau_percent: Mapped[str] = mapped_column(Text)
+
+
 class TrackRow(Base):
     """One persistent track and its last imported inspection results."""
 

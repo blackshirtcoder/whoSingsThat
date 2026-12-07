@@ -10,6 +10,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from math import isfinite
 from numbers import Real
 from os import PathLike
@@ -22,6 +23,11 @@ from who_sings_that.catalog import extract_track_metadata
 from who_sings_that.database import (
     CompletedGameHistoryError,
     save_completed_game_history,
+)
+from who_sings_that.database.playback_preferences import (
+    PlaybackPreferencesError,
+    load_playback_preferences,
+    save_remembered_playback_preferences,
 )
 from who_sings_that.domain import (
     ActiveRound,
@@ -206,6 +212,7 @@ DEFAULT_SONGMASTER_RECONNECT_GRACE_SECONDS: Final = 10.0
 DEFAULT_MEDIA_CAPABILITY_LIFETIME_SECONDS: Final = 120.0
 _EXPECTED_APPLICATION_ERRORS: Final = (
     CompletedGameHistoryError,
+    PlaybackPreferencesError,
     CompletedGamePersistenceNotAllowedError,
     InvalidMusicRootError,
     InvalidSelectedPlaylistIdsError,
@@ -722,6 +729,9 @@ class GameController:
             game = self._game_engine.create_game(
                 message.browser_token,
                 message.display_name,
+                initial_settings=load_playback_preferences(
+                    self._database_engine, "remembered"
+                ),
             )
             self._game_engine.record_connection_established(
                 message.browser_token,
@@ -785,6 +795,10 @@ class GameController:
             return self._game_engine.set_game_settings(
                 message.requesting_browser_token,
                 message.settings,
+                confirmed_warnings=message.confirmed_warnings,
+                remember_settings=partial(
+                    save_remembered_playback_preferences, self._database_engine
+                ),
             )
         if isinstance(message, TransferSongmasterRequest):
             self._require_target_game(message.game_session_id)

@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#142B59">
     <title>Who Sings That?</title>
     <link rel="icon" href="/favicon.ico" type="image/vnd.microsoft.icon">
-    <link rel="stylesheet" href="/static/production.css?v=14">
+    <link rel="stylesheet" href="/static/production.css?v=16">
   </head>
   <body>
     <main class="app-shell">
@@ -48,10 +48,7 @@
           <p id="game-phase" class="eyebrow">Lobby</p>
           <h1 id="lobby-title" tabindex="-1" aria-live="polite">Game Lobby</h1>
           <div id="lobby-toolbar" class="lobby-toolbar">
-            <div class="player-actions">
-              <button id="player-controls" class="primary-button compact-button" type="button">Player Controls</button>
-              <button id="sm-controls" class="primary-button compact-button" type="button" hidden>SM Controls</button>
-            </div>
+            <button id="open-controls" class="primary-button compact-button" type="button">Controls</button>
             <button id="invite-players" class="primary-button icon-button" type="button" aria-label="Invite Players" aria-haspopup="dialog" title="Invite Players" disabled hidden>
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 2h7v7H2zm13 0h7v7h-7zM2 15h7v7H2zM5.5 5.5h.01m13 0h.01m-13 13h.01M13 12v4h4v-4h5m-9 8v2h4m3-6h2v6h-2"/></svg>
             </button>
@@ -109,46 +106,42 @@
         </section>
       </section>
 
-      <section id="player-controls-view" class="room-view controls-view" aria-labelledby="player-controls-title" hidden>
+      <section id="controls-view" class="room-view controls-view" aria-label="Controls" hidden>
         <div class="controls-navigation">
-          <button id="player-controls-back" class="primary-button compact-button" type="button">Back to Lobby</button>
+          <button id="back-to-game" class="primary-button compact-button" type="button">Back to Lobby</button>
         </div>
-        <h1 id="player-controls-title">Player Controls</h1>
-        <button id="change-player" class="primary-button compact-button" type="button">Change Player</button>
-
-        <section id="music-output-card" class="room-card" aria-labelledby="music-output-title">
-          <div class="section-heading">
-            <div>
-              <p class="section-kicker">On This Device</p>
-              <h2 id="music-output-title">Play Music</h2>
+        <section class="room-card" aria-labelledby="player-controls-title">
+          <h2 id="player-controls-title">Player Controls</h2>
+          <div class="control-group">
+            <label class="device-preference">
+              <input id="music-toggle" type="checkbox" aria-describedby="music-detail">
+              <span>Play Music on This Device</span>
+            </label>
+            <p id="music-detail" class="card-detail preference-detail">Allow mystery songs to play through this device's speakers.</p>
+            <div class="speaker-actions">
+              <button id="music-action" class="primary-button compact-button" type="button" disabled>Test Speaker</button>
+              <span class="info-pill" role="status">
+                <svg id="music-status-warning" aria-hidden="true" viewBox="0 0 24 24" hidden><path d="M12 2 23 22H1Z"/><path class="status-glyph" d="M12 9v5m0 4v.1"/></svg>
+                <svg id="music-status-ready" aria-hidden="true" viewBox="0 0 24 24" hidden><circle cx="12" cy="12" r="11"/><path class="status-glyph" d="m7 12 3.5 3.5L17 9"/></svg>
+                <span id="music-status">Off</span>
+              </span>
             </div>
-            <span class="info-pill" role="status">
-              <svg id="music-status-warning" aria-hidden="true" viewBox="0 0 24 24" hidden><path d="M12 2 23 22H1Z"/><path class="status-glyph" d="M12 9v5m0 4v.1"/></svg>
-              <svg id="music-status-ready" aria-hidden="true" viewBox="0 0 24 24" hidden><circle cx="12" cy="12" r="11"/><path class="status-glyph" d="m7 12 3.5 3.5L17 9"/></svg>
-              <span id="music-status">Off</span>
-            </span>
           </div>
-          <p id="music-detail" class="card-detail">Mystery songs will play somewhere else.</p>
-          <button id="music-action" class="primary-button" type="button">Check Music Output</button>
+          <div class="control-group">
+            <label class="device-preference">
+              <input id="sound-toggle" type="checkbox" aria-describedby="interface-sounds-detail" checked>
+              <span>Interface Sounds</span>
+            </label>
+            <p id="interface-sounds-detail" class="card-detail preference-detail">Play button clicks, notifications, and other game-interface sounds on this device.</p>
+          </div>
+          <div class="control-group player-actions">
+            <button id="change-player" class="primary-button compact-button" type="button">Change Player</button>
+            <button id="disconnect" class="primary-button compact-button" type="button" aria-haspopup="dialog">Disconnect…</button>
+          </div>
         </section>
 
-        <section class="room-card player-device-actions" aria-labelledby="interface-sounds-title">
-          <h2 id="interface-sounds-title">Interface Sounds</h2>
-          <button id="sound-toggle" class="primary-button icon-button" type="button" aria-pressed="true" aria-label="Turn Interface Sounds Off">
-            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 9v6h4l5 4V5L9 9H5Zm12.2-.8a5.4 5.4 0 0 1 0 7.6M19.8 5.6a9 9 0 0 1 0 12.8"/></svg>
-          </button>
-        </section>
-        <button id="disconnect" class="primary-button compact-button" type="button">Disconnect</button>
-      </section>
-
-      <section id="controls-view" class="room-view controls-view" aria-labelledby="controls-title" hidden>
-        <div class="controls-navigation">
-          <button id="back-to-game" class="primary-button compact-button" type="button">Back to Game</button>
-        </div>
-        <h1 id="controls-title">Songmaster Controls</h1>
-
-        <section class="room-card" aria-labelledby="configuration-title">
-          <h2 id="configuration-title">Game Configuration</h2>
+        <section id="songmaster-controls" class="room-card" aria-labelledby="songmaster-controls-title" hidden>
+          <h2 id="songmaster-controls-title">Songmaster Controls</h2>
           <div id="playlist-controls" class="control-group">
             <label for="playlist-search">Find a Playlist</label>
             <input id="playlist-search" type="search" placeholder="Search playlists" autocomplete="off">
@@ -163,30 +156,30 @@
             </button>
             <form id="settings-form" hidden>
               <div class="field-grid">
-                <label>Playback Offset <span>seconds</span><input id="settings-offset" inputmode="numeric" type="number" min="0" step="1" required></label>
-                <label>Playback Duration <span>seconds</span><input id="settings-duration" inputmode="numeric" type="number" min="1" step="1" required></label>
-                <label>Speed Plateau <span>percent</span><input id="settings-plateau" inputmode="decimal" type="number" min="0" max="100" step="any" required></label>
+                <label>Offset (s)<input id="settings-offset" inputmode="numeric" type="number" min="0" step="1" required></label>
+                <label>Duration (s)<input id="settings-duration" inputmode="numeric" type="number" min="1" step="1" required></label>
+                <label>Plateau (%)<input id="settings-plateau" inputmode="decimal" type="number" min="0" max="100" step="any" required></label>
               </div>
               <p id="settings-error" class="inline-error" role="alert" hidden></p>
               <div class="sheet-actions">
                 <button id="close-settings" class="primary-button" type="button">Cancel</button>
                 <button id="save-settings" class="primary-button" type="submit">Save Settings</button>
               </div>
+              <button id="restore-settings" class="secondary-button" type="button">Restore Factory Defaults</button>
             </form>
             <p id="settings-current" class="card-detail"></p>
           </div>
-        </section>
-
-        <section id="administration" class="room-card" aria-labelledby="administration-title">
-          <h2 id="administration-title">Game Administration</h2>
-          <div id="transfer-controls" class="transfer-controls">
-            <label for="transfer-recipient">New Songmaster</label>
-            <div class="inline-actions">
-              <select id="transfer-recipient"><option value="">Choose a Connected Player</option></select>
-              <button id="transfer-songmaster" class="primary-button" type="button">Transfer Songmaster</button>
+          <section id="administration" class="control-group" aria-labelledby="administration-title">
+            <h3 id="administration-title">Game Administration</h3>
+            <div id="transfer-controls" class="transfer-controls">
+              <label for="transfer-recipient">New Songmaster</label>
+              <div class="inline-actions">
+                <select id="transfer-recipient"><option value="">Choose a Connected Player</option></select>
+                <button id="transfer-songmaster" class="primary-button" type="button">Transfer Songmaster</button>
+              </div>
             </div>
-          </div>
-          <button id="discard-game" class="primary-button" type="button">Discard Game</button>
+            <button id="discard-game" class="primary-button" type="button">Discard Game</button>
+          </section>
         </section>
       </section>
 
@@ -231,7 +224,7 @@
         <h2 id="confirm-title">Are you sure?</h2>
         <p id="confirm-detail" class="card-detail"></p>
         <div class="sheet-actions">
-          <button id="confirm-cancel" class="secondary-button" type="button">Go Back</button>
+          <button id="confirm-cancel" class="secondary-button" type="button">Cancel</button>
           <button id="confirm-action" class="primary-button" type="button">Confirm</button>
         </div>
       </div>
@@ -256,6 +249,6 @@
 
     <audio id="mystery-audio" preload="auto" hidden></audio>
     <audio id="output-check-audio" preload="auto" hidden></audio>
-    <script type="module" src="/static/production.js?v=14"></script>
+    <script type="module" src="/static/production.js?v=16"></script>
   </body>
 </html>

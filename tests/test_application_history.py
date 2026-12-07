@@ -275,7 +275,10 @@ async def test_failed_finalization_write_retains_finished_game_for_retry_and_clo
     music_root = tmp_path / "music"
     music_root.mkdir()
     engine, _ = started_game(TrackReference(1, 30, "Artist", "Title"))
-    engine.set_game_settings("sm", GameSettings(playback_duration_seconds=10_000))
+    engine.set_game_settings(
+        "sm", GameSettings(playback_duration_seconds=10_000),
+        confirmed_warnings=("majority_ineligible",),
+    )
     controller, database_engine = controller_for(engine, database_path, music_root)
     real_save = controller_module.save_completed_game_history
 

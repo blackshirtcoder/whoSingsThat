@@ -486,8 +486,8 @@ Scores, deck, and player identity are unaffected.
 ### 16.1 Create Game
 
 Creating a game creates a game session, adds the creator as a game member, makes
-that player Songmaster, copies installation defaults into game settings, and
-initializes scores plus an empty single-playlist selection.
+that player Songmaster, copies remembered playback preferences into game
+settings, and initializes scores plus an empty single-playlist selection.
 
 The game enters `LOBBY`.
 
@@ -564,13 +564,22 @@ Per-game Songmaster settings:
 - playback duration;
 - speed-bonus plateau percentage.
 
-Placeholder installation defaults:
+The SQLite `playback_preferences` table stores two independent rows keyed by
+`kind`: `remembered` and `factory`. Migration `0004_playback_preferences` seeds
+both rows with a 30-second offset, a 30-second duration, and a 10% plateau.
+Every new game reads the remembered row. An accepted Save updates the current
+game and commits the same three values to the remembered row before publishing
+the authoritative state. If the SQLite write fails, the live settings and deck
+availability are rolled back. Remembered values survive Discard Game, creating
+subsequent games, and restarting WST.
 
-```text
-offset:   30 seconds
-duration: 30 seconds
-plateau:  10%
-```
+The database stores the three numeric values as text to preserve whole seconds
+and decimal percentages. In DB Browser for SQLite, use **Browse Data** on
+`playback_preferences`, edit the row marked `factory`, then use **Write
+Changes**. Startup leaves these values in place. Restore reads the validated
+factory values afresh. Missing or invalid factory data produces an error.
+Missing or invalid remembered data uses the initial 30/30/10 values for new
+games until a successful Save repairs the remembered row.
 
 Settings may be changed in:
 
@@ -583,8 +592,8 @@ Each round snapshots the effective settings used for that round.
 
 ## 19. Remaining-Deck Eligibility Information
 
-After a playlist selection/replacement or any settings change, assess exactly
-`deck[deck_pointer:]` with the newly applied settings. The shared assessment
+For playlist selection or a settings proposal, assess exactly
+`deck[deck_pointer:]` using the proposed duration. The shared assessment
 reports total remaining, duration-ineligible, and eligible counts. Eligibility
 depends only on whether track duration is at least playback duration; configured
 offset and speed plateau do not change it.
@@ -592,9 +601,11 @@ offset and speed plateau do not change it.
 The assessment is read-only: it does not advance the pointer, record skips, or
 remove entries. If one or more entries are ineligible, the requesting
 Songmaster receives an informational warning with an **Understood** dismissal.
-There is no confirmation token or second transaction, and repeated operations
-produce repeated warnings. With no prepared deck, settings still apply after
-ordinary numeric validation and there is nothing to assess.
+When a duration change would make more than half the remaining songs
+ineligible, Save requires confirmation before applying either the new game
+settings or the remembered preferences. An offset over 120 seconds also
+requires confirmation, including when there is no prepared deck. See
+Section 56 for the request contract.
 
 ## 20. Effective Playback Offset
 
@@ -620,20 +631,12 @@ Store both configured and effective offset in history.
 
 Audio output is a per-client preference.
 
-Suggested control:
-
-```text
-Play audio on this device: ON/OFF
-```
-
-Defaults:
-
-- Songmaster device: ON
-- other player devices: OFF
-
-Each player controls only their own device. The Songmaster's enabled default is
-a preference. Any player can enable and confirm output after Start Game while
-in `ROUND_COMPLETE`.
+**Play Music on This Device** is an unchecked checkbox for every new player,
+including the Songmaster. Checking it starts the audible confirmation workflow.
+Each player controls only their own device. After reconnect, the preference is
+retained and audible confirmation is required again. **Test Speaker** can also
+retest an already-ready device. Unchecking the preference disables playback
+eligibility.
 
 Audio preference may change only in `LOBBY` or `ROUND_COMPLETE`.
 
@@ -773,7 +776,7 @@ Transition A actions:
 - create game session;
 - create creator membership;
 - assign Songmaster;
-- copy installation-default game settings;
+- copy remembered playback preferences;
 - initialize scores;
 - initialize an empty single-playlist selection;
 - record `created_at`;
@@ -1815,23 +1818,39 @@ Do not show every possible control disabled at all times.
 
 Exception: in `SCORING`, `Accept Score` is visible immediately but disabled until a provisional scoring choice exists, avoiding layout shift.
 
-Songmaster controls must be absent for ordinary players.
+In `LOBBY` and `ROUND_COMPLETE`, the toolbar shows one **Controls** button
+for every player. The QR invite remains a separate Songmaster-only action.
+The **Player Controls** panel contains the music checkbox and speaker test
+with **Off**, **Check Needed**, or **Ready** status, followed by the independent
+**Interface Sounds** checkbox (enabled by default). **Change Player** and
+**Disconnect…** share the last row. A matching **Songmaster Controls** panel
+follows only for the current Songmaster.
+Playlist selection, playback settings, role transfer, and confirmed Discard
+Game follow the recipient's authoritative permissions. The Songmaster must
+transfer the role before changing players.
+
+The return button reads **Back to Lobby** or **Back to Game** for the
+respective state and restores focus to the toolbar button. Controls closes
+on loss of membership, a change of player identity, or departure from the
+configuration states. An authoritative role transfer updates the Songmaster
+panel immediately while the Player Controls remain available. The screen may
+scroll vertically and must fit a 360×640 viewport without horizontal overflow.
 
 ### Future no-round controls
 
 The future browser must present controls from authoritative `ROUND_COMPLETE`
 deck availability, not infer availability from `displayed_deck_position`.
 
-In `LOBBY`, the connected Songmaster sees **Discard Game** in Songmaster
-Controls. Confirming it invokes `cancel_game` and returns to `NO_GAME`
-without results.
+In `LOBBY`, the connected Songmaster sees **Discard Game** in the Songmaster
+section of **Controls**. Confirming it invokes `cancel_game` and returns to
+`NO_GAME` without results.
 
 When another eligible song exists, the Songmaster sees:
 
 - **Play Next Song**, which invokes the existing authoritative Play Song
   operation. Transition C requires a valid audio target. On rejection for
   lack of a target, the Songmaster sees the Section 22 error and can retry
-  after any connected player confirms output in Player Controls;
+  after any connected player confirms output in **Controls**;
 - **End Game**, which will invoke a separate voluntary early-termination
   operation and enter `FINISHED` with committed scores.
 
@@ -1854,24 +1873,17 @@ though the displayed position is 64.
 ## 47. Configuration Hierarchy
 
 ```text
-built-in fallback defaults
-        ↓
-admin-configured installation defaults
-        ↓
+SQLite remembered playback preferences
+        ↓ new game
 per-game settings
-        ↓
+        ↓ round preparation
 per-round effective values
 ```
 
-Initial placeholders:
-
-```text
-Playback offset:             30 seconds
-Playback duration:           30 seconds
-Speed plateau:               10%
-Songmaster reconnect grace:  10 seconds
-Audio preparation timeout:    5 seconds (application-level)
-```
+The independent SQLite factory row supplies editor values only when the
+Songmaster selects **Restore Factory Defaults**. Both rows initially use
+30 seconds, 30 seconds, and 10%. Songmaster reconnect grace defaults to 10
+seconds and the application-level audio preparation timeout to 5 seconds.
 
 Scoring constants:
 
@@ -2945,8 +2957,9 @@ roster markup. This UI revision is independent from `SOUND_ASSET_VERSION` and
 does not invalidate the four WAV files.
 
 Interface sounds default on and have their own local-storage preference and
-header toggle. Every explicit Connect, Create, or Join handler calls the sound
-manager's initialization method before starting asynchronous WebSocket work.
+checkbox in Player Controls. Every explicit Connect, Create, or Join handler
+calls the sound manager's initialization method before starting asynchronous
+WebSocket work.
 That method creates/resumes its `AudioContext` synchronously in the user-gesture
 stack. The corresponding file is decoded and played only after the correlated
 authoritative command succeeds. Rejected commands, discovery broadcasts,
@@ -2986,11 +2999,10 @@ fields are malformed. Offset must be non-negative, duration must be positive,
 and plateau must be a finite JSON number from 0 through 100 inclusive. The
 authoritative V1 specification does not define an additional numerical maximum
 for offset or duration, so D3a does not invent one and in particular does not
-adopt the previously discussed 600-second limit. Installation defaults pass
-the same domain validation before they can be copied into a new game.
-
-There is no warning threshold or arbitrary maximum for offset. Offset never
-determines duration eligibility; transition C retains the adaptive effective
+adopt the previously discussed 600-second limit. The browser rejects whole
+seconds it cannot send exactly in JSON. The server validates remembered and
+factory playback preferences using the same domain rules. Offset never
+determines duration eligibility and transition C retains the adaptive effective
 offset calculation.
 
 Only the current connected Songmaster may apply settings, and only in `LOBBY`
@@ -3004,10 +3016,14 @@ when the effective value is `min(O, L - D)`, and plateau remains a percentage
 whose scoring fraction is obtained by dividing by 100. Deck construction and
 ordering are never changed by this operation.
 
-After every settings operation, including an offset-only or plateau-only change,
-the already-applied settings are assessed against every unconsumed entry from
-the current pointer through the end. If one or more are ineligible, the success
-result has `applied: true` and a safe informational warning object:
+Every settings proposal is assessed against the unconsumed deck. When confirmation
+is required, the result has `applied: false` and `confirmations_required` lists
+`long_offset`, `majority_ineligible`, or both. Cancel leaves the current values
+in place. Explicit confirmation resubmits the same three values and the
+acknowledged codes in `confirmed_warnings`. The server revalidates authority,
+state, values, and eligibility before committing. An accepted Save returns
+`applied: true`. If one or more songs are ineligible, the result also carries
+the safe informational warning object:
 
 ```json
 {
@@ -3049,23 +3065,28 @@ and command rejections remain visible without optimistic selection mutation.
 
 All participants see the current configured playback offset, duration, and
 speed-bonus plateau. Only a Songmaster whose projection includes
-`set_game_settings` sees Edit. The form enforces only the documented value
-shapes and positivity/range rules and imposes no offset or duration maximum.
-An authoritative eligibility warning opens an informational sheet after the
-settings are already visible. It reports remaining and ineligible counts and
-has one **Understood** dismissal; dismissal sends no command.
+`set_game_settings` sees the expandable **Playback Settings** editor under
+Songmaster Controls. Its three numeric editors fit side by side at phone
+width in the order **Offset (s)**, **Duration (s)**, **Plateau (%)**. **Cancel**
+sits to the left of **Save Settings**, with a full-width **Restore Factory
+Defaults** below. Restore reads the factory values from the server and fills
+the editors. Only an accepted Save applies the settings and remembers them
+for future games. Cancel collapses the editor and discards drafts, as does
+leaving Controls. A post-save eligibility notice reports remaining and
+ineligible counts and has one **Understood** dismissal.
 
-All participants also receive a separate **Play music on this device** control.
-The creator's authoritative audio preference begins selected and other players
-begin off, but every new connection begins incapable. Choosing output plays the
+Every player starts with **Play Music on This Device** unchecked and every
+new connection begins without audio capability. Checking it or using
+**Test Speaker** on an enabled device plays the
 packaged, full-length `audio-ready.wav` from a dedicated local media element
 that is never used for server-controlled mystery audio. Browser playback
 evidence alone does not enable capability. Only **I heard it** marks the local
 mystery player capable and sends preference then capability; the check WAV is
-allowed to finish. **Play again**, cancellation, playback failure, explicit
-disable, and connection reset remain recoverable. Cancellation/disable clears
-preference first so the device cannot remain a valid target. This workflow is
-independent of the interface-notification sound preference.
+allowed to finish. **Play Again**, cancellation, playback failure, and
+connection reset remain recoverable. Canceling initial confirmation or
+unchecking music clears preference first so the device is ineligible. A retest
+on a ready device leaves existing eligibility intact. Interface Sounds uses a
+separate checkbox and preference.
 
 For D3b acceptance testing, the four packaged notification WAV files are
 temporary diagnostic tones with an intentionally countable mapping:
@@ -3095,15 +3116,26 @@ readiness indicators describe output availability for playback.
 
 D3b used a temporary "Game started" view. The production D4 screen now enters
 `ROUND_COMPLETE` with **Ready for First Song** and the shared scoreboard. Any
-connected player can use **Player Controls** to enable and confirm music output
+connected player can use **Controls** to enable and confirm music output
 there. The Songmaster can then use **Play Song** with their own output off.
 
 The **Discard This Game?** confirmation explains that the current game and
 its player scores will be discarded and that saved playlists will be kept.
-**Go Back** is gold-filled and receives initial focus. Tab and Shift+Tab
+**Cancel** is gold-filled, sits on the left, and receives initial focus.
+**Discard Game** sits on the right. Tab and Shift+Tab
 cycle through the two actions. Enter and Space activate the focused button.
 Escape dismisses the confirmation without sending a command. Dismissing
 the sheet returns focus to the Discard Game button when it is available.
+
+**Disconnect…** opens **Disconnect from Game?** for either role. Both versions
+explain that the current device will disconnect and the player name and points
+are retained. The contestant copy says reconnecting resumes participation.
+The Songmaster copy explains that the game may assign another connected player
+as Songmaster and that reconnecting may resume as a contestant. The dialog
+uses the current authoritative role. **Cancel** (left), Escape, and backdrop
+dismissal preserve the connection. **Disconnect** (right) closes the existing
+connection once, using the ordinary server-side disconnect and reconnect
+lifecycle. A failed close is shown as an error.
 
 Ordinary enabled production actions use gold fill and dark royal-blue text.
 Disabled buttons keep their muted styling. The discard confirmation uses a

@@ -1,4 +1,4 @@
-import { AUDIO_READY_SOUND_URL } from "./sound-assets.js?v=14";
+import { AUDIO_READY_SOUND_URL } from "./sound-assets.js?v=16";
 
 /**
  * Owns the human-audible music-output check. The check element is deliberately
@@ -37,8 +37,9 @@ export class MusicOutputWorkflow {
     });
   }
 
-  begin() {
+  begin({ retainOutput = false } = {}) {
     if (this.pending) return false;
+    this.retainOutput = retainOutput;
     this.state = "checking";
     this.playbackStarted = false;
     this._emit();
@@ -57,6 +58,11 @@ export class MusicOutputWorkflow {
 
   async confirmHeard() {
     if (this.pending || this.state !== "checking" || !this.playbackStarted) return false;
+    if (this.retainOutput) {
+      this.state = "enabled";
+      this._emit();
+      return true;
+    }
     const generation = this.generation;
     this.pending = true;
     this.state = "enabling";
@@ -87,6 +93,10 @@ export class MusicOutputWorkflow {
 
   async cancel() {
     if (this.pending) return false;
+    if (this.retainOutput) {
+      this.dismissUnconfirmedCheck();
+      return true;
+    }
     this._stopCheck();
     this.player.reset("Music playback is off on this device.");
     this.state = "idle";

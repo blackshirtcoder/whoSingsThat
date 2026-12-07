@@ -318,7 +318,7 @@ test("lobby presentation derives role and connection states but omits secret rou
   ]);
 });
 
-test("Songmaster Controls entry requires the projected role and a between-round phase", () => {
+test("Controls entry depends on phase, with identity and setup actions gated by role", () => {
   for (const state of ["lobby", "round_complete", "audio_preparing", "playing", "awaiting_reveal", "scoring", "finished"]) {
     for (const isSongmaster of [true, false]) {
       const model = buildLobbyModel({
@@ -330,7 +330,11 @@ test("Songmaster Controls entry requires the projected role and a between-round 
           available_songmaster_operations: state === "lobby" ? ["select_playlist", "cancel_game"] : [],
         },
       });
-      assert.equal(model.canOpenControls, isSongmaster && ["lobby", "round_complete"].includes(state));
+      const safePhase = ["lobby", "round_complete"].includes(state);
+      assert.equal(model.canOpenControls, safePhase);
+      assert.equal(model.canChangeMusic, safePhase);
+      assert.equal(model.canChangePlayer, safePhase && !isSongmaster);
+      assert.equal(model.canInvite, safePhase && isSongmaster);
       assert.equal(model.canSelectPlaylists, isSongmaster && state === "lobby");
       assert.equal(model.canCancel, isSongmaster && state === "lobby");
     }
@@ -580,7 +584,7 @@ function buzzApp() {
     pendingBuzz: null,
     projection: buzzProjection,
     elements: { lobbyView: { hidden: false } },
-    controlsGameId: null,
+    controlsOpen: false,
     socket: {
       connected: true,
       rememberMembership() {},

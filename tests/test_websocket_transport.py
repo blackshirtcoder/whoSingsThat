@@ -405,6 +405,7 @@ async def _start_playing_round(
         server,
         include_second_track=include_second_track,
     )
+    assert (await _command(songmaster, "set_audio_preference", {"audio_enabled": True}))["ok"]
     responses = [
         await _command(songmaster, "select_playlist", {"playlist_id": playlist_id}),
         await _command(
@@ -575,14 +576,21 @@ async def test_authoritative_settings_protocol_permissions_warning_and_broadcast
             state="round_complete",
         )
 
+        proposal = {
+            "playback_offset_seconds": 300,
+            "playback_duration_seconds": 121,
+            "speed_bonus_plateau_percent": 20.5,
+        }
+        unconfirmed = await _command(songmaster, "set_game_settings", proposal)
+        assert unconfirmed["result"]["applied"] is False
+        assert unconfirmed["result"]["confirmations_required"] == [
+            "long_offset", "majority_ineligible",
+        ]
+        assert unconfirmed["result"]["settings"] == started["payload"]["settings"]
         warning = await _command(
             songmaster,
             "set_game_settings",
-            {
-                "playback_offset_seconds": 300,
-                "playback_duration_seconds": 121,
-                "speed_bonus_plateau_percent": 20.5,
-            },
+            {**proposal, "confirmed_warnings": unconfirmed["result"]["confirmations_required"]},
         )
         assert warning["ok"] is True
         assert warning["result"]["applied"] is True
@@ -624,6 +632,7 @@ async def test_playlist_selection_warning_is_informational_and_private_to_reques
             "set_game_settings",
             {
                 "playback_offset_seconds": 10_000,
+                "confirmed_warnings": ["long_offset"],
                 "playback_duration_seconds": 10_000,
                 "speed_bonus_plateau_percent": 10,
             },
@@ -1054,6 +1063,7 @@ async def test_authorized_media_range_and_audio_control_lifecycle(
                 {"playlist_id": playlist_id},
             )
         )["ok"]
+        assert (await _command(songmaster, "set_audio_preference", {"audio_enabled": True}))["ok"]
         assert (
             await _command(
                 songmaster,
@@ -1284,6 +1294,7 @@ async def test_failed_prepare_projects_songmaster_only_skip_without_revealing_an
             "ok"
         ]
         assert (await _command(host, "start_game"))["ok"]
+        assert (await _command(host, "set_audio_preference", {"audio_enabled": True}))["ok"]
         assert (
             await _command(
                 host,
@@ -1362,6 +1373,7 @@ async def test_play_song_waits_for_reveal_after_solo_playback_timeout(
                 "set_game_settings",
                 {
                     "playback_offset_seconds": 150,
+                    "confirmed_warnings": ["long_offset"],
                     "playback_duration_seconds": 1,
                     "speed_bonus_plateau_percent": 10,
                 },
@@ -1370,6 +1382,7 @@ async def test_play_song_waits_for_reveal_after_solo_playback_timeout(
         assert (await _command(host, "start_game"))["ok"]
         rejected = await _command(host, "play_song")
         assert rejected["error"]["code"] == "no_valid_audio_target"
+        assert (await _command(host, "set_audio_preference", {"audio_enabled": True}))["ok"]
         assert (
             await _command(
                 host,
@@ -1517,6 +1530,7 @@ async def test_connection_replacement_revokes_preparation_media(
             "select_playlist",
             {"playlist_id": playlist_id},
         )
+        assert (await _command(songmaster, "set_audio_preference", {"audio_enabled": True}))["ok"]
         await _command(
             songmaster,
             "set_audio_capability",
@@ -2251,7 +2265,9 @@ async def test_start_game_projects_initial_gameplay_and_restores_membership(
             "playback_duration_seconds": 121,
             "speed_bonus_plateau_percent": 10,
         }
-        assert (await _command(host, "set_game_settings", settings))["ok"]
+        assert (await _command(
+            host, "set_game_settings", {**settings, "confirmed_warnings": ["majority_ineligible"]}
+        ))["result"]["applied"]
         assert not (await _command(host, "start_game"))["ok"]
         assert running_server.controllers[0].game_engine.state is GameState.LOBBY
         settings["playback_duration_seconds"] = 30

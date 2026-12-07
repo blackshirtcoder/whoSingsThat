@@ -18,6 +18,10 @@ from who_sings_that.database import (
     list_playlists,
     upgrade_database,
 )
+from who_sings_that.database.playback_preferences import (
+    PlaybackPreferencesError,
+    load_playback_preferences,
+)
 
 from .config import ServerSettings
 from .media import media_response
@@ -112,6 +116,24 @@ def create_app(
                 ]
             },
             headers={"Cache-Control": "no-store"},
+        )
+
+    @application.get("/api/playback-factory-defaults", include_in_schema=False)
+    def playback_factory_defaults(request: Request) -> JSONResponse:
+        headers = {"Cache-Control": "no-store"}
+        try:
+            settings = load_playback_preferences(
+                request.app.state.database_engine, "factory"
+            )
+        except PlaybackPreferencesError as error:
+            return JSONResponse({"detail": str(error)}, status_code=503, headers=headers)
+        return JSONResponse(
+            {
+                "playback_offset_seconds": settings.playback_offset_seconds,
+                "playback_duration_seconds": settings.playback_duration_seconds,
+                "speed_bonus_plateau_percent": str(settings.speed_bonus_plateau_percent),
+            },
+            headers=headers,
         )
 
     @application.websocket("/ws")

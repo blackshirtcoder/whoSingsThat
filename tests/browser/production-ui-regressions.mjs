@@ -3,7 +3,7 @@ import {
   ToastMessageCenter,
   participantElement,
   playerNamePresentation,
-} from "/src/who_sings_that/web/static/production-ui.js?v=14";
+} from "/src/who_sings_that/web/static/production-ui.js?v=16";
 
 const fixture = document.querySelector("#fixture");
 const results = document.querySelector("#results");
@@ -123,7 +123,12 @@ async function checkSongmasterControls() {
     song_count: 2,
   }));
   const app = new ProductionApp({
-    fetchImpl: async () => {
+    fetchImpl: async (url) => {
+      if (url === "/api/playback-factory-defaults") {
+        return { ok: true, json: async () => ({
+          playback_offset_seconds: 45, playback_duration_seconds: 25, speed_bonus_plateau_percent: "8.5",
+        }) };
+      }
       catalogRequests += 1;
       return { ok: true, json: async () => ({ playlists: catalog }) };
     },
@@ -173,8 +178,16 @@ async function checkSongmasterControls() {
       app.receiveState(projection);
     }
     if (operation === "set_game_settings") {
+      if (payload.playback_offset_seconds > 120 && !payload.confirmed_warnings) {
+        return {
+          applied: false,
+          confirmations_required: ["long_offset", "majority_ineligible"],
+          warning: { ...warning, ineligible_song_count: 2, eligible_song_count: 0 },
+        };
+      }
       projection.settings = payload;
       app.receiveState(projection);
+      return { applied: true, warning };
     }
     return { warning };
   };
@@ -209,17 +222,18 @@ async function checkSongmasterControls() {
   id("invite-address").textContent = "http://steve.local:8000/";
   app.render();
   checkAction(invite);
-  const changeBounds = id("player-controls").getBoundingClientRect();
-  const controlsBounds = id("sm-controls").getBoundingClientRect();
+  const controls = id("open-controls");
+  const controlsBounds = controls.getBoundingClientRect();
   const inviteBounds = invite.getBoundingClientRect();
-  const toolbarBounds = document.querySelector(".lobby-toolbar").getBoundingClientRect();
-  assertEqual(changeBounds.width, controlsBounds.width, "text button widths");
-  assertEqual(changeBounds.left, toolbarBounds.left, "left boundary");
+  const toolbar = id("lobby-toolbar");
+  const toolbarBounds = toolbar.getBoundingClientRect();
+  assertEqual(toolbar.querySelectorAll("button").length, 2, "one Controls button and one invitation");
+  assertEqual(controls.textContent, "Controls", "unified toolbar label");
+  assertEqual(controlsBounds.left, toolbarBounds.left, "left boundary");
+  assertEqual(controlsBounds.right < inviteBounds.left, true, "Controls leaves room for invitation");
   assertEqual(inviteBounds.right, toolbarBounds.right, "right boundary");
-  for (const bounds of [controlsBounds, inviteBounds]) {
-    assertEqual(bounds.top, changeBounds.top, "same toolbar row");
-    assertEqual(bounds.height, changeBounds.height, "toolbar button heights match");
-  }
+  assertEqual(inviteBounds.top, controlsBounds.top, "same toolbar row");
+  assertEqual(inviteBounds.height, controlsBounds.height, "toolbar button heights match");
   assertEqual(inviteBounds.width, inviteBounds.height, "square QR button");
   assertEqual(document.documentElement.scrollWidth, innerWidth, "no horizontal overflow");
   if (invitationTest) {
@@ -276,17 +290,26 @@ async function checkSongmasterControls() {
   assertEqual(getComputedStyle(id("waiting-card")).backgroundColor, "rgb(29, 57, 113)", "panel background");
   assertEqual(getComputedStyle(document.body).color, white, "foreground");
   checkAction(id("start-game"));
-  checkAction(id("sm-controls"));
-  click("player-controls");
-  assertEqual(document.activeElement, id("player-controls-back"), "player controls back receives focus");
-  for (const name of ["disconnect", "music-action", "sound-toggle"]) {
+  checkAction(id("open-controls"));
+  click("open-controls");
+  assertEqual(document.activeElement, id("back-to-game"), "back action receives focus");
+  assertEqual(id("back-to-game").textContent, "Back to Lobby", "lobby return label");
+  assertEqual(id("songmaster-controls").hidden, false, "current Songmaster sees administration");
+  assertEqual(id("songmaster-controls").getBoundingClientRect().top > id("disconnect").getBoundingClientRect().bottom, true, "player section precedes Songmaster section");
+  for (const name of ["disconnect", "music-action"]) {
     checkAction(id(name));
   }
   checkAction(id("change-player"), { disabled: true });
-  assertEqual(id("sound-toggle").getAttribute("aria-label"), "Turn Interface Sounds Off", "icon button name");
+  for (const checkbox of [id("music-toggle"), id("sound-toggle")]) {
+    const label = checkbox.labels[0];
+    assertEqual(getComputedStyle(label).display, "flex", "checkbox and label share a row");
+    assertEqual(checkbox.getBoundingClientRect().right < label.querySelector("span").getBoundingClientRect().left, true, "checkbox precedes label");
+    assertEqual(label.offsetHeight >= 44, true, "checkbox label provides a touch target");
+  }
+  assertEqual(id("sound-toggle").checked, true, "interface sounds default on");
   click("sound-toggle");
-  assertEqual(id("sound-toggle").getAttribute("aria-pressed"), "false", "sound toggle retains pressed semantics");
-  assertEqual(id("sound-toggle").getAttribute("aria-label"), "Turn Interface Sounds On", "muted toggle action name");
+  assertEqual(id("sound-toggle").checked, false, "sound checkbox can be unchecked");
+  assertEqual(id("music-toggle").checked, true, "sound preference leaves music on");
   const pill = id("music-status").parentElement;
   const pillStyle = getComputedStyle(pill);
   assertEqual(pill.getAttribute("role"), "status", "pill announces status");
@@ -301,25 +324,26 @@ async function checkSongmasterControls() {
   assertEqual(id("music-status").textContent, "Check Needed", "warning label");
   checkMusicIcon(id("music-status-warning"), id("music-status"), "path");
   assertEqual(id("music-status-ready").getClientRects().length, 0, "ready icon is hidden on warning");
-  assertEqual(id("music-action").textContent, "Check Music Output", "music action label");
+  assertEqual(id("music-action").textContent, "Test Speaker", "music action label");
   checkAction(id("music-action"));
   assertEqual(id("start-game").getClientRects().length, 0, "start action stays in lobby");
   app.receiveState({ ...projection, recipient: { ...projection.recipient, audio_enabled: false } });
   assertEqual(id("music-status").textContent, "Off", "output off label");
+  assertEqual(id("music-toggle").checked, false, "music preference tracks server state");
   assertEqual(pill.querySelectorAll("svg:not([hidden])").length, 0, "output off has no icon");
   app.receiveState(projection);
-  click("player-controls-back");
-  assertEqual(document.activeElement, id("player-controls"), "focus returns to player controls entry");
+  click("back-to-game");
+  assertEqual(document.activeElement, id("open-controls"), "focus returns to player controls entry");
   assertEqual(id("lobby-title").textContent, "Game Lobby", "shared room title");
   assertEqual(document.querySelector(".role-badge"), null, "Songmaster heading badge removed");
   assertEqual(document.querySelector(".participant-name > span").textContent, "hOST", "player name case preserved");
-  assertEqual(id("waiting-detail").textContent, "Select a playlist in SM Controls and confirm music output.", "sentence case preserved");
+  assertEqual(id("waiting-detail").textContent, "Select a playlist in Controls and confirm music output.", "sentence case preserved");
   const setup = id("game-setup-title").parentElement;
   assertEqual([...setup.querySelectorAll("dt")].map((label) => label.textContent).join(", "), "Offset, Duration, Speed Plateau, Playlist", "setup panel label order");
-  assertEqual(id("sm-controls").disabled, false, "lobby controls enabled");
+  assertEqual(id("open-controls").disabled, false, "lobby controls enabled");
   assertEqual(id("lobby-view").contains(id("playlist-options")), false, "playlist chooser is outside the shared room");
 
-  click("sm-controls");
+  click("open-controls");
   await settle();
   assertEqual(id("lobby-view").hidden, true, "room hidden during local navigation");
   assertEqual(id("controls-view").hidden, false, "controls visible");
@@ -368,12 +392,49 @@ async function checkSongmasterControls() {
   assertEqual(playback.getAttribute("aria-expanded"), "true", "settings button reports open editor");
   checkAction(id("save-settings"));
   checkAction(id("close-settings"));
+  checkAction(id("restore-settings"), { secondary: true });
+  const fields = ["settings-offset", "settings-duration", "settings-plateau"].map(id);
+  const boxes = fields.map((field) => field.getBoundingClientRect());
+  assertEqual(boxes.every((box) => box.top === boxes[0].top && box.width >= 65), true, "three usable input columns");
+  assertEqual(boxes[0].right < boxes[1].left && boxes[1].right < boxes[2].left, true, "field order");
+  assertEqual(id("close-settings").offsetLeft < id("save-settings").offsetLeft, true, "Cancel precedes Save");
+  click("restore-settings");
+  await settle();
+  assertEqual(fields.map((field) => field.value).join(), "45,25,8.5", "custom factory values fill editors");
+  assertEqual(commands.length, 1, "Restore sends no mutation");
   click("close-settings");
   assertEqual(playback.getAttribute("aria-expanded"), "false", "settings button reports closed editor");
   assertEqual(document.activeElement, playback, "Cancel restores settings button focus");
   assertEqual(id("settings-current").hidden, false, "closed editor shows summary");
   click("edit-settings");
-  assertEqual(id("settings-offset").value, "30", "editor uses projected settings");
+  assertEqual(fields.map((field) => field.value).join(), "30,30,10", "Cancel restores accepted values");
+  click("restore-settings");
+  await settle();
+  click("back-to-game");
+  click("open-controls");
+  click("edit-settings");
+  assertEqual(fields.map((field) => field.value).join(), "30,30,10", "navigation discards restored values");
+  id("settings-offset").value = "121";
+  id("settings-duration").value = "40";
+  click("save-settings");
+  await settle();
+  assertEqual(id("confirm-title").textContent, "Save Playback Settings?", "Save warning requires confirmation");
+  assertEqual(id("confirm-detail").textContent.includes("over 120 seconds"), true, "offset warning");
+  assertEqual(id("confirm-detail").textContent.includes("2 of 2 remaining songs"), true, "majority warning");
+  click("confirm-cancel");
+  assertEqual(commands.length, 2, "Cancel sends no warning acknowledgment");
+  assertEqual(projection.settings.playback_offset_seconds, 30, "unconfirmed settings remain unapplied");
+  click("save-settings");
+  await settle();
+  click("confirm-action");
+  await settle();
+  assertEqual(commands[3].payload.confirmed_warnings.join(), "long_offset,majority_ineligible", "confirmation resubmits exact warning codes");
+  assertEqual(projection.settings.playback_offset_seconds, 121, "confirmed settings were applied");
+  click("acknowledge-eligibility-warning");
+  commands.splice(1);
+  click("edit-settings");
+  id("settings-offset").value = "30";
+  assertEqual(document.documentElement.scrollWidth, innerWidth, "settings form has no horizontal overflow");
   id("settings-duration").value = "0";
   click("save-settings");
   assertEqual(commands.length, 1, "invalid duration rejected by form");
@@ -386,13 +447,14 @@ async function checkSongmasterControls() {
 
   app.receiveState({ ...projection, state: "playing", recipient: { ...projection.recipient, available_songmaster_operations: [] } });
   assertEqual(id("controls-view").hidden, true, "active round returns to gameplay");
-  assertEqual(id("sm-controls").hidden, true, "playing controls hidden");
+  assertEqual(id("open-controls").hidden, true, "playing controls hidden");
   assertEqual(commands.length, 2, "back and warning dismissal sent no command");
   app.receiveState({ ...projection, state: "round_complete", recipient: {
     ...projection.recipient, available_songmaster_operations: ["set_game_settings", "transfer_songmaster", "play_song"],
   } });
-  assertEqual(id("sm-controls").disabled, false, "between-round controls enabled");
-  click("sm-controls");
+  assertEqual(id("open-controls").disabled, false, "between-round controls enabled");
+  click("open-controls");
+  assertEqual(id("back-to-game").textContent, "Back to Game", "between-round return label");
   assertEqual(id("playlist-controls").hidden, true, "playlist locked after Start Game");
   assertEqual(id("discard-game").hidden, true, "discard stays lobby-only");
 
@@ -406,36 +468,68 @@ async function checkSongmasterControls() {
   click("confirm-action");
   await settle();
   assertEqual(commands[2].operation, "transfer_songmaster", "confirmed transfer sent");
-  assertEqual(id("controls-view").hidden, true, "role loss closes Controls");
-  assertEqual(id("sm-controls").hidden, true, "contestant has no administrative entry");
+  assertEqual(id("controls-view").hidden, false, "role loss leaves player controls open");
+  assertEqual(id("songmaster-controls").hidden, true, "role loss removes administrative section");
+  assertEqual(document.activeElement, id("back-to-game"), "role loss restores visible focus");
+  assertEqual(id("confirm-sheet").hidden, true, "role loss dismisses confirmation");
+  assertEqual(document.documentElement.scrollWidth, innerWidth, "contestant Controls has no horizontal overflow");
+  click("back-to-game");
+  assertEqual(id("open-controls").hidden, false, "contestant retains Controls entry");
   assertEqual(invite.hidden, true, "transfer removes contestant invitation access");
   assertEqual(document.querySelector(".role-badge"), null, "contestant heading badge removed");
   assertEqual(id("selected-playlist").textContent, "Playlist 99 · 2 songs", "contestant sees playlist and count");
   assertEqual(id("setting-duration").textContent, "40s", "contestant sees applied settings");
-  click("player-controls");
+  click("open-controls");
   checkAction(id("change-player"));
   click("change-player");
   assertEqual(document.activeElement, id("display-name"), "player name receives focus");
   click("cancel-player-selection");
   assertEqual(document.activeElement, id("change-player"), "cancel restores player change focus");
-  click("player-controls-back");
-
   app.receiveState(projection);
-  click("sm-controls");
+  assertEqual(id("songmaster-controls").hidden, false, "gaining the role reveals administration on the same screen");
+  assertEqual(id("change-player").disabled, true, "gaining the role prohibits changing player");
+  app.receiveState({
+    ...projection,
+    recipient: { ...projection.recipient, public_participant_id: "guest", is_songmaster: false },
+  });
+  assertEqual(id("controls-view").hidden, true, "an identity change closes Controls");
+  app.receiveState(projection);
+  click("open-controls");
+  const disconnect = app.socket.disconnect;
+  let disconnectCalls = 0;
+  let rejectDisconnect;
+  app.socket.disconnect = () => {
+    disconnectCalls += 1;
+    return new Promise((_, reject) => { rejectDisconnect = reject; });
+  };
+  click("disconnect");
+  assertEqual(disconnectCalls, 0, "opening Disconnect leaves socket intact");
+  click("confirm-action");
+  assertEqual(id("confirm-action").disabled, true, "disconnect disabled while pending");
+  click("confirm-action");
+  assertEqual(disconnectCalls, 1, "double submission invokes disconnect once");
+  rejectDisconnect(new Error("close failed"));
+  await settle();
+  assertEqual(app.socket.connected, true, "disconnect failure retains connection");
+  assertEqual(id("error").textContent, "Could not disconnect from the game. Please try again.", "disconnect failure shown");
+  assertEqual(id("error").hidden, false, "disconnect error visible");
+  app.socket.disconnect = disconnect;
+  app.clearMessages();
   click("discard-game");
   assertEqual(id("confirm-sheet").hidden, false, "discard requires confirmation");
   assertEqual(id("confirm-title").textContent, "Discard This Game?", "discard confirmation title");
   assertEqual(id("confirm-detail").textContent, "The current game and its player scores will be discarded. Saved playlists will not be affected.", "discard confirmation detail");
   assertEqual(id("confirm-action").textContent, "Discard Game", "discard confirmation label");
   checkAction(id("confirm-cancel"));
+  assertEqual(id("confirm-cancel").textContent, "Cancel", "discard safe action label");
   checkAction(id("confirm-action"), { secondary: true });
-  assertEqual(document.activeElement, id("confirm-cancel"), "Go Back initially focused");
+  assertEqual(document.activeElement, id("confirm-cancel"), "Cancel initially focused");
   assertEqual(commands.length, 3, "opening the sheet sends no command");
   click("confirm-cancel");
-  assertEqual(id("confirm-sheet").hidden, true, "Go Back dismisses the confirmation");
+  assertEqual(id("confirm-sheet").hidden, true, "Cancel dismisses the confirmation");
   assertEqual(document.activeElement, id("discard-game"), "focus returns to discard action");
-  assertEqual(app.projection, projection, "Go Back preserves the projected game");
-  assertEqual(commands.length, 3, "Go Back sends no command");
+  assertEqual(app.projection, projection, "Cancel preserves the projected game");
+  assertEqual(commands.length, 3, "Cancel sends no command");
 
   if (keyboardTest) {
     results.textContent = "Ready for keyboard input";

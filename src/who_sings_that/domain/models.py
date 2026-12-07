@@ -162,7 +162,7 @@ def player_name_uniqueness_key(display_name: str) -> str:
 
 @dataclass(slots=True)
 class GameSettings:
-    """Settings copied from installation defaults when a game is created."""
+    """Playback settings copied into each game and snapshotted for each round."""
 
     playback_offset_seconds: int = 30
     playback_duration_seconds: int = 30
@@ -185,6 +185,7 @@ class GameSettingsMutationResult:
     applied: bool
     settings: GameSettings
     warning: EligibilityWarning | None = None
+    confirmations_required: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

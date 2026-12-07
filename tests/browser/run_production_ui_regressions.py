@@ -25,7 +25,7 @@ def check_discard(page: Page, url: str, activation: str) -> None:
     expect(results).to_have_text("Ready for keyboard input")
     trigger = page.get_by_role("button", name="Discard Game")
     dialog = page.get_by_role("dialog", name="Discard This Game?")
-    back = dialog.get_by_role("button", name="Go Back")
+    back = dialog.get_by_role("button", name="Cancel")
     discard = dialog.get_by_role("button", name="Discard Game")
 
     trigger.focus()
@@ -108,6 +108,8 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     solo = False
     preparation_failed = False
     contestant_audio_ready = False
+    audio_enabled = False
+    audio_usable = False
     displayed_song: dict | None = None
     deferred_play_result: dict | None = None
     deferred_buzz_result: dict | None = None
@@ -176,8 +178,8 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
                             if is_songmaster
                             else "guest",
                             "is_songmaster": is_songmaster,
-                            "audio_enabled": False,
-                            "browser_audio_usable": False,
+                            "audio_enabled": audio_enabled,
+                            "browser_audio_usable": audio_usable,
                             "has_authoritative_connection": True,
                             "eligible_to_buzz": eligible_to_buzz,
                             "available_songmaster_operations": {
@@ -202,7 +204,7 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
         socket = route
 
         def on_command(raw: str | bytes) -> None:
-            nonlocal deferred_play_result, deferred_buzz_result
+            nonlocal deferred_play_result, deferred_buzz_result, audio_enabled, audio_usable
             request = json.loads(raw)
             operation = request["type"]
             commands.append(operation)
@@ -228,6 +230,13 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
             elif operation == "acknowledge_audio_preparation_failure":
                 assert request["payload"] == {"preparation_id": "sample-preparation"}
                 response.update(ok=True, result={"state": "round_complete"})
+            elif operation in {"set_audio_preference", "set_audio_capability"}:
+                if operation == "set_audio_preference":
+                    audio_enabled = request["payload"]["audio_enabled"]
+                else:
+                    audio_usable = request["payload"]["browser_audio_usable"]
+                project("state_update")
+                response.update(ok=True, result={})
             elif operation == "buzz":
                 assert request["version"] == 1
                 assert set(request) == {"version", "type", "request_id", "payload"}
@@ -308,15 +317,31 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     project("state_update")
     expect(roster).to_have_count(3)
 
-    player_controls = page.get_by_role("button", name="Player Controls")
-    player_controls.focus()
+    controls = page.get_by_role("button", name="Controls", exact=True)
+    controls.focus()
     page.keyboard.press("Enter")
-    back = page.locator("#player-controls-back")
+    back = page.locator("#back-to-game")
     expect(back).to_have_text("Back to Lobby")
     expect(back).to_be_focused()
+    player_heading = page.get_by_role("heading", name="Player Controls")
+    admin_heading = page.get_by_role("heading", name="Songmaster Controls")
+    expect(player_heading).to_be_visible()
+    expect(admin_heading).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth") == width
     expect(page.get_by_role("button", name="Change Player")).to_be_disabled()
+    expect(page.get_by_role("checkbox", name="Play Music on This Device")).not_to_be_checked()
+    expect(page.get_by_role("checkbox", name="Interface Sounds")).to_be_checked()
+    disconnect = page.get_by_role("button", name="Disconnect…")
+    disconnect_dialog = page.get_by_role("dialog", name="Disconnect from Game?")
+    disconnect.click()
+    expect(disconnect_dialog.get_by_text("The game may assign another", exact=False)).to_be_visible()
+    expect(disconnect_dialog.get_by_role("button", name="Cancel")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(disconnect_dialog).to_be_hidden()
+    expect(disconnect).to_be_focused()
+    expect(status).to_have_text("Connected")
     back.click()
-    expect(player_controls).to_be_focused()
+    expect(controls).to_be_focused()
     start = page.get_by_role("button", name="Start Game")
     expect(start).to_be_enabled()
     expect(page.locator("#readiness-text")).to_have_text("Ready to start.")
@@ -333,7 +358,7 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     expect(ready).to_be_visible()
     expect(page.locator("#displayed-song")).to_be_hidden()
     expect(page.locator("#game-setup")).to_be_hidden()
-    expect(page.get_by_role("button", name="SM Controls")).to_be_visible()
+    expect(controls).to_be_visible()
     play_song = page.get_by_role("button", name="Play Song")
     expect(play_song).to_be_visible()
     page.mouse.move(0, 0)
@@ -351,19 +376,18 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
         - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
       return Math.abs(button.offsetWidth - contentWidth) <= 1;
     }""")
-    expect(page.locator("#music-output-card")).to_be_hidden()
+    expect(page.locator("#music-toggle")).to_be_hidden()
     expect(page.locator("#disconnect")).to_be_hidden()
     panel_top = buzzer.evaluate("button => button.offsetTop")
 
-    player_controls.click()
+    controls.click()
     expect(back).to_have_text("Back to Game")
-    expect(page.get_by_role("button", name="Check Music Output")).to_be_enabled()
+    expect(page.get_by_role("button", name="Test Speaker")).to_be_disabled()
     for active_phase in ["audio_preparing", "playing", "awaiting_reveal", "scoring"]:
         phase = active_phase
         project("state_update")
         expect(back).to_be_hidden()
-        expect(player_controls).to_be_hidden()
-        expect(page.get_by_role("button", name="SM Controls")).to_be_hidden()
+        expect(controls).to_be_hidden()
         expect(page.locator("#invite-players")).to_be_hidden()
         expect(page.locator("#lobby-title")).to_be_focused()
         expect(buzzer).to_be_disabled()
@@ -371,7 +395,7 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
         assert abs(active_top - panel_top) <= 1, (active_phase, active_top, panel_top)
         phase = "round_complete"
         project("state_update")
-        player_controls.click()
+        controls.click()
     back.click()
 
     play_song.click()
@@ -501,7 +525,7 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     with page.expect_event("load"):
         page.evaluate("location.reload()")
     expect(ready).to_be_visible()
-    expect(page.get_by_role("button", name="SM Controls")).to_have_count(0)
+    expect(page.locator("#invite-players")).to_be_hidden()
     expect(play_song).to_be_hidden()
     expect(buzzer).to_be_disabled()
     expect(roster.nth(0)).to_contain_text("12 pts")
@@ -534,7 +558,10 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
         "establish_identity",
         "reconnect",
     ]
-    player_controls.click()
+    controls.click()
+    expect(player_heading).to_be_visible()
+    expect(admin_heading).to_have_count(0)
+    assert page.evaluate("document.documentElement.scrollWidth") == width
     expect(page.get_by_role("button", name="Change Player")).to_be_enabled()
     page.evaluate("""() => {
       const audio = document.querySelector("#output-check-audio");
@@ -543,7 +570,9 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
         return Promise.resolve();
       };
     }""")
-    page.get_by_role("button", name="Check Music Output").click()
+    music = page.get_by_role("checkbox", name="Play Music on This Device")
+    expect(music).not_to_be_checked()
+    music.click()
     heard = page.get_by_role("button", name="I Heard It")
     expect(heard).to_be_disabled()
     expect(page.locator("#output-check-audio")).to_have_attribute(
@@ -554,7 +583,19 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     expect(heard).to_be_hidden()
     assert commands[-2:] == ["set_audio_preference", "set_audio_capability"]
 
-    page.get_by_role("button", name="Check Music Output").click()
+    expect(music).to_be_checked()
+    expect(page.locator("#music-status")).to_have_text("Ready")
+    speaker = page.get_by_role("button", name="Test Speaker")
+    speaker.click()
+    expect(heard).to_be_disabled()
+    page.get_by_role("dialog", name="Did you hear the chime?").get_by_role("button", name="Cancel").click()
+    expect(page.locator("#music-status")).to_have_text("Ready")
+    music.click()
+    expect(music).not_to_be_checked()
+    expect(page.locator("#music-status")).to_have_text("Off")
+    assert commands[-2:] == ["set_audio_preference", "set_audio_capability"]
+
+    music.click()
     phase = "audio_preparing"
     project("state_update")
     expect(page.get_by_role("dialog", name="Did you hear the chime?")).to_be_hidden()
@@ -562,13 +603,23 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     assert commands[-2:] == ["set_audio_preference", "set_audio_capability"]
     phase = "round_complete"
     project("state_update")
-    player_controls.click()
-    toggle = page.get_by_role("button", name="Turn Interface Sounds Off")
+    controls.click()
+    toggle = page.get_by_role("checkbox", name="Interface Sounds")
+    expect(toggle).to_be_checked()
     toggle.click()
-    expect(
-        page.get_by_role("button", name="Turn Interface Sounds On")
-    ).to_have_attribute("aria-pressed", "false")
-    page.get_by_role("button", name="Disconnect").click()
+    expect(toggle).not_to_be_checked()
+    expect(music).not_to_be_checked()
+    disconnect.click()
+    expect(disconnect_dialog.get_by_text("any points you've earned", exact=False)).to_be_visible()
+    expect(disconnect_dialog.get_by_text("may assign another", exact=False)).to_have_count(0)
+    disconnect_dialog.get_by_role("button", name="Cancel").click()
+    expect(status).to_have_text("Connected")
+    disconnect.click()
+    page.locator("#confirm-sheet").click(position={"x": 5, "y": 5})
+    expect(disconnect_dialog).to_be_hidden()
+    expect(status).to_have_text("Connected")
+    disconnect.click()
+    disconnect_dialog.get_by_role("button", name="Disconnect", exact=True).click()
     expect(status).to_have_text("Not connected")
     expect(page.get_by_role("button", name="Connect to Game")).to_be_focused()
     expect(back).to_be_hidden()

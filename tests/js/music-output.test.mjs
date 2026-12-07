@@ -142,3 +142,17 @@ test("a connection reset during confirmation prevents capability from reaching t
   assert.deepEqual(commands, ["set_audio_preference"]);
   assert.equal(workflow.state, "checking");
 });
+
+test("retesting an already ready speaker leaves its eligibility intact", async () => {
+  const { workflow, media, player, commands } = makeWorkflow();
+  workflow.begin({ retainOutput: true });
+  assert.equal(await workflow.cancel(), true);
+  assert.equal(player.resets, 0);
+
+  workflow.begin({ retainOutput: true });
+  assert.equal(await workflow.confirmHeard(), false);
+  media.emit("playing");
+  assert.equal(await workflow.confirmHeard(), true);
+  assert.equal(player.confirmations, 0);
+  assert.deepEqual(commands, []);
+});

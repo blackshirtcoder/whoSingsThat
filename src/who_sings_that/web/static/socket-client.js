@@ -104,17 +104,23 @@ export class WstSocketClient {
   }
 
   disconnect() {
-    this._explicitlyClosed = true;
+    const socket = this.socket;
+    const generation = this._generation;
     ++this._generation;
+    try {
+      if (socket && socket.readyState < this.WebSocketImpl.CLOSING) socket.close(1000);
+    } catch (error) {
+      this._generation = generation;
+      throw error;
+    }
+    this._explicitlyClosed = true;
     this._clearRetry();
     this._rejectPending(new Error("WebSocket disconnected."));
-    const socket = this.socket;
     this.socket = null;
     this.connectionId = null;
     this.latestState = null;
     this._setStatus("disconnected");
     this._callbacks.onConnectionLost({ explicit: true, code: 1000 });
-    if (socket && socket.readyState < this.WebSocketImpl.CLOSING) socket.close(1000);
   }
 
   async sendCommand(type, payload = {}) {

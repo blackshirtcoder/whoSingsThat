@@ -133,6 +133,7 @@ def enter_state(engine: GameEngine, state: GameState) -> None:
         assert game is not None
         engine.end_game(game.game_session_id, "sm")
         return
+    engine.set_audio_preference("sm", True)
     engine.set_browser_audio_capability("sm", True)
     pending = engine.play_song("sm")
     if state is GameState.AUDIO_PREPARING:
@@ -250,6 +251,7 @@ def test_songmaster_loss_when_not_a_playback_client_voids_once() -> None:
 
 def test_playing_loss_restores_previous_completed_answer_without_leaking_void() -> None:
     engine, clock = game_engine()
+    engine.set_audio_preference("sm", True)
     engine.set_browser_audio_capability("sm", True)
     first = engine.play_song("sm")
     engine.record_audio_preparation_ready(GAME_ID, first.preparation_id, "sm")
@@ -313,6 +315,7 @@ def test_manual_songmaster_transfer_remains_limited_to_stable_states() -> None:
     assert game.songmaster_browser_token == "p1"
 
     playing_engine, _ = game_engine()
+    playing_engine.set_audio_preference("sm", True)
     playing_engine.set_browser_audio_capability("sm", True)
     pending = playing_engine.play_song("sm")
     playing_engine.record_audio_preparation_ready(
@@ -556,6 +559,7 @@ async def test_songmaster_replacement_normalizes_without_wait_and_stale_loss_is_
     storage: tuple[Engine, Path],
 ) -> None:
     engine, _ = game_engine()
+    engine.set_audio_preference("sm", True)
     engine.set_browser_audio_capability("sm", True)
     pending = engine.play_song("sm")
     engine.record_audio_preparation_ready(GAME_ID, pending.preparation_id, "sm")
@@ -590,6 +594,7 @@ async def test_disconnect_retires_preparation_timer_and_old_ready_is_stale(
     engine, _ = game_engine()
     controller = controller_for(storage, engine, NeverSleep())
     await controller.start()
+    engine.set_audio_preference("sm", True)
     controller.post_system_event(
         BrowserAudioCapabilityChangedEvent(GAME_ID, "sm", "sm-a", True)
     )
@@ -628,6 +633,7 @@ async def test_disconnect_retires_playback_timer_and_old_timeout_is_stale(
     engine, _ = game_engine()
     controller = controller_for(storage, engine, NeverSleep())
     await controller.start()
+    engine.set_audio_preference("sm", True)
     controller.post_system_event(
         BrowserAudioCapabilityChangedEvent(GAME_ID, "sm", "sm-a", True)
     )

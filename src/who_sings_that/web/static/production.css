@@ -123,8 +123,7 @@ input::placeholder { color: var(--status-neutral); }
 
 .lobby-heading h1 { margin: 0; font-size: clamp(1.8rem, 8vw, 2.5rem); }
 .lobby-toolbar { display: flex; flex-wrap: wrap; align-items: stretch; gap: .5rem; margin-top: .7rem; }
-.player-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .5rem; min-width: 0; }
-.player-actions button { min-width: 0; padding-inline: .625rem; overflow-wrap: anywhere; }
+#open-controls { flex: 1; min-width: 0; }
 #invite-players { flex: none; height: 2.75rem; margin-left: auto; }
 .waiting-card { display: flex; align-items: center; gap: 1rem; margin-top: 1.5rem; padding: 1rem; border: 1px solid var(--border); border-radius: 1.1rem; background: var(--surface); }
 .waiting-card strong { display: block; font-size: .9rem; }
@@ -224,7 +223,7 @@ input::placeholder { color: var(--status-neutral); }
 
 .readiness-row { display: flex; align-items: center; gap: .6rem; margin: 0 0 .75rem; color: var(--muted); font-size: .82rem; }
 .controls-navigation { position: sticky; z-index: 2; top: 0; padding: .5rem 0; background: var(--background); }
-.controls-view h1 { max-width: none; margin: .65rem 0 1.15rem; font-size: clamp(1.8rem, 8vw, 2.5rem); }
+#songmaster-controls { margin-top: 1.25rem; }
 .compact-button { width: auto; min-height: 2.75rem; padding: .5rem .7rem; font-size: .8rem; }
 .control-group { margin-top: .85rem; }
 .control-group + .control-group { padding-top: .65rem; border-top: 1px solid var(--border); }
@@ -251,10 +250,11 @@ input::placeholder { color: var(--status-neutral); }
 .invite-sheet::backdrop { background: rgba(0, 0, 0, .68); }
 #invite-qr { display: block; width: min(100%, 19rem, 52svh); aspect-ratio: 1; margin: .85rem auto 0; background: white; }
 #invite-address { margin: .25rem 0 1rem; overflow-wrap: anywhere; }
-.field-grid { display: grid; gap: .8rem; margin-top: 1rem; }
-.field-grid label { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: .35rem; }
-.field-grid label span { color: var(--muted); font-size: .68rem; font-weight: 600; }
-.field-grid input { grid-column: 1 / -1; }
+.field-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem; margin-top: 1rem; }
+.field-grid label { display: grid; align-content: end; gap: .35rem; }
+.field-grid input { padding-inline: .45rem; font-size: 1rem; }
+#restore-settings { width: 100%; margin-top: .6rem; }
+#confirm-detail { white-space: pre-line; }
 .sheet-actions { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; margin-top: 1rem; }
 .inline-error { margin: .8rem 0 0; color: var(--error-text); font-size: .76rem; }
 .proposal-summary { margin-top: 1rem; padding: .8rem; color: var(--muted); font-size: .78rem; line-height: 1.5; border-radius: .8rem; background: var(--raised); }
@@ -288,8 +288,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 
 .gameplay-heading h1 { max-width: none; }
 .gameplay-heading { min-height: calc(2.5rem * 1.04 + .7rem + 2.75rem); }
-.player-device-actions { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
-#disconnect { margin-top: .85rem; }
+.control-group > .device-preference { display: flex; align-items: center; gap: .65rem; min-height: 2.75rem; margin: 0; color: var(--text); cursor: pointer; }
+.device-preference input { flex: none; width: 1.125rem; height: 1.125rem; min-height: 0; margin: 0; accent-color: var(--accent); }
+.device-preference span { font-size: .95rem; font-weight: 750; }
+.preference-detail { margin: 0 0 .25rem 1.775rem; }
+.speaker-actions, .player-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+.speaker-actions { margin-top: .7rem; }
 .gameplay-panel { display: grid; gap: .8rem; }
 .round-action { display: grid; align-items: center; min-height: 2.75rem; }
 .round-action p { margin: 0; color: var(--muted); font-size: .875rem; }

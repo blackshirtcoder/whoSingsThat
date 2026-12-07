@@ -761,6 +761,9 @@ async def test_persistent_start_audio_capability_and_play_song_through_controlle
     start_result = await controller.submit_request(
         StartGameRequest(game.game_session_id, "songmaster-token")
     )
+    await controller.submit_request(
+        SetAudioPreferenceRequest(game.game_session_id, "songmaster-token", True)
+    )
     controller.post_system_event(
         BrowserAudioCapabilityChangedEvent(
             game.game_session_id,

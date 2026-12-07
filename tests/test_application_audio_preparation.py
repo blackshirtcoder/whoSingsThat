@@ -139,8 +139,8 @@ def prepared_engine(
         if token == "songmaster-token":
             continue
         engine.join_game(token, f"Player {index}")
-        engine.set_audio_preference(token, True)
     for token in audio_targets:
+        engine.set_audio_preference(token, True)
         engine.set_browser_audio_capability(token, True)
     engine.select_playlist("songmaster-token", resolved_playlist(*tracks))
     engine.start_game("songmaster-token")

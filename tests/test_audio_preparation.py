@@ -79,13 +79,14 @@ def start_game(
 
 
 def enable_songmaster_audio(engine: GameEngine) -> None:
+    engine.set_audio_preference("songmaster-token", True)
     engine.set_browser_audio_capability("songmaster-token", True)
 
 
-def test_creator_audio_defaults_enabled_but_browser_capability_is_not_assumed() -> None:
+def test_creator_audio_defaults_disabled_and_uninitialized() -> None:
     game = make_engine().create_game("songmaster-token", "Songmaster")
 
-    assert game.songmaster.audio_enabled is True
+    assert game.songmaster.audio_enabled is False
     assert game.songmaster.browser_audio_usable is False
     assert game.songmaster.is_valid_audio_target is False
 
@@ -110,7 +111,7 @@ def test_each_member_changes_only_their_own_audio_preference_in_legal_states() -
 
     assert returned is player
     assert player.audio_enabled is True
-    assert game.songmaster.audio_enabled is True
+    assert game.songmaster.audio_enabled is False
 
     engine.select_playlist(
         "songmaster-token",
@@ -315,6 +316,7 @@ def test_exhausted_play_song_requires_connected_songmaster_and_skips_audio_work(
     engine.set_game_settings(
         "songmaster-token",
         GameSettings(playback_duration_seconds=10_000),
+        confirmed_warnings=("majority_ineligible",),
     )
     assert game.deck_exhausted is True
     before = deepcopy(game)

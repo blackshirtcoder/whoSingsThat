@@ -42,6 +42,7 @@ def test_settings_without_a_deck_apply_without_warning() -> None:
     result = engine.set_game_settings(
         "songmaster-token",
         GameSettings(10_000, 10_000, Decimal("12.5")),
+        confirmed_warnings=("long_offset",),
     )
     assert result.applied is True
     assert result.warning is None
@@ -54,7 +55,8 @@ def test_same_remaining_deck_assessment_is_used_in_lobby_and_round_complete() ->
     expected = assess_remaining_deck_eligibility(game.deck, 0, 60)
 
     lobby_result = engine.set_game_settings(
-        "songmaster-token", GameSettings(playback_duration_seconds=60)
+        "songmaster-token", GameSettings(playback_duration_seconds=60),
+        confirmed_warnings=("majority_ineligible",),
     )
     assert lobby_result.warning is not None
     assert (
@@ -76,7 +78,8 @@ def test_same_remaining_deck_assessment_is_used_in_lobby_and_round_complete() ->
     skips = game.skipped_deck_entries
     remaining_expected = assess_remaining_deck_eligibility(game.deck, pointer, 60)
     round_result = engine.set_game_settings(
-        "songmaster-token", GameSettings(playback_duration_seconds=60)
+        "songmaster-token", GameSettings(playback_duration_seconds=60),
+        confirmed_warnings=("majority_ineligible",),
     )
     assert round_result.warning is not None
     assert (
@@ -115,6 +118,7 @@ def test_ten_thousand_second_duration_counts_all_normal_tracks() -> None:
     result = engine.set_game_settings(
         "songmaster-token",
         GameSettings(playback_duration_seconds=10_000),
+        confirmed_warnings=("majority_ineligible",),
     )
     assert result.warning is not None
     assert result.warning.total_remaining_entries == 3
@@ -132,6 +136,7 @@ def test_offset_and_plateau_changes_reassess_but_do_not_change_eligibility() -> 
     offset_change = engine.set_game_settings(
         "songmaster-token",
         GameSettings(10_000, 30, Decimal(75)),
+        confirmed_warnings=("long_offset",),
     )
     assert duration_change.warning == offset_change.warning
     assert offset_change.settings.playback_offset_seconds == 10_000
@@ -164,6 +169,7 @@ def test_contestants_cannot_change_settings_and_active_rounds_are_locked() -> No
     assert game == before
 
     engine.start_game("songmaster-token")
+    engine.set_audio_preference("songmaster-token", True)
     engine.set_browser_audio_capability("songmaster-token", True)
     engine.play_song("songmaster-token")
     with pytest.raises(GameSettingsNotAllowedError):

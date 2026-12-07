@@ -134,6 +134,7 @@ def started_engine(*tracks: TrackReference):
     engine, monotonic_clock = make_engine()
     game = engine.create_game("songmaster-token", "Songmaster")
     engine.join_game("player-token", "Player")
+    engine.set_audio_preference("songmaster-token", True)
     engine.set_browser_audio_capability("songmaster-token", True)
     engine.select_playlist("songmaster-token", resolved_playlist(*tracks))
     engine.start_game("songmaster-token")

@@ -148,9 +148,9 @@ def test_production_and_diagnostic_routes_are_registered(tmp_path: Path) -> None
         "Playlist",
         "Game Setup",
         "Start Game",
-        "SM Controls",
-        "Back to Game",
-        "Game Configuration",
+        "Player Controls",
+        "Songmaster Controls",
+        "Back to Lobby",
         "Game Administration",
         "Discard Game",
         "Transfer Songmaster",
@@ -178,6 +178,9 @@ def test_production_and_diagnostic_routes_are_registered(tmp_path: Path) -> None
     assert "duration_warning_confirmation_token" not in production_javascript
     assert "Understood" in production
     room, controls = production.split('<section id="controls-view"', 1)
+    assert room.count('id="open-controls"') == 1
+    assert controls.count('id="back-to-game"') == 1
+    assert controls.index('id="player-controls-title"') < controls.index('id="songmaster-controls"')
     assert 'id="selected-playlist"' in room
     assert '<dt>Playlist</dt>' in room
     assert 'id="role-badge"' not in room
@@ -232,7 +235,7 @@ def test_production_assets_share_a_version_throughout_the_module_graph(
     entrypoint = re.search(r'<script type="module" src="([^"]+)"', page.text)
     assert stylesheet and entrypoint
     version = urlsplit(stylesheet[1]).query
-    assert version == "v=14"
+    assert version == "v=16"
     assert client.get(stylesheet[1]).status_code == 200
 
     modules = [entrypoint[1]]

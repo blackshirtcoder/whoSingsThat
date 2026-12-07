@@ -119,6 +119,7 @@ class SetGameSettingsRequest(ClientRequest):
     game_session_id: UUID
     requesting_browser_token: str
     settings: GameSettings
+    confirmed_warnings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

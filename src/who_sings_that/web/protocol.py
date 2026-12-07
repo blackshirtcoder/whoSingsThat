@@ -1,6 +1,6 @@
 """Versioned, validated JSON records for the Phase A WebSocket protocol."""
 
-from typing import Annotated, Any, Final
+from typing import Annotated, Any, Final, Literal
 from uuid import UUID
 
 from pydantic import (
@@ -75,6 +75,7 @@ class GameSettingsPayload(ProtocolModel):
     playback_offset_seconds: StrictInt
     playback_duration_seconds: StrictInt
     speed_bonus_plateau_percent: StrictInt | StrictFloat
+    confirmed_warnings: tuple[Literal["long_offset", "majority_ineligible"], ...] = ()
 
 
 class AudioCapabilityPayload(ProtocolModel):

@@ -310,7 +310,7 @@ class GameEngine:
         participant_id_factory: Callable[[], UUID] | None = None,
         shuffle: Shuffle | None = None,
     ) -> None:
-        self._installation_defaults = self._validated_game_settings(
+        self._installation_defaults = self.validate_game_settings(
             deepcopy(
                 installation_defaults
                 if installation_defaults is not None
@@ -369,7 +369,13 @@ class GameEngine:
             name="the engine monotonic clock value",
         )
 
-    def create_game(self, browser_token: str, display_name: str) -> GameSession:
+    def create_game(
+        self,
+        browser_token: str,
+        display_name: str,
+        *,
+        initial_settings: GameSettings | None = None,
+    ) -> GameSession:
         """Apply transition A (``NO_GAME`` to ``LOBBY``) atomically."""
 
         # The transition condition only inspects established engine facts.
@@ -388,13 +394,16 @@ class GameEngine:
             name_uniqueness_key=player_name_uniqueness_key(normalized_name),
             public_participant_id=self._new_public_participant_id(),
             join_order=0,
-            audio_enabled=True,
         )
         created_at = self._clock()
         game = GameSession(
             game_session_id=self._game_id_factory(),
             created_at=created_at,
-            settings=deepcopy(self._installation_defaults),
+            settings=(
+                deepcopy(self._installation_defaults)
+                if initial_settings is None
+                else self.validate_game_settings(initial_settings)
+            ),
             members={token: creator},
             active_membership_by_browser={token: token},
             songmaster_browser_token=token,
@@ -667,6 +676,9 @@ class GameEngine:
         self,
         requesting_browser_token: str,
         proposed_settings: GameSettings,
+        *,
+        confirmed_warnings: tuple[str, ...] = (),
+        remember_settings: Callable[[GameSettings], None] | None = None,
     ) -> GameSettingsMutationResult:
         """Validate and atomically apply settings, then report eligibility."""
 
@@ -687,7 +699,7 @@ class GameEngine:
                 "only the current connected Songmaster may change game settings"
             )
 
-        candidate = self._validated_game_settings(proposed_settings)
+        candidate = self.validate_game_settings(proposed_settings)
         assessment = None
         if game.deck is not None:
             assessment = assess_remaining_deck_eligibility(
@@ -695,6 +707,33 @@ class GameEngine:
                 game.deck_pointer,
                 candidate.playback_duration_seconds,
             )
+        warning = None if assessment is None else self._eligibility_warning(assessment)
+        confirmations_required = []
+        if (
+            candidate.playback_offset_seconds > 120
+            and "long_offset" not in confirmed_warnings
+        ):
+            confirmations_required.append("long_offset")
+        if (
+            candidate.playback_duration_seconds != game.settings.playback_duration_seconds
+            and warning is not None
+            and warning.ineligible_entries * 2 > warning.total_remaining_entries
+            and "majority_ineligible" not in confirmed_warnings
+        ):
+            confirmations_required.append("majority_ineligible")
+        if confirmations_required:
+            return GameSettingsMutationResult(
+                applied=False,
+                settings=deepcopy(game.settings),
+                warning=warning,
+                confirmations_required=tuple(confirmations_required),
+            )
+
+        result = GameSettingsMutationResult(
+            applied=True,
+            settings=deepcopy(candidate),
+            warning=warning,
+        )
         previous_settings = game.settings
         previous_exhausted = game.deck_exhausted
         game.settings = candidate
@@ -702,20 +741,17 @@ class GameEngine:
             game.deck_exhausted = assessment.eligible_entries == 0
         try:
             self._validate_state_invariants(self._state)
+            # The controller publishes only after the synchronous commit returns.
+            if remember_settings is not None:
+                remember_settings(candidate)
         except Exception:
             game.settings = previous_settings
             game.deck_exhausted = previous_exhausted
             raise
-        return GameSettingsMutationResult(
-            applied=True,
-            settings=deepcopy(game.settings),
-            warning=(
-                None if assessment is None else self._eligibility_warning(assessment)
-            ),
-        )
+        return result
 
     @staticmethod
-    def _validated_game_settings(settings: GameSettings) -> GameSettings:
+    def validate_game_settings(settings: GameSettings) -> GameSettings:
         if not isinstance(settings, GameSettings):
             raise InvalidGameSettingsError("settings must be GameSettings")
         offset = settings.playback_offset_seconds

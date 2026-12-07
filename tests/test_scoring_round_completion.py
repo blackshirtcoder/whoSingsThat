@@ -92,6 +92,7 @@ def started_engine(*tracks: TrackReference):
     game = engine.create_game("songmaster-token", "Songmaster")
     engine.join_game("winner-token", "Winner")
     engine.join_game("other-token", "Other")
+    engine.set_audio_preference("songmaster-token", True)
     engine.set_browser_audio_capability("songmaster-token", True)
     engine.select_playlist("songmaster-token", resolved_playlist(*tracks))
     engine.start_game("songmaster-token")

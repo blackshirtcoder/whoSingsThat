@@ -861,6 +861,7 @@ def _build_member_request(
                 playback_duration_seconds=payload.playback_duration_seconds,
                 speed_bonus_plateau_percent=payload.speed_bonus_plateau_percent,
             ),
+            payload.confirmed_warnings,
         )
     if operation == "set_audio_capability":
         return BrowserAudioCapabilityChangedEvent(
@@ -1009,6 +1010,8 @@ def _command_result(
             response["warning"] = _eligibility_warning_payload(result.warning)
     elif isinstance(result, GameSettingsMutationResult):
         response["applied"] = result.applied
+        if result.confirmations_required:
+            response["confirmations_required"] = list(result.confirmations_required)
         response["settings"] = {
             "playback_offset_seconds": result.settings.playback_offset_seconds,
             "playback_duration_seconds": result.settings.playback_duration_seconds,
@@ -1111,6 +1114,7 @@ _ERROR_CODES_BY_CLASS: Final[dict[str, str]] = {
     "SelectedPlaylistNotFoundError": "playlist_not_found",
     "NoStructurallyEligibleTracksError": "no_eligible_tracks",
     "GameSuspendedForSongmasterRecoveryError": "game_suspended",
+    "PlaybackPreferencesError": "playback_preferences_failed",
     "CompletedGameHistoryPersistenceError": "history_persistence_failed",
     "CompletedGameHistoryConflictError": "history_persistence_failed",
     "CompletedGamePersistenceNotAllowedError": "illegal_state",
@@ -1132,6 +1136,7 @@ _PUBLIC_MESSAGES: Final[dict[str, str]] = {
     "playlist_not_found": "A selected playlist is unavailable.",
     "no_eligible_tracks": "The selected playlist contains no usable tracks.",
     "game_suspended": "Gameplay is suspended during Songmaster recovery.",
+    "playback_preferences_failed": "Playback preferences could not be read or saved.",
     "history_persistence_failed": "Completed game history could not be saved.",
     "server_shutting_down": "The server is shutting down.",
     "not_songmaster": "Only the current connected Songmaster may do that.",
