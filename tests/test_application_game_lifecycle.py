@@ -205,10 +205,10 @@ async def test_controller_cancel_rejections_and_success_keep_consumer_running(
     assert game.final_standings == ()
     assert controller.is_running is True
     fresh = await controller.submit_request(
-        CreateGameRequest("songmaster-token", "Fresh Name", "connection-2")
+        CreateGameRequest("songmaster-token", None, "connection-2")
     )
     assert fresh.game_session_id == GAME_IDS[1]
-    assert fresh.songmaster.display_name == "Fresh Name"
+    assert fresh.songmaster.display_name == "Songmaster"
     await controller.stop()
 
 
@@ -445,7 +445,7 @@ async def test_controller_create_start_end_close_and_create_fresh_game(
     )
 
     second = await controller.submit_request(
-        CreateGameRequest("songmaster-token", "Second Name", "connection-2")
+        CreateGameRequest("songmaster-token", None, "connection-2")
     )
     controller.post_system_event(
         AudioPreparationTimeoutEvent(first.game_session_id, UUID(int=999))
@@ -455,13 +455,15 @@ async def test_controller_create_start_end_close_and_create_fresh_game(
     assert engine.state is GameState.LOBBY
     assert engine.active_game is second
     assert second.game_session_id != first.game_session_id
-    assert second.songmaster.display_name == "Second Name"
+    assert second.songmaster.display_name == "First Name"
     assert second.songmaster.committed_score == 0
     assert controller.connection_registry.is_current(
         second.game_session_id, "songmaster-token", "connection-2"
     )
-    assert second.selected_playlist_ids == set()
-    assert second.deck is None
+    assert second.selected_playlist_ids == {playlist_id}
+    assert second.deck is not None
+    assert second.deck_pointer == 0
+    assert second.playlist_selection_editable
     assert isinstance(
         controller.system_event_rejections[-1].error,
         PreparationEventInapplicableError,

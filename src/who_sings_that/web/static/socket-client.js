@@ -20,10 +20,13 @@ export class WstSocketClient {
     onProtocolIssue = () => {},
     onConnectionLost = () => {},
     onIdentity = () => {},
+    resumeCurrentPlayer = false,
   }) {
     this.url = url;
     this.WebSocketImpl = WebSocketImpl;
     this.storage = storage;
+    this.resumeCurrentPlayer = resumeCurrentPlayer;
+    this.playerName = null;
     this._setTimer = setTimer;
     this._clearTimer = clearTimer;
     this._callbacks = {
@@ -147,7 +150,7 @@ export class WstSocketClient {
 
   rememberMembership(gameSessionId) {
     if (typeof gameSessionId !== "string" || gameSessionId.length === 0) return;
-    this.storage.setItem(GAME_STORAGE_KEY, gameSessionId);
+    if (!this.resumeCurrentPlayer) this.storage.setItem(GAME_STORAGE_KEY, gameSessionId);
   }
 
   forgetMembership() {
@@ -156,6 +159,7 @@ export class WstSocketClient {
 
   rememberPlayerName(displayName) {
     if (typeof displayName !== "string" || displayName.length === 0) return;
+    this.playerName = displayName;
     this.storage.setItem(NAME_STORAGE_KEY, displayName);
   }
 
@@ -260,7 +264,22 @@ export class WstSocketClient {
       throw new Error("Server identity response was invalid.");
     }
     this.storage.setItem(TOKEN_STORAGE_KEY, identity.browser_token);
-    this._callbacks.onIdentity();
+    this.playerName = null;
+    if (typeof identity.display_name === "string") this.rememberPlayerName(identity.display_name);
+    this._callbacks.onIdentity(identity);
+
+    if (this.resumeCurrentPlayer) {
+      this.forgetMembership();
+      if (!this.playerName) return;
+      try {
+        await this.sendCommand("resume_player");
+      } catch (error) {
+        if (!(error instanceof CommandError)
+          || !["duplicate_player_name", "illegal_state", "game_unavailable", "wrong_game"].includes(error.code)) throw error;
+        this._callbacks.onProtocolIssue(publicError(error));
+      }
+      return;
+    }
 
     const gameId = this.rememberedGameId;
     if (!gameId) return;

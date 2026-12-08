@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#142B59">
     <title>Who Sings That?</title>
     <link rel="icon" href="/favicon.ico" type="image/vnd.microsoft.icon">
-    <link rel="stylesheet" href="/static/production.css?v=19">
+    <link rel="stylesheet" href="/static/production.css?v=22">
   </head>
   <body>
     <main class="app-shell">
@@ -35,7 +35,7 @@
           <p id="entry-detail" class="lede">Checking the server’s current game.</p>
         </div>
         <form id="membership-form" class="action-card" hidden>
-          <label for="display-name">Your Display Name</label>
+          <label id="display-name-label" for="display-name">Your Display Name</label>
           <input id="display-name" name="display-name" type="text" maxlength="24" autocomplete="nickname" enterkeyhint="go" placeholder="Name everyone will see" aria-describedby="name-guidance">
           <p id="name-guidance" class="name-guidance" aria-live="polite">Enter a player name.</p>
           <button id="membership-action" class="primary-button" type="submit">Continue</button>
@@ -54,6 +54,8 @@
             </button>
           </div>
         </div>
+
+        <button id="end-game" class="secondary-button compact-button" type="button" aria-haspopup="dialog" hidden>End Game</button>
 
         <div id="waiting-card" class="waiting-card">
           <span class="pulse-ring" aria-hidden="true"></span>
@@ -94,6 +96,20 @@
             <p id="provisional-score" role="status"></p>
             <button id="accept-score" class="primary-button" type="button" disabled>Accept Score</button>
           </fieldset>
+          <details id="score-correction" hidden>
+            <summary>Correct Score</summary>
+            <form id="correction-form" class="correction-form">
+              <label for="correction-choice">Corrected answer</label>
+              <select id="correction-choice" required>
+                <option value="">Select a score</option>
+                <option value="artist">Artist Only</option>
+                <option value="title">Title Only</option>
+                <option value="both">Both</option>
+                <option value="neither">Neither</option>
+              </select>
+              <button id="save-correction" class="primary-button" type="submit">Save Correction</button>
+            </form>
+          </details>
           <p id="pending-score" class="card-detail" role="status" hidden></p>
         </section>
 
@@ -121,6 +137,25 @@
           <ul id="participant-list" class="participant-list"></ul>
         </section>
       </section>
+
+      <section id="finished-view" class="room-view finished-view" aria-labelledby="finished-title" hidden>
+        <h1 id="finished-title" tabindex="-1">Game Over</h1>
+        <div id="winner-panels" hidden></div>
+        <section class="scoreboard" aria-labelledby="standings-title">
+          <h2 id="standings-title">Final Standings</h2>
+          <ol id="final-standings" class="participant-list"></ol>
+        </section>
+        <p id="finished-recovery" class="card-detail" role="status" hidden>Waiting for Songmaster.</p>
+        <button id="close-game" class="primary-button" type="button" hidden>Close Game</button>
+      </section>
+
+      <template id="trophy-icon">
+        <svg class="trophy" viewBox="0 0 48 48" aria-hidden="true">
+          <path fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"
+                d="M13 11H4v5c0 6 5 10 12 10m19-15h9v5c0 6-5 10-12 10"/>
+          <path fill="currentColor" d="M12 6h24v12c0 8-4 13-10 14v7h8v4H14v-4h8v-7c-6-1-10-6-10-14z"/>
+        </svg>
+      </template>
 
       <section id="controls-view" class="room-view controls-view" aria-label="Controls" hidden>
         <div class="controls-navigation">
@@ -311,6 +346,6 @@
 
     <audio id="mystery-audio" preload="auto" hidden></audio>
     <audio id="output-check-audio" preload="auto" hidden></audio>
-    <script type="module" src="/static/production.js?v=19"></script>
+    <script type="module" src="/static/production.js?v=22"></script>
   </body>
 </html>

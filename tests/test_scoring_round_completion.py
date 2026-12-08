@@ -276,7 +276,7 @@ def test_final_transition_j_keeps_corrections_open_until_explicit_k() -> None:
         assert game.deck_pointer == pointer
         assert game.deck_exhausted is True
 
-    finalization = engine.play_song("songmaster-token")
+    finalization = engine.finish_game(game.game_session_id, "songmaster-token")
 
     assert isinstance(finalization, GameFinalizationResult)
     assert engine.state is GameState.FINISHED

@@ -375,7 +375,7 @@ def test_different_name_creates_separate_membership_for_same_browser() -> None:
     player = engine.join_game("shared-browser", "Player")
     player.committed_score = 42
 
-    other = engine.join_game("shared-browser", "Someone Else")
+    other = engine.join_game("shared-browser", "Someone Else", replace_current=True)
 
     assert other is not player
     assert other.browser_token != player.browser_token
@@ -388,23 +388,22 @@ def test_different_name_creates_separate_membership_for_same_browser() -> None:
     engine.validate_invariants()
 
 
-def test_shared_browser_returns_alice_after_eve_with_independent_scores() -> None:
+def test_shared_browser_cannot_reclaim_retired_membership() -> None:
     engine = make_engine()
     game = engine.create_game("creator-token", "Creator")
     alice = engine.join_game("shared-browser", "Alice")
     alice.committed_score = 250
 
-    eve = engine.join_game("shared-browser", "Eve")
-    eve.committed_score = 40
-    returned = engine.join_game("shared-browser", "aLIcE")
+    eve = engine.join_game("shared-browser", "Eve", replace_current=True)
+    with pytest.raises(DuplicatePlayerNameError):
+        engine.join_game("shared-browser", "aLIcE", replace_current=True)
 
-    assert returned is alice
-    assert returned.display_name == "Alice"
-    assert returned.committed_score == 250
-    assert returned.browser_token != eve.browser_token
-    assert eve.committed_score == 40
-    assert eve.connected is False
-    assert game.active_membership_by_browser["shared-browser"] == alice.browser_token
+    assert engine.join_game("shared-browser") is eve
+    assert alice.committed_score == 250
+    assert eve.committed_score == 0
+    assert alice.connected is False
+    assert eve.connected is True
+    assert game.active_membership_by_browser["shared-browser"] == eve.browser_token
     engine.validate_invariants()
 
 
@@ -544,7 +543,7 @@ def test_membership_operations_never_reenter_lobby() -> None:
     engine.join_game("player-token", "Player")
     engine.disconnect_member("player-token")
     engine.join_game("player-token")
-    engine.join_game("player-token", "Different Player")
+    engine.join_game("player-token", "Different Player", replace_current=True)
     with pytest.raises(DuplicatePlayerNameError):
         engine.join_game("other-token", "PLAYER")
 

@@ -277,15 +277,15 @@ export class BrowserAudioPlayer {
     return true;
   }
 
-  /** Connection/session loss always revokes local capability and media. */
-  reset(reason = "Connection reset; enable audio again after reconnecting.") {
+  /** Clear session media, optionally keeping this page's confirmed output. */
+  reset(reason = "Connection reset; enable audio again after reconnecting.", { retainCapability = false } = {}) {
     ++this._generation;
     this._cancelAsyncWork();
     this.media.pause();
     this._releaseMedia();
     this._cleanupUnlockSource();
     this._identity = null;
-    this._capable = false;
+    if (!retainCapability) this._capable = false;
     this._seenPreparations.clear();
     this._setState(AudioState.IDLE, reason);
   }

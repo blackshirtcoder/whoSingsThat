@@ -36,6 +36,8 @@ class PlaybackPreferenceRow(Base):
     playback_offset_seconds: Mapped[str] = mapped_column(Text)
     playback_duration_seconds: Mapped[str] = mapped_column(Text)
     speed_bonus_plateau_percent: Mapped[str] = mapped_column(Text)
+    # Keep the 0006 column in schema metadata without loading it with settings.
+    playlist_id: Mapped[str | None] = mapped_column(Text, deferred=True)
 
 
 class TrackRow(Base):
@@ -153,7 +155,7 @@ class CompletedGameRow(Base):
 
     game_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTimeText(), nullable=False)
-    started_at: Mapped[datetime] = mapped_column(UTCDateTimeText(), nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(UTCDateTimeText())
     ended_at: Mapped[datetime] = mapped_column(UTCDateTimeText(), nullable=False)
     end_reason: Mapped[str] = mapped_column(String(32), nullable=False)
     playback_offset_seconds: Mapped[int] = mapped_column(Integer, nullable=False)

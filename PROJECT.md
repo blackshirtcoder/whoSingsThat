@@ -101,7 +101,7 @@ to its own queue and await the response. Circular synchronous dependencies among
 queued messages are prohibited.
 
 Immediate deterministic state-machine work, including transition K when an
-authorized Play Song request finds the already-established exhausted-deck
+authorized Finish Game request finds the already-established exhausted-deck
 condition, completes within the current message. Merely entering
 `ROUND_COMPLETE` with an exhausted deck does not take K. A future independent
 occurrence, such as a timer expiry or browser response, enters the global FIFO
@@ -134,7 +134,7 @@ for elapsed time. A post-deadline buzz is rejected even if queued before the
 timeout event. Once either transition F or G completes, the later queued event
 is stale and harmless. Messages are not reordered by timestamp or priority.
 
-Discard Game, End Game, and Close Game are typed client requests on this same
+Discard Game, Finish Game, End Game, and Close Game are typed client requests on this same
 queue. An accepted End Game retires any preparation/playback timer owned by the
 controller, and Close Game retires any remaining owned timer before a new game
 can use the controller. Cancellation is only an efficiency mechanism: queued
@@ -327,41 +327,30 @@ Thus a later playlist with the same name remains historically distinguishable.
 
 ## 11. Player Browser Identity
 
-V1 has no account/password system.
+V1 has no accounts or passwords. Three lifetimes govern identity and state.
 
-A browser receives a persistent local identity token. The user first establishes
-a display name, then may create or join a game. Within one current game that
-identity may be associated with multiple distinct memberships so people can use
-one shared device sequentially. Each membership has its own private game-local
-member token, public participant UUID, immutable display name, role, preferences,
-and score.
+- **Browser-local.** The browser remembers the last-used display name and the
+  Interface Sounds setting across reloads, browser restarts, and server
+  restarts. A remembered name only prefills editable name entry.
+- **Server run.** The server issues an opaque browser identity token and
+  associates it with one current player name and Song Audio target preference.
+  The server recognizes only tokens in its current in-memory registry. A new
+  process starts with an empty registry, no active game, no Song Audio targets,
+  and no last selected playlist. The browser may still have an old token and a
+  remembered name, but must confirm a name to establish a new identity.
+- **Game.** Each game has its own ID, memberships, scores, Songmaster, playlist
+  snapshot, deck order and cursor, rounds, and scoring state. Reconnecting to
+  the same game resumes the current membership and committed score even after
+  a long absence. Entering a later game creates a fresh zero-score membership.
+  Completed-game history is durable in SQLite. Unfinished games are lost on
+  server restart.
 
-The same browser identity token allows return to any of its associated members
-in the same running game. The server retains which member was deliberately
-selected last so transport reconnection resumes exactly that member without a
-new name prompt. A different browser/device, or cleared local storage, cannot
-claim an existing membership merely by typing its name.
-
-Three identities remain distinct:
-
-- `game_session_id` identifies one game and prevents former-game events from
-  affecting a later game even if a browser token is reused;
-- the persistent browser identity token proves the set of member associations
-  created by that browser within the current game;
-- a private game-local member token identifies one member for authoritative
-  gameplay, score, role, eligibility, and connection routing;
-- a connection ID identifies one live transport connection and is replaced on
-  refresh/reconnect without becoming the member identity.
-
-Live gameplay also assigns every membership a random game-local public
-participant UUID. It is stable for that membership across disconnect,
-reconnect, and Songmaster changes, but is regenerated for later games. It is a
-display/routing handle only: it is not a bearer credential and is never
-accepted in place of the private browser token or trusted current connection.
-
-Transport connection IDs are process-local facts. They are neither persisted
-nor copied into completed history, and cross-device identity recovery remains
-outside V1.
+The private game membership token routes authoritative gameplay and the
+physical connection ID identifies which socket can act for that membership.
+The public participant UUID is stable for one membership across reconnect and
+Songmaster changes. It is a display and routing handle with no credential
+authority. A later game issues a different public participant UUID. Typing an
+existing name from a different browser cannot recover that membership.
 
 ## 12. Player Names
 
@@ -395,8 +384,11 @@ Suggested maximum:
 New players may join in `LOBBY` and in every started gameplay state through
 `SCORING`, including `ROUND_COMPLETE`. New membership is not accepted in
 `FINISHED`; that retained state displays the participants' completed results.
-New members begin with zero committed points, audio disabled, and no usable
-browser-audio capability. They cannot replace the existing Songmaster.
+New members begin with zero committed points and no usable browser-audio
+capability. A recognized browser carries its current player's Song Audio
+choice into a later game. New identities and replacement players begin with
+Song Audio disabled. Joining does not confer Songmaster authority except
+under the existing recovery rules.
 
 A player joining during an active round immediately sees synchronized game state
 and standings but may not buzz in that already-active round.
@@ -411,19 +403,24 @@ through the current authoritative connection while the round remains open. An
 existing member who was not connected at transition C is absent from the
 snapshot and cannot gain eligibility by reconnecting later in the song.
 
-Automatic reconnect by a recognized browser identity preserves the last active
-member's stored display name, membership, role, committed score, and
-audio-enabled preference without accepting a new name. A deliberate Join/name
-selection resolves a casefold-equivalent associated name back to that member or
-creates a distinct zero-point member. Selecting a name reserved by another
-browser is rejected. Switching first disconnects the preceding member through
-the normal authoritative lifecycle and never transfers score or role. It
-replaces the prior authoritative connection and resets the new
-connection's initialized/unlocked browser-audio capability to false. It does
-not restore local audio playback, make the new connection READY for preparation,
-or change the immutable preparation-target or playback-client snapshots.
+Automatic reconnect uses the recognized browser's current player. A same-game
+reconnect preserves the membership, name, score, and any still-assigned role.
+A new connection must establish its own audio capability and does not change
+a preparation-target or playback-client snapshot.
 
-During `PLAYING`, however, replacing the current authoritative connection of a
+**Change Player** explicitly retires the current membership during the lobby or
+between songs. The outgoing player stays on the scoreboard, disconnected,
+with their committed score and their name reserved. The new player receives
+a distinct zero-score membership with Song Audio disabled. The browser can
+only resume its new member. Entering a retired name cannot reclaim the old
+score. If the outgoing player is Songmaster, the normal departure and recovery
+path applies. The retired membership cannot reclaim the role, and its
+replacement on the same browser is excluded from that recovery election. If
+no other participant is available, the game waits for an eligible connection.
+Simply handing the device to someone else leaves the current member, score,
+and authority in place.
+
+During `PLAYING`, replacing the current authoritative connection of a
 contestant in the transition-E `playback_clients` snapshot is itself an
 irreversible playback-path interruption. The replacement becomes authoritative,
 but the interrupted round is voided and consumed atomically; reconnection cannot
@@ -443,10 +440,6 @@ authoritative, not whether the member was present when the song began.
 Disconnecting does not remove a player from the game. Scores and game membership
 persist while the game exists. At most one membership associated with a browser
 identity may be connected at once.
-
-A deliberate switch away from the active Songmaster is rejected. The user must
-first use the existing voluntary transfer rules; D3d does not create a new role
-transfer or election path.
 
 Connection-bound events validate the current game, existing membership, and
 current connection before applying their ordinary state/preparation/round
@@ -487,9 +480,10 @@ Scores, deck, and player identity are unaffected.
 
 Creating a game creates a game session, adds the creator as a game member, makes
 that player Songmaster, copies remembered playback preferences into game
-settings, and initializes scores plus an empty single-playlist selection.
-
-The game enters `LOBBY`.
+settings, and initializes scores. If the last playlist from this server run
+is usable, the lobby starts with that playlist selected and a prepared deck.
+Otherwise the selection is empty. The game enters `LOBBY` and waits for an
+explicit Start Game to lock the selection.
 
 ### 16.2 Discard Game
 
@@ -501,8 +495,8 @@ enter `FINISHED`, freeze standings, or create completed history. Persistent
 catalog and playlist data are unaffected.
 
 The browser token mechanism is independent of game membership. A token from a
-discarded game may immediately create a new game with a fresh game-local name,
-role, and score.
+discarded game may immediately create a new game with its recognized current
+player name and a fresh membership, role, and score.
 
 ### 16.3 Start Game
 
@@ -632,12 +626,12 @@ Store both configured and effective offset in history.
 
 Audio output is a per-client preference.
 
-**Play Music on This Device** is an unchecked checkbox for every new player,
-including the Songmaster. Checking it starts the audible confirmation workflow.
-Each player controls only their own device. After reconnect, the preference is
-retained and audible confirmation is required again. **Test Speaker** can also
-retest an already-ready device. Unchecking the preference disables playback
-eligibility.
+**Play Music on This Device** starts off for a new or replacement player.
+The server retains the current player's choice across games, reconnects, and
+Songmaster changes within the same run. Browser capability is reconfirmed when
+needed. **Test Speaker** can also retest an already-ready device. Unchecking
+the preference disables playback eligibility. Server restart clears Song
+Audio, while the independent Interface Sounds setting stays browser-local.
 
 Audio preference may change only in `LOBBY` or `ROUND_COMPLETE`.
 
@@ -664,7 +658,7 @@ If an eligible candidate exists and the Songmaster presses Play Song in
 - leave the deck pointer, consumed entries, and skip records unchanged, even
   if a settings change prompted a candidate rescan.
 
-If the deck is exhausted, the same authorized Play Song operation takes
+If the deck is exhausted, the separate authorized Finish Game operation takes
 transition K without requiring or inspecting an audio target.
 
 ## 23. Pre-Reveal Metadata Secrecy
@@ -732,7 +726,7 @@ stateDiagram-v2
 
     SCORING --> ROUND_COMPLETE: J Accept Score
 
-    ROUND_COMPLETE --> FINISHED: K Play Song / deck exhausted
+    ROUND_COMPLETE --> FINISHED: K Finish Game / deck exhausted
     FINISHED --> NO_GAME: L Close / Reset
 ```
 
@@ -752,7 +746,7 @@ End Game and Songmaster disconnect/failover are global overlays and are intentio
 | H | `AWAITING_REVEAL` | `SCORING` | Reveal requested and round ended by buzz |
 | I | `AWAITING_REVEAL` | `ROUND_COMPLETE` | Reveal requested and round ended by timeout |
 | J | `SCORING` | `ROUND_COMPLETE` | Accept Score requested and provisional scoring choice exists |
-| K | `ROUND_COMPLETE` | `FINISHED` | Songmaster requests Play Song and deck is exhausted |
+| K | `ROUND_COMPLETE` | `FINISHED` | Songmaster requests Finish Game and deck is exhausted |
 | L | `FINISHED` | `NO_GAME` | Songmaster closes/resets finished session |
 
 Discard Game is an unlettered lifecycle operation from `LOBBY` or
@@ -780,7 +774,8 @@ Transition A actions:
 - assign Songmaster;
 - copy remembered playback preferences;
 - initialize scores;
-- initialize an empty single-playlist selection;
+- resolve the last selected playlist from this server run and prepare its lobby
+  deck if it is still usable, or leave the selection empty;
 - record `created_at`;
 - broadcast new game.
 
@@ -827,7 +822,7 @@ Meaning:
 
 > There is no active round. Everything about the previous round is final. On
 > state entry the system identifies the next playable entry or exhaustion; a
-> later settings change remains read-only until Play Song advances gameplay.
+> later settings change remains read-only until Play Song or Finish Game advances gameplay.
 
 ### Entry actions
 
@@ -847,8 +842,9 @@ On every entry:
 
 After entry completes, either the deck is exhausted or the pointer identifies
 the next known duration-eligible candidate. A settings change may invalidate
-that fact without consuming anything; Play Song reruns the same scan once before
-choosing transition C or K.
+that fact without consuming anything. Eligible decks project Play Song and
+exhausted decks project Finish Game. The authorized request reruns the scan
+before committing any new skips.
 An exhausted result remains in `ROUND_COMPLETE`; state entry never finalizes the
 game merely because the scan reached the deck end.
 
@@ -863,8 +859,8 @@ game merely because the scan reached the deck end.
 
 If the authorized Play Song request finds an eligible candidate but no valid
 audio target, reject it as specified in Section 22. Candidate scan changes
-are committed only when C or K proceeds. An exhausted deck dispatches
-transition K before candidate-specific audio checks.
+are committed only when C or K proceeds. Play Song is rejected on an exhausted
+deck. Finish Game takes K without any audio checks.
 
 The most recently completed buzz round may be score-corrected as an internal
 `ROUND_COMPLETE` action while its explicit round-scoped correction window is
@@ -902,7 +898,7 @@ Condition:
 
 ```text
 deck_exhausted == true
-AND Play Song requested
+AND Finish Game requested
 AND requester is the current connected Songmaster
 ```
 
@@ -915,11 +911,9 @@ Actions:
 Invalid, stale, unauthorized, or disconnected requests do not take K and do not
 close the score-correction window.
 
-The synchronous Play Song operation has two explicit successful result forms:
-transition C returns the immutable pending audio preparation, while transition
-K returns distinct finalization facts. The application schedules a preparation
-timer only for the transition-C result. Both results complete the same typed
-client request normally, and K creates no preparation UUID or timer.
+Play Song returns the immutable pending preparation. Finish Game returns
+finalization facts after the synchronous archive write. Transition K creates
+no preparation UUID or timer.
 
 Target: `FINISHED`.
 
@@ -985,7 +979,7 @@ Actions:
 Target: `ROUND_COMPLETE`.
 
 If entry scanning finds no later eligible candidate, remain in exhausted
-`ROUND_COMPLETE` until a later authorized Play Song request takes K. Transition
+`ROUND_COMPLETE` until a later authorized Finish Game request takes K. Transition
 D does not reopen a correction window that successful transition C already
 closed.
 
@@ -1311,8 +1305,9 @@ game is finalized. A later preparation failure and return to `ROUND_COMPLETE`
 does not reopen it. Only a later transition J may establish a new window for
 its own completed buzz round.
 
-Production D4d ends adjudication at acceptance. The score-correction
-operation and its window remain available to existing transport consumers.
+Production exposes **Correct Score** in the completed song panel while the
+authoritative correction window is open. The Songmaster selects a replacement
+adjudication and submits it with **Save Correction**.
 
 Target: `ROUND_COMPLETE`.
 
@@ -1371,7 +1366,7 @@ Explicit K closes any still-open correction window. Scoring the final available
 entry therefore leaves its correction window open while the exhausted game
 waits in `ROUND_COMPLETE`; the Songmaster may replace that award repeatedly.
 The latest committed award is included in frozen final standings when the
-Songmaster then requests Play Song, and no post-finish correction is permitted.
+Songmaster then requests Finish Game. Correction is unavailable in `FINISHED`.
 
 Voluntary End Game also enters `FINISHED`, with
 `end_reason = songmaster_ended_game`. Unlike natural transition K, voluntary
@@ -1404,7 +1399,8 @@ Actions:
 - clear game-local transient state and memberships;
 - clear Songmaster assignment;
 - clear deck/current-round/display state;
-- preserve each browser's local identity/token;
+- preserve recognized browser players, their Song Audio choices, and the last
+  selected playlist in the running server;
 - leave future client notification to the transport layer.
 
 Target: `NO_GAME`.
@@ -1413,22 +1409,32 @@ The application controller atomically archives the frozen history on entry to
 `FINISHED`, before reporting successful finalization. Transition L requires the
 controller to have observed a successful archive commit and retries an unknown
 or failed commit before teardown, so a write failure cannot silently discard
-the only authoritative snapshot. Closing does not invalidate
-browser-local tokens. Reusing a token creates a fresh game-local membership and
-does not inherit the former name, role, or score.
+the only authoritative snapshot. A recognized browser can create or enter the
+next game with its current display name and a fresh zero-score membership.
+Roles are assigned by the new game's creation and recovery rules.
 
 ## 36. Global Overlay: End Game
 
-End Game is available only to the current connected Songmaster after Start
-Game. The future browser always requires confirmation; no confirmation state is
-added to the authoritative eight-state model.
+The current connected Songmaster can use End Game in the lobby or any started
+gameplay state before `FINISHED`. The production room exposes the action even
+when Controls is unavailable. The browser requires explicit confirmation with
+Cancel on the left and End Game on the right. The dialog explains that final
+standings will be saved and an unresolved round awards no points. Cancel,
+Escape, or tapping outside the dialog leaves state untouched.
 
 General rule:
 
 > Preserve everything already final; void anything still unresolved; then enter `FINISHED`.
 
-End Game is available only after Start Game. Discard Game takes the
-game directly from `LOBBY` or `ROUND_COMPLETE` to `NO_GAME`.
+Discard Game takes the game directly from `LOBBY` or `ROUND_COMPLETE` to
+`NO_GAME` without final standings or history.
+
+From `LOBBY`:
+
+- finish with current participants, settings and any selected playlist;
+- archive the prepared deck as unplayed if one exists;
+- retain a null `started_at` because Start Game did not occur;
+- set `end_reason = songmaster_ended_game` and enter `FINISHED`.
 
 From `ROUND_COMPLETE`:
 
@@ -1552,8 +1558,8 @@ playback timeout, and buzz events retain their original preparation/round IDs
 and are stale after normalization. Exhaustion discovered on
 `ROUND_COMPLETE` entry still waits for an authorized later transition K.
 
-If the original Songmaster reconnects within grace, the new connection becomes
-authoritative, connection-specific browser-audio capability resets to false,
+If the original Songmaster's membership is still current and reconnects within
+grace, the new connection becomes authoritative, connection-specific browser-audio capability resets to false,
 the role and all membership/score/preference facts remain, the timer is retired,
 and the overlay clears. Normalization is not undone: voided audio is not replayed
 and discarded scoring is not restored. A queued old expiry is rejected by game
@@ -1569,12 +1575,13 @@ particular, a replacement during `PLAYING` cannot create both a playback-client
 void and a Songmaster-loss void, and a replacement after `PLAYING` uses only the
 applicable unresolved-state normalization above.
 
-If grace expires and connected contestants exist, the replacement is the
-longest-continuously-connected eligible contestant. The registry assigns a
+If grace expires and eligible connected contestants exist, the replacement is
+the longest-continuously-connected eligible contestant. The registry assigns a
 monotonic server connection-establishment sequence to every establish,
 reconnect, or replacement; unchanged registration retains its sequence. The
 lowest current sequence wins, with immutable original game join order as the
-final deterministic tie-breaker. The disconnected incumbent is excluded.
+final deterministic tie-breaker. The disconnected incumbent and any successor
+from the same browser's Change Player action are excluded from this election.
 Failover changes the one Songmaster token atomically, preserves both members'
 names, preferences, scores, and identities, retires grace, clears the overlay,
 and resumes the normalized state.
@@ -1584,7 +1591,7 @@ ordinary player with reset connection-specific browser-audio capability. They
 have no automatic role-reclamation privilege; ordinary voluntary transfer rules
 remain limited to `LOBBY` and `ROUND_COMPLETE`.
 
-If grace expires with nobody connected, **do not end or close the game**. Change
+If grace expires with no eligible connected member, the game stays open. Change
 the recovery snapshot to `SM_INDEFINITE_SUSPENSION`, remove its deadline, retire
 the one grace timer, and retain the normalized game, deck, scores, membership,
 and live history in memory. There is no polling or repeated expiry timer.
@@ -1592,16 +1599,17 @@ and live history in memory. There is no polling or repeated expiry timer.
 When the first eligible connection is subsequently established—an existing
 member reconnecting or a permitted brand-new member joining—that same FIFO
 operation promotes the member, clears suspension, and resumes the normalized
-state. The original Songmaster participates on equal terms and may regain the
-role only by being that first successful connection. A late connection cannot
+state. An original Songmaster who did not use Change Player participates on
+equal terms and may regain the role by being that first successful connection. A late connection cannot
 reverse a failover or expiry event already processed ahead of it.
 
-This avoids a dead-end in which an abandoned game can exist but nobody present is allowed to control it. It also allows a solo player to leave a running game at `ROUND_COMPLETE` and later continue from the same deck position, provided the server process has not restarted.
+This allows a solo player to leave a running game at `ROUND_COMPLETE` and later
+continue from the same deck position during the same server run.
 
 Recovery invariants require a stable normalized normal state, exactly one role
 assignment, a disconnected incumbent while the overlay is active, no active
-round/preparation/buzzing, valid generation/deadline facts, and zero connected
-members during indefinite suspension. Controller timer cancellation is an
+round/preparation/buzzing, valid generation/deadline facts, and zero eligible
+connected members during indefinite suspension. Controller timer cancellation is an
 efficiency only: game ID, recovery UUID, state, connection ID, preparation ID,
 and round ID checks make duplicate, superseded, cross-game, and late queued
 events harmless expected rejections.
@@ -1683,7 +1691,8 @@ completed_game_deck_entries
 
 `completed_games.game_id` is the immutable game UUID and archive root. The root
 stores lifecycle times, end reason, the final game settings, and a canonical
-content hash. Child rows use real foreign keys to the archive root. References
+content hash. Migration `0005_unstarted_game_history` makes `started_at`
+nullable for games ended in the lobby and preserves existing history. Child rows use real foreign keys to the archive root. References
 to buzzers, lost playback clients, and Songmaster predecessors/successors use
 game-local participant IDs. Historical playlist IDs and stable track IDs are
 retained as descriptive references, not foreign keys to mutable catalog rows.
@@ -1835,8 +1844,8 @@ with **Off**, **Check Needed**, or **Ready** status, followed by the independent
 **Disconnect…** share the last row. A matching **Songmaster Controls** panel
 follows only for the current Songmaster.
 Playlist selection, playback settings, role transfer, and confirmed Discard
-Game follow the recipient's authoritative permissions. The Songmaster must
-transfer the role before changing players.
+Game follow the recipient's authoritative permissions. Change Player follows
+the existing departure and recovery rules when the outgoing player is Songmaster.
 
 The return button reads **Back to Lobby** or **Back to Game** for the
 respective state and restores focus to the toolbar button. Controls closes
@@ -1859,19 +1868,17 @@ When another eligible song exists, the Songmaster sees **Play Song**, which
 invokes the authoritative Play Song operation. Transition C requires a valid
 audio target. On rejection for lack of a target, the Songmaster sees the
 Section 22 error and can retry after any connected player confirms output in
-**Controls**. A future **End Game** control will invoke the separate voluntary
-early-termination operation.
+**Controls**.
 
-When the deck is exhausted, the Songmaster instead sees only **Finish Game**.
-It invokes the same authoritative Play Song operation, and the
-server takes transition K because the established deck condition is exhausted.
-Other players can see that the deck is exhausted and the game is awaiting
-Songmaster finalization. The existing score-correction operation retains its
-round-scoped window until transition K succeeds.
+When the deck is exhausted, **Finish Game** replaces **Play Song** and sends
+`finish_game` to take transition K. Everyone sees the exhausted deck status
+while the last revealed song and result remain visible. The Songmaster can
+still correct the last accepted buzz score before finishing.
 
-In `FINISHED`, the eventual Songmaster control is **Close Game**, which will
-invoke transition L. End Game and Close Game are implemented as
-domain/application requests. Their production browser controls remain future work.
+**End Game** is available in the Songmaster's room in every unfinished phase.
+**Close Game** is available to the authorized Songmaster on the **Game Over**
+screen and invokes transition L. Finish Game, End Game, and Close Game include
+the game session ID and require the current authoritative connection.
 
 Displayed position is not an exhaustion signal. For example, the last played
 song may retain original position 64 of 67 while positions 65–67 were consumed
@@ -1962,8 +1969,8 @@ min multiplier: 1.0x
     Songmaster may close/reset the finished session through transition L.
 41. Discard Game is legal in `LOBBY` and `ROUND_COMPLETE`, returns directly to
     `NO_GAME`, and creates neither standings nor completed history.
-42. End Game is legal only after Start Game and before `FINISHED`; the future UI
-    requires confirmation without adding a state.
+42. End Game is legal in the lobby and all started gameplay states before
+    `FINISHED`. The production UI requires confirmation without adding a state.
 43. End Game from an actual-round state retains that round as a zero-award void;
     End Game from `AUDIO_PREPARING` fabricates neither a round nor a void.
 44. Loss of any current-round `playback_client` during `PLAYING` voids and consumes that round and returns to `ROUND_COMPLETE`.
@@ -1971,7 +1978,7 @@ min multiplier: 1.0x
 46. Completed game history persists indefinitely after one atomic FINISHED
     archive transaction; Close Game never deletes it.
 47. Transition L clears the live session and game-local memberships while
-    browser-local tokens remain reusable with fresh membership facts.
+    browser identities remain recognized for fresh membership within this run.
 48. Preparation waits for all targets or timeout before evaluating READY targets.
 49. A target's first accepted READY/FAILED result is terminal for that preparation.
 50. Preparation failure does not consume the selected entry until Songmaster acknowledgement.
@@ -2007,11 +2014,12 @@ min multiplier: 1.0x
 65. Timeout-completed rounds and `FINISHED` games are not score-correctable.
     Exhaustion alone does not close final-round correction eligibility;
     explicit K closes it and freezes standings with the latest committed award.
-66. Exhausted `ROUND_COMPLETE` has its pointer at deck end, no next candidate,
-    no active round/preparation, no frozen standings, and may retain correction
-    eligibility for its last completed buzz round.
+66. Exhausted `ROUND_COMPLETE` has no playable candidate, active round,
+    preparation, or frozen standings and may retain score correction. The
+    pointer is at deck end after entry scanning. If read-only settings
+    assessment established exhaustion, Finish Game commits the remaining skips.
 67. Deck exhaustion and game finalization are distinct facts; only an
-    authorized Play Song request takes K after exhaustion is established.
+    authorized Finish Game request takes K after exhaustion is established.
 68. `FINISHED` supports either natural deck exhaustion or voluntary early
     termination; only natural K requires an exhausted deck.
 69. A voided round is distinct from a completed timeout round and retains no
@@ -2042,11 +2050,11 @@ min multiplier: 1.0x
     the deadline; game/recovery generation identity makes stale expiry harmless.
 81. Automatic failover chooses the lowest current continuous-connection
     sequence, with original join order as the final deterministic tie-breaker.
-82. Indefinite suspension has no deadline or timer and no connected member; the
-    first later eligible connection is promoted in its serialized lifecycle
-    operation.
-83. Once failover completes, the old Songmaster is an ordinary contestant and
-    later reconnect does not reclaim authority.
+82. Indefinite suspension has no deadline, timer, or eligible connected member.
+    The first later eligible connection is promoted in its serialized
+    lifecycle operation.
+83. Once failover completes, a previous Songmaster with a current membership
+    can reconnect as an ordinary contestant. A retired member stays disconnected.
 
 ## 49. Future Directions
 
@@ -2181,22 +2189,23 @@ The primary endpoint is `/ws`. On acceptance the server sends an unsolicited
 `connection_id` and the configured application message-size limit. A client
 cannot choose or override that ID.
 
-Before membership operations, the client sends `establish_identity`. Omitting
-`browser_token` causes the server to generate a cryptographically opaque token
-and return it only on that socket; the browser is responsible for retaining it
-locally. Supplying a retained token establishes only a browser-token claim. It
-does not create membership or prove a display name.
+Before membership operations, the client sends `establish_identity`. The
+server checks the claimed token against its in-memory browser player registry.
+A recognized token returns its current display name. An absent or unknown
+token receives a new server-issued token without an associated name.
+`identify_player` validates and associates a name without joining any game.
+Production sends `resume_player` only for a recognized identity. The controller
+serializes that request with game changes and resolves the current game,
+resuming the same member or joining a fresh one through the ordinary join
+rules. With no active game, it leaves the player at Create Game.
 
-`create_game` creates fresh membership and makes its member Songmaster.
-`evaluate_player_name` carries a proposed display name and returns one of
-`returning`, `new`, or `unavailable` using authoritative current-game browser
-associations and name validation. `join_game` carries only a display name; the
-serialized controller repeats the same decision atomically, either selecting an
-associated membership or creating a distinct membership using normal
-immutable-name validation. `reconnect` accepts a game UUID and resolves only the
-claimed browser identity's last deliberately active membership. Unknown tokens
-and stale game UUIDs are rejected. Reconnect never accepts or changes a display
-name.
+`create_game` and explicit `join_game` use the confirmed name. The diagnostic
+page can still provide the initial name in those commands. Its game-ID-scoped
+`reconnect` resolves the current member only and rejects unknown tokens or
+stale game IDs. `evaluate_player_name` checks a proposed change against the
+current game's reserved names. `change_player` validates the authoritative
+source connection, retires the outgoing member, and binds the new membership
+in one controller step.
 
 After identity establishment, nonmember sockets receive coalesced
 `game_discovery` records derived from authoritative projection revisions. They
@@ -2276,6 +2285,9 @@ The explicit Phase A operation table is:
 
 ```text
 establish_identity
+identify_player
+resume_player
+change_player
 create_game
 join_game
 evaluate_player_name
@@ -2350,8 +2362,8 @@ independent of connection IDs, and never persisted as a cross-game account.
 Issued IDs are not reused by a later live game in the same process.
 
 Public IDs identify participants in projections, standings, buzzer facts,
-recovery facts, and `transfer_songmaster`. Browser identity possession proves
-associations only during selection/reconnect; private member tokens remain the
+recovery facts, and `transfer_songmaster`. A recognized browser identity can
+resume only its current player. Private member tokens remain the
 authority for bound gameplay and controller operations. Connection IDs remain private
 transport-routing facts and are not serialized in game state.
 
@@ -2790,13 +2802,14 @@ preparation FAILED or inventing a game transition.
 
 ### 54.4 WebSocket lifecycle and storage
 
-The browser stores the opaque browser identity token, current game UUID, and a
-non-authoritative last-used display-name convenience in `localStorage`. It does
-not store member IDs or game scores. On connect it waits for the server-generated
-`transport_connected`, establishes/restores the token, and uses the existing
-`reconnect` operation for remembered membership. Create, Join, and every other
-command use unique request IDs and resolve only their matching result. State,
-events, and audio controls use separate unsolicited routes.
+Production stores a server-issued browser token and a last-used display name
+in `localStorage`. After an explicit Connect it waits for
+`transport_connected`, submits the token for recognition, and uses
+`resume_player` to resolve current membership. Production reconnect does not
+depend on a stored game UUID. The diagnostic page may keep a game UUID for its
+game-scoped reconnect. Create, Join, and other commands use unique request IDs
+and resolve only their matching result. State, events, and audio controls use
+separate unsolicited routes.
 
 Unexpected closure immediately resets audio. Automatic reconnect is bounded to
 four exponential-backoff attempts (0.5, 1, 2, and 4 seconds) and stops on page
@@ -2902,39 +2915,28 @@ extend those views. Dynamic content is assigned with `textContent`.
 
 ### 55.2 Connection, discovery, and membership
 
-The user must press **Connect to game**. The existing `WstSocketClient` then
-establishes or restores the private browser identity and attempts the existing
-remembered-membership reconnect before reporting the connection complete.
-Routine socket-loss reconnection remains bounded and automatic as specified in
-Phase C2, but it is not treated as another local Connect action.
+Every newly opened page shows **Connect to the Game Server**, including after
+a reload. The player explicitly clicks **Connect to Game**. An unexpected
+socket loss after connecting still uses the bounded automatic reconnect path.
 
-An identity-established nonmember renders the existing authoritative
-`game_discovery` payload. No active game produces exactly one Create action; a
-joinable active game produces exactly one Join action and names the current
-Songmaster; a finished retained game offers neither. Create and deliberate Join
-show an editable field prefilled from the last-used name when available. During
-Join, authoritative name evaluation labels an associated name **Return as
-Name**, a free name **Join as Name**, and leaves an unavailable or invalid name
-without an actionable button. Create and Join still send only the entered
-display name, and Join revalidates everything in the serialized controller. A
-local pending-action guard disables the name and action controls before awaiting
-the correlated command result, preventing duplicate submissions. Rejections
-remain on the entry view with their safe server message and never show premature
-success.
+A recognized browser goes directly to **Create Game** if there is no active
+game, resumes its current membership if already in the game, or automatically
+joins a different active game as a new contestant. A retained finished game
+accepts its existing members only. Another player's reserved name is never
+merged into a recognized browser's membership.
 
-The room exposes **Change player** for contestants. It reopens the same editable
-selector without disrupting automatic reconnect behavior. **Cancel — Return to
-Game** closes the selector locally and preserves the active player. The Songmaster
-must transfer the role before changing players. A successful switch
-keeps all former roster entries and scores, disconnects the old selected member,
-and binds the socket only to the newly selected member.
+An unrecognized browser must confirm its display name. The field is editable
+and prefilled with the last-used local name when available. Once confirmed,
+the player sees **Create Game** or **Join Game** according to server discovery.
+A browser that has only confirmed its name still needs the first **Join Game**
+click if its connection drops before joining. Explicit Join opens the current
+lobby or round state. Pending actions disable duplicate submissions. Server
+rejections remain visible on the entry screen.
 
-Create, Join, and remembered Reconnect enter the same projection-rendered room
-view. `state_snapshot` and later `state_update` messages remain the only source
-for participant names, current Songmaster, recipient role, game phase, and
-connection states. Songmaster and contestant copy differs, but this increment
-provides no game controls for either role. In particular, no Songmaster-only
-control is accidentally exposed to contestants.
+The lobby and between-song Controls expose **Change Player**. The new name is
+validated against current game reservations. **Cancel — Return to Game** keeps
+the current member. Projections remain authoritative for phase, participant
+names, scores, and capabilities.
 
 When releasing changes to production JS or CSS, bump the shared UI query
 version on the HTML entry points and every JS import and re-export in the
@@ -3075,6 +3077,20 @@ authoritatively replaces the prior prepared deck. Projected selection and
 both before and after Start Game. Duplicate local submissions are suppressed,
 and command rejections remain visible without optimistic selection mutation.
 
+The controller remembers the last successfully selected playlist for this
+server run. A new lobby resolves it with the normal playlist selection and
+deck preparation logic and shows it as a real selection with the count of
+tracks usable at the configured duration. Start Game can lock that deck without reselecting the playlist. A
+missing playlist or one with no playable tracks at the configured duration
+clears the remembered choice when a new lobby is created. Songmaster transfers
+leave the current selection, locked deck, and cursor unchanged.
+
+SQLite migration `0005_unstarted_game_history` remains in use for completed
+games ended before Start Game. Revision `0006_remembered_playlist` remains in
+the Alembic chain and its column remains in upgraded databases for compatibility.
+The application no longer reads or writes that column. The catalog, playlists,
+remembered playback settings, and completed history still persist.
+
 All participants see the current configured playback offset, duration, and
 speed-bonus plateau. Only a Songmaster whose projection includes
 `set_game_settings` sees the expandable **Playback Settings** editor under
@@ -3087,8 +3103,11 @@ for future games. Cancel collapses the editor and discards drafts, as does
 leaving Controls. A post-save eligibility notice reports remaining and
 ineligible counts and has one **Understood** dismissal.
 
-Every player starts with **Play Music on This Device** unchecked and every
-new connection begins without audio capability. Checking it or using
+**Play Music on This Device** defaults off for a new or replacement player.
+The server stores the selection in memory independently of the browser-local
+**Interface Sounds** setting (default on). Every new connection begins without
+server-side audio capability. Checking
+the option or using
 **Test Speaker** on an enabled device plays the
 packaged, full-length `audio-ready.wav` from a dedicated local media element
 that is never used for server-controlled mystery audio. Browser playback
@@ -3099,6 +3118,16 @@ connection reset remain recoverable. Canceling initial confirmation or
 unchecking music clears preference first so the device is ineligible. A retest
 on a ready device leaves existing eligibility intact. Interface Sounds uses a
 separate checkbox and preference.
+
+Joining or creating a game applies the current player's server-run audio
+choice to the new membership. An already confirmed page can reassert its
+local capability for a new membership after clearing old round media.
+Reload keeps the server-run choice and shows **Check Needed** until the page
+confirms output with **Test Speaker**. Browser autoplay rules and per-track
+preparation still apply.
+Songmaster assignment, manual transfer, and disconnect recovery leave audio
+preferences and target selection independent of the role. Target selection
+still requires a connected, enabled, capable membership.
 
 For D3b acceptance testing, the four packaged notification WAV files are
 temporary diagnostic tones with an intentionally countable mapping:
@@ -3223,6 +3252,41 @@ applying the multiplier. Close, Escape, and tapping outside the dialog dismiss
 it and return focus to the information button while the scoreboard is visible.
 
 The Royal Blue and Bright Gold production stylesheet and JavaScript module
-graph use revision `v=19`. Production HTML is served with
+graph originally used revision `v=19`. Production HTML is served with
 `Cache-Control: no-store`. The favicon and diagnostic WAV revision `v=1`
 retain their established asset URLs.
+
+
+## 59. Phase D4e Game Completion and Final Standings
+
+**Finish Game** completes an exhausted deck with reason `deck_exhausted`.
+**End Game** is the confirmed voluntary completion with reason
+`songmaster_ended_game`. Both freeze the committed scores and archive the
+completed game. **Close Game** returns the connected room to `NO_GAME` after
+the archive is durable. The running server retains browser identity
+associations, Song Audio choices, and the last selected playlist. Installation
+playback settings remain durable. **Discard Game** abandons the game without
+completion, history, or celebration.
+
+**Game Over** shows complete standings ordered by committed total, including
+disconnected participants. Ties share competition ranks (for example 1, 1, 3).
+Positive-score first-place players appear above the standings. A solo winner
+has a large gold trophy panel. Two tied winners have adjacent panels. Three
+or more share a compact panel with a trophy per name. All-zero results show
+standings alone.
+
+On the live authoritative transition to a game with positive-score winners,
+connected browsers render the results and display lightweight confetti for
+roughly six seconds with 70 particles. The animation is the same with either reduced-motion
+setting. Each winning membership's browser independently attempts the cheer
+when Interface Sounds is enabled, regardless of music output. Audio playback
+failure leaves results and game progression available. Reload, reconnect,
+repeated projections, and all-zero finishes do not replay the celebration.
+
+`winner-cheer.wav` is an original 2.8-second synthetic crowd clip created
+for this project from generated noise, layered pitched crowd calls, and
+irregular clap transients. No source recordings or samples were used. The
+clip can be redistributed with the application. Production HTML retains
+`Cache-Control: no-store` and the production CSS and module graph use
+`v=22`. The favicon, four diagnostic WAV files at `v=1`, and Scoring Guide
+reference image are unchanged.

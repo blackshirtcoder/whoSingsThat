@@ -700,3 +700,31 @@ async def test_old_expiry_cannot_affect_closed_or_replacement_game(
         SongmasterRecoveryInapplicableError,
     )
     await controller.stop()
+
+@pytest.mark.parametrize("automatic", [False, True])
+def test_songmaster_change_preserves_playlist_deck_and_audio_selection(automatic: bool) -> None:
+    engine, _ = game_engine()
+    game = engine.active_game
+    assert game is not None
+    for token in ("sm", "p2"):
+        engine.set_audio_preference(token, True)
+        engine.set_browser_audio_capability(token, True)
+    deck = game.deck
+    playlist_ids = game.selected_playlist_ids
+    pointer = game.deck_pointer
+    if automatic:
+        recovery = engine.begin_songmaster_recovery("sm", 100.0, 110.0)
+        engine.expire_songmaster_recovery(GAME_ID, recovery.recovery_id, 110.0, "p1")
+    else:
+        engine.transfer_songmaster("sm", "p1")
+
+    assert game.songmaster_browser_token == "p1"
+    assert not game.songmaster.audio_enabled
+    assert game.members["sm"].audio_enabled
+    assert game.members["p2"].audio_enabled
+    assert game.deck is deck and game.deck_pointer == pointer
+    assert game.selected_playlist_ids == playlist_ids
+    assert not game.playlist_selection_editable
+    assert engine.play_song("p1").audio_target_browser_tokens == (
+        {"p2"} if automatic else {"sm", "p2"}
+    )

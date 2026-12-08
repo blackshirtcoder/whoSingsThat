@@ -15,6 +15,7 @@ test("all notification WAV URLs share one stable cache version", () => {
     gameCreated: "/static/sounds/game-created.wav?v=1",
     welcome: "/static/sounds/welcome.wav?v=1",
     audioReady: "/static/sounds/audio-ready.wav?v=1",
+    winnerCheer: "/static/sounds/winner-cheer.wav?v=1",
   });
   assert.ok(
     Object.values(NOTIFICATION_SOUND_FILES).every(

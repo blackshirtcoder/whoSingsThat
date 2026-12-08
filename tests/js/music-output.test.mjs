@@ -30,17 +30,25 @@ class FakeMedia {
 class FakeMysteryPlayer {
   confirmations = 0;
   resets = 0;
-  confirmOutputFromDedicatedCheck() { this.confirmations += 1; }
-  reset() { this.resets += 1; }
+  status = { browserAudioUsable: false };
+  confirmOutputFromDedicatedCheck() {
+    this.confirmations += 1;
+    this.status.browserAudioUsable = true;
+  }
+  reset(reason, { retainCapability = false } = {}) {
+    this.resets += 1;
+    if (!retainCapability) this.status.browserAudioUsable = false;
+  }
 }
 
-function makeWorkflow(mediaSrc = "") {
+function makeWorkflow(mediaSrc = "", storage) {
   const media = new FakeMedia(mediaSrc);
   const player = new FakeMysteryPlayer();
   const commands = [];
   const issues = [];
   const workflow = new MusicOutputWorkflow({
     mediaElement: media,
+    storage,
     mysteryPlayer: player,
     sendCommand: async (type, payload) => { commands.push({ type, payload }); return {}; },
     onError: (message) => issues.push(message),
@@ -155,4 +163,40 @@ test("retesting an already ready speaker leaves its eligibility intact", async (
   assert.equal(await workflow.confirmHeard(), true);
   assert.equal(player.confirmations, 0);
   assert.deepEqual(commands, []);
+});
+
+test("only server-enabled targets can reuse the local speaker capability", async () => {
+  const staleStorage = { getItem: () => "true" };
+  const { workflow, media, commands, player } = makeWorkflow("", staleStorage);
+  workflow.begin();
+  media.emit("playing");
+  assert.equal(await workflow.confirmHeard(), true);
+  commands.length = 0;
+
+  const retained = { audio_enabled: true, browser_audio_usable: false };
+  workflow.reset({ retainCapability: true });
+  await workflow.restoreCapability(retained);
+  assert.deepEqual(commands, [
+    { type: "set_audio_capability", payload: { browser_audio_usable: true } },
+  ]);
+  commands.length = 0;
+  await workflow.restoreCapability({ ...retained, audio_enabled: false });
+  assert.deepEqual(commands, []);
+  workflow.reset();
+  assert.equal(player.status.browserAudioUsable, false);
+  await workflow.restoreCapability(retained);
+  assert.deepEqual(commands, []);
+});
+
+test("reconfirming a server-enabled target only sends the capability", async () => {
+  const { workflow, media, commands } = makeWorkflow();
+  workflow.begin({ alreadyEnabled: true });
+  await workflow.cancel();
+  assert.deepEqual(commands, []);
+  workflow.begin({ alreadyEnabled: true });
+  media.emit("playing");
+  assert.equal(await workflow.confirmHeard(), true);
+  assert.deepEqual(commands, [
+    { type: "set_audio_capability", payload: { browser_audio_usable: true } },
+  ]);
 });

@@ -33,6 +33,7 @@ from who_sings_that.application import (
     DeselectPlaylistRequest,
     EndGameRequest,
     EvaluatePlayerNameRequest,
+    FinishGameRequest,
     GameController,
     JoinGameRequest,
     MemberDisconnectedEvent,
@@ -47,15 +48,19 @@ from who_sings_that.application import (
     SelectProvisionalScoreRequest,
     SetAudioPreferenceRequest,
     SetGameSettingsRequest,
+    StaleConnectionError,
     StartGameRequest,
     StopAudioCommand,
     TransferSongmasterByPublicIdRequest,
 )
+from who_sings_that.application.messages import IdentifyPlayerRequest
+from who_sings_that.application.projections import MembershipSynchronization
 from who_sings_that.domain import (
     EligibilityWarning,
     GameFinalizationResult,
     GameSettings,
     GameSettingsMutationResult,
+    NoActiveGameError,
     PendingAudioPreparation,
     ScoringChoice,
 )
@@ -229,6 +234,7 @@ class TransportSession:
     connection_id: str
     websocket: WebSocket
     browser_token: str | None = None
+    claimed_browser_token: str | None = None
     member_browser_token: str | None = None
     game_session_id: UUID | None = None
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -278,8 +284,8 @@ class TransportConnections:
                 update.game_session_id != game_id
                 or recipient.connection_id != session.connection_id
             ):
-                raise RuntimeError(
-                    "membership synchronization does not match this socket"
+                raise StaleConnectionError(
+                    "membership synchronization no longer belongs to this socket"
                 )
             session.mailbox.put_state("state_snapshot", update, recipient)
             session.mailbox.clear_discovery()
@@ -653,8 +659,13 @@ class WebSocketTransport:
         if operation == "establish_identity":
             claimed = payload.browser_token
             if session.browser_token is None:
-                session.browser_token = claimed or token_urlsafe(32)
-            elif claimed is not None and claimed != session.browser_token:
+                session.claimed_browser_token = claimed
+                session.browser_token = (
+                    claimed
+                    if claimed and self._controller.browser_player_name(claimed) is not None
+                    else token_urlsafe(32)
+                )
+            elif claimed not in (None, session.browser_token, session.claimed_browser_token):
                 raise ProtocolOperationError(
                     "identity_already_established",
                     "This transport already has a browser identity.",
@@ -663,7 +674,10 @@ class WebSocketTransport:
                 session,
                 self._controller.latest_projection,
             )
-            return {"browser_token": session.browser_token}
+            return {
+                "browser_token": session.browser_token,
+                "display_name": self._controller.browser_player_name(session.browser_token),
+            }
 
         token = session.browser_token
         if token is None:
@@ -672,22 +686,11 @@ class WebSocketTransport:
                 "Establish a browser identity before using this operation.",
             )
 
-        if operation == "create_game":
-            synchronized = await self._controller.submit_membership_request(
-                CreateGameRequest(token, payload.display_name, session.connection_id)
+        if operation == "identify_player":
+            name = await self._controller.submit_request(
+                IdentifyPlayerRequest(token, payload.display_name)
             )
-            await self.connections.bind_membership(
-                session,
-                synchronized.update.game_session_id,
-                lambda: self._controller.projection_for_game_member(
-                    synchronized.update.game_session_id,
-                    synchronized.recipient.browser_token,
-                ),
-            )
-            return _membership_result(
-                synchronized.update,
-                synchronized.recipient,
-            )
+            return {"display_name": name}
 
         if operation == "evaluate_player_name":
             evaluation = await self._controller.submit_request(
@@ -699,50 +702,46 @@ class WebSocketTransport:
                 "message": evaluation.message,
             }
 
-        if operation == "join_game":
-            synchronized = await self._controller.submit_membership_request(
-                JoinGameRequest(
-                    token,
-                    session.connection_id,
-                    payload.display_name,
-                )
+        if operation == "create_game":
+            request = CreateGameRequest(token, payload.display_name, session.connection_id)
+        elif operation in {"join_game", "resume_player", "change_player"}:
+            replacing = None
+            if operation == "change_player":
+                if session.game_session_id is None or session.member_browser_token is None:
+                    raise ProtocolOperationError(
+                        "membership_required", "Join a game before changing players."
+                    )
+                replacing = (session.game_session_id, session.member_browser_token)
+            if operation == "resume_player":
+                name = self._controller.browser_player_name(token)
+                if name is None:
+                    raise ProtocolOperationError("identity_required", "Enter a player name first.")
+                if not self._controller.browser_has_entered_game(token):
+                    return {"display_name": name}
+            request = JoinGameRequest(
+                token,
+                session.connection_id,
+                None if operation == "resume_player" else payload.display_name,
+                replacing_membership=replacing,
             )
-            game_id = synchronized.update.game_session_id
-            await self.connections.bind_membership(
-                session,
-                game_id,
-                lambda: self._controller.projection_for_game_member(
-                    game_id,
-                    synchronized.recipient.browser_token,
-                ),
+        elif operation == "reconnect":
+            request = RegisterConnectionRequest(
+                payload.game_session_id,
+                token,
+                session.connection_id,
+                browser_identity_token=token,
             )
-            return _membership_result(
-                synchronized.update,
-                synchronized.recipient,
-            )
-
-        if operation == "reconnect":
-            game_id = payload.game_session_id
-            synchronized = await self._controller.submit_membership_request(
-                RegisterConnectionRequest(
-                    game_id,
-                    token,
-                    session.connection_id,
-                    browser_identity_token=token,
-                )
-            )
-            await self.connections.bind_membership(
-                session,
-                game_id,
-                lambda: self._controller.projection_for_game_member(
-                    game_id,
-                    synchronized.recipient.browser_token,
-                ),
-            )
-            return _membership_result(
-                synchronized.update,
-                synchronized.recipient,
-            )
+        else:
+            request = None
+        if request is not None:
+            try:
+                synchronized = await self._controller.submit_membership_request(request)
+            except NoActiveGameError:
+                if operation != "resume_player":
+                    raise
+                self.connections.publish_discovery_to(session, self._controller.latest_projection)
+                return {"display_name": self._controller.browser_player_name(token)}
+            return await self._bind_member(session, synchronized)
 
         game_id = session.game_session_id
         if game_id is None:
@@ -793,6 +792,19 @@ class WebSocketTransport:
         if operation in {"cancel_game", "close_game"}:
             await self.connections.clear_game(game_id)
         return response
+
+    async def _bind_member(
+        self, session: TransportSession, synchronized: MembershipSynchronization
+    ) -> dict[str, Any]:
+        game_id = synchronized.update.game_session_id
+        await self.connections.bind_membership(
+            session,
+            game_id,
+            lambda: self._controller.projection_for_game_member(
+                game_id, synchronized.recipient.browser_token
+            ),
+        )
+        return _membership_result(synchronized.update, synchronized.recipient)
 
     async def _cleanup(self, session: TransportSession) -> None:
         was_current = await self.connections.release(session)
@@ -922,6 +934,15 @@ def _build_member_request(
             token,
             ScoringChoice(payload.scoring_choice),
         )
+    if (
+        operation in {"finish_game", "end_game", "close_game"}
+        and payload.game_session_id != game_id
+    ):
+        raise ProtocolOperationError(
+            "wrong_game", "The command does not target the current game."
+        )
+    if operation == "finish_game":
+        return FinishGameRequest(game_id, token)
     if operation == "end_game":
         return EndGameRequest(game_id, token)
     if operation == "cancel_game":
@@ -1126,7 +1147,7 @@ _ERROR_CODES_BY_CLASS: Final[dict[str, str]] = {
 _PUBLIC_MESSAGES: Final[dict[str, str]] = {
     "game_unavailable": "A game is already active or unavailable.",
     "duplicate_player_name": "That display name is already in use.",
-    "player_switch_not_allowed": "Transfer the Songmaster role to another connected player before switching players.",
+    "player_switch_not_allowed": "Use Change Player in the lobby or between songs to replace the current player.",
     "invalid_membership": "The browser token is not a member of this game.",
     "wrong_game": "The command does not target the current game.",
     "stale_connection": "This socket is no longer the member's current connection.",

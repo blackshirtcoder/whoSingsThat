@@ -6,6 +6,8 @@ import {
   ProductionApp,
   ToastMessageCenter,
   buildGameplayModel,
+  buildFinalResults,
+  isLiveCompletion,
   buildLobbyModel,
   eligibilityWarningPresentation,
   entryPresentation,
@@ -201,11 +203,12 @@ test("pending Create or Join cannot be submitted twice", async () => {
 });
 
 test("authoritative discovery selects Create or Join without exposing an ID", () => {
-  const create = entryPresentation({ active_game_exists: false });
+  assert.equal(entryPresentation({ active_game_exists: false }).action, "identify");
+  const create = entryPresentation({ active_game_exists: false }, "Bob");
   assert.deepEqual(create, {
     eyebrow: "No Active Game",
     title: "Create a New Game",
-    detail: "Enter your display name to become the Songmaster.",
+    detail: "Create a game as Bob and become the Songmaster.",
     action: "create",
   });
   const join = entryPresentation({
@@ -213,12 +216,12 @@ test("authoritative discovery selects Create or Join without exposing an ID", ()
     joinable: true,
     songmaster_display_name: "aLiCe",
     game_session_id: "must-not-be-used",
-  });
+  }, "Bob");
   assert.equal(join.action, "join");
   assert.equal(join.title, "Join the Game");
-  assert.equal(join.detail, "aLiCe is the Songmaster. Enter your display name to join.");
+  assert.equal(join.detail, "aLiCe is the Songmaster. Join as Bob.");
   assert.doesNotMatch(JSON.stringify(join), /must-not-be-used/);
-  assert.equal(entryPresentation({ active_game_exists: true, joinable: false }).action, null);
+  assert.equal(entryPresentation({ active_game_exists: true, joinable: false }, "Bob").action, null);
 });
 
 test("player-name guidance distinguishes returning, new, and unavailable names", () => {
@@ -303,6 +306,7 @@ test("lobby presentation derives role and connection states but omits secret rou
     playlist_id: "playlist-one",
     playlist_name: "Prepared Favorites",
     playlist_song_count: 12,
+    usable_song_count: 9,
   }];
   const songmaster = buildLobbyModel(projection, [
     { playlist_id: "playlist-one", name: "Changed Catalog Name", song_count: 99 },
@@ -314,7 +318,7 @@ test("lobby presentation derives role and connection states but omits secret rou
   assert.equal(songmaster.canCancel, true);
   assert.equal(songmaster.canTransfer, true);
   assert.deepEqual(songmaster.selectedPlaylists, [
-    { playlistId: "playlist-one", name: "Prepared Favorites", songCount: 12 },
+    { playlistId: "playlist-one", name: "Prepared Favorites", songCount: 9 },
   ]);
 });
 
@@ -327,6 +331,7 @@ test("Controls entry depends on phase, with identity and setup actions gated by 
         participants: [],
         recipient: {
           is_songmaster: isSongmaster,
+          has_authoritative_connection: true,
           available_songmaster_operations: {
             lobby: ["select_playlist", "cancel_game"],
             round_complete: ["cancel_game"],
@@ -336,7 +341,7 @@ test("Controls entry depends on phase, with identity and setup actions gated by 
       const safePhase = ["lobby", "round_complete"].includes(state);
       assert.equal(model.canOpenControls, safePhase);
       assert.equal(model.canChangeMusic, safePhase);
-      assert.equal(model.canChangePlayer, safePhase && !isSongmaster);
+      assert.equal(model.canChangePlayer, safePhase);
       assert.equal(model.canInvite, safePhase && isSongmaster);
       assert.equal(model.canSelectPlaylists, isSongmaster && state === "lobby");
       assert.equal(model.canCancel, isSongmaster && safePhase);
@@ -651,7 +656,7 @@ function buzzApp() {
   const app = Object.assign(Object.create(ProductionApp.prototype), {
     pendingBuzz: null,
     projection: buzzProjection,
-    elements: { lobbyView: { hidden: false } },
+    elements: { lobbyView: { hidden: false }, playlistOptions: { replaceChildren() {} } },
     controlsOpen: false,
     socket: {
       connected: true,
@@ -703,6 +708,7 @@ test("delayed buzz rejection cannot clear a newer submission or surface stale er
     { active: false },
   ]) {
     const { app, sent, errors } = buzzApp();
+    app.elements.finishedView = { hidden: true };
     const old = app.buzzIn();
     app.receiveState({ ...buzzProjection, ...update });
     assert.equal(app.pendingBuzz, null);
@@ -715,5 +721,64 @@ test("delayed buzz rejection cannot clear a newer submission or surface stale er
     assert.deepEqual(errors, []);
     sent[1].reply.resolve({ accepted: true });
     await current;
+  }
+});
+
+test("finished winner eligibility uses authoritative rank, score and membership", () => {
+  const tied = [
+    { rank: 1, score: 90, public_participant_id: "first" },
+    { rank: 1, score: 90, public_participant_id: "second" },
+    { rank: 3, score: 20, public_participant_id: "third" },
+  ];
+  for (const id of ["first", "second", "third", "spectator"]) {
+    const result = buildFinalResults({
+      final_standings: tied,
+      recipient: { public_participant_id: id, has_authoritative_connection: true },
+    });
+    assert.equal(result.standings, tied);
+    assert.deepEqual(result.winners, tied.slice(0, 2));
+    assert.equal(result.isWinner, ["first", "second"].includes(id));
+  }
+  const zero = buildFinalResults({
+    final_standings: [{ rank: 1, score: 0, public_participant_id: "first" }],
+    recipient: { public_participant_id: "first", has_authoritative_connection: true },
+  });
+  assert.deepEqual(zero.winners, []);
+  assert.equal(zero.isWinner, false);
+});
+
+test("only a continuous authoritative state update can celebrate", () => {
+  const finished = { ...buzzProjection, state: "finished" };
+  assert.equal(isLiveCompletion(buzzProjection, finished, "state_update"), true);
+  assert.equal(isLiveCompletion(buzzProjection, finished, "state_snapshot"), false);
+  assert.equal(isLiveCompletion(null, finished, "state_update"), false);
+  assert.equal(isLiveCompletion(finished, finished, "state_update"), false);
+  assert.equal(isLiveCompletion(buzzProjection, { ...finished, active: false }, "state_update"), false);
+  assert.equal(isLiveCompletion(buzzProjection, { ...finished, game_session_id: "other" }, "state_update"), false);
+  assert.equal(isLiveCompletion(buzzProjection, {
+    ...finished, recipient: { ...finished.recipient, public_participant_id: "other" },
+  }, "state_update"), false);
+});
+
+test("confirming a name cannot also submit the newly displayed Create or Join action", async () => {
+  for (const nextAction of ["create", "join"]) {
+    const calls = [];
+    const app = {
+      membershipAction: "identify",
+      actions: {
+        async identify(name) {
+          calls.push(["identify", name]);
+          app.membershipAction = nextAction;
+          return { display_name: name };
+        },
+        async create() { calls.push(["create"]); },
+        async join() { calls.push(["join"]); },
+      },
+      resetPlayerSelection() {},
+      render() {},
+    };
+    await ProductionApp.prototype.completeMembershipSelection.call(app, "Alice");
+    assert.deepEqual(calls, [["identify", "Alice"]]);
+    assert.equal(app.membershipAction, nextAction);
   }
 });

@@ -1,4 +1,4 @@
-import { AUDIO_READY_SOUND_URL } from "./sound-assets.js?v=19";
+import { AUDIO_READY_SOUND_URL } from "./sound-assets.js?v=22";
 
 /**
  * Owns the human-audible music-output check. The check element is deliberately
@@ -37,9 +37,10 @@ export class MusicOutputWorkflow {
     });
   }
 
-  begin({ retainOutput = false } = {}) {
+  begin({ retainOutput = false, alreadyEnabled = false } = {}) {
     if (this.pending) return false;
     this.retainOutput = retainOutput;
+    this.alreadyEnabled = alreadyEnabled || retainOutput;
     this.state = "checking";
     this.playbackStarted = false;
     this._emit();
@@ -71,8 +72,10 @@ export class MusicOutputWorkflow {
     this.player.confirmOutputFromDedicatedCheck();
     this._emit();
     try {
-      await this.sendCommand("set_audio_preference", { audio_enabled: true });
-      if (generation !== this.generation) return false;
+      if (!this.alreadyEnabled) {
+        await this.sendCommand("set_audio_preference", { audio_enabled: true });
+        if (generation !== this.generation) return false;
+      }
       await this.sendCommand("set_audio_capability", { browser_audio_usable: true });
       if (generation !== this.generation) return false;
       this.state = "enabled";
@@ -93,7 +96,7 @@ export class MusicOutputWorkflow {
 
   async cancel() {
     if (this.pending) return false;
-    if (this.retainOutput) {
+    if (this.alreadyEnabled) {
       this.dismissUnconfirmedCheck();
       return true;
     }
@@ -121,10 +124,30 @@ export class MusicOutputWorkflow {
     this._emit();
   }
 
-  reset() {
+  async restoreCapability(recipient) {
+    if (this.pending || ["checking", "error"].includes(this.state)) return;
+    if (!recipient.audio_enabled || recipient.browser_audio_usable
+      || !this.player.status.browserAudioUsable) return;
+
+    const generation = this.generation;
+    this.pending = true;
+    this._emit();
+    try {
+      await this.sendCommand("set_audio_capability", { browser_audio_usable: true });
+    } catch (error) {
+      if (generation === this.generation) this.onError(publicMessage(error));
+    } finally {
+      if (generation === this.generation) {
+        this.pending = false;
+        this._emit();
+      }
+    }
+  }
+
+  reset({ retainCapability = false } = {}) {
     this.generation += 1;
     this._stopCheck();
-    this.player.reset();
+    this.player.reset(undefined, { retainCapability });
     this.pending = false;
     this.state = "idle";
     this.playbackStarted = false;

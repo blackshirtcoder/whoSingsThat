@@ -17,6 +17,7 @@ from who_sings_that.application import (
     CorrectScoreRequest,
     CreateGameRequest,
     EndGameRequest,
+    FinishGameRequest,
     GameController,
     MemberDisconnectedEvent,
     PlaybackTimeoutEvent,
@@ -226,7 +227,7 @@ async def test_complete_game_history_captures_all_outcomes_and_survives_close(
         MemberDisconnectedEvent(GAME_IDS[0], "p1", "p1-conn")
     )
     await controller._queue.join()
-    finalization = await controller.submit_request(PlaySongRequest(GAME_IDS[0], "sm"))
+    finalization = await controller.submit_request(FinishGameRequest(GAME_IDS[0], "sm"))
 
     game = engine.active_game
     assert game is not None
@@ -289,7 +290,7 @@ async def test_failed_finalization_write_retains_finished_game_for_retry_and_clo
     await controller.start()
 
     with pytest.raises(CompletedGameHistoryPersistenceError):
-        await controller.submit_request(PlaySongRequest(GAME_IDS[0], "sm"))
+        await controller.submit_request(FinishGameRequest(GAME_IDS[0], "sm"))
     assert engine.state is GameState.FINISHED
     assert engine.active_game is not None
     assert controller.is_completed_history_persisted(GAME_IDS[0]) is False

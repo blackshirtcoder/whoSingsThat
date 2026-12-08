@@ -45,12 +45,13 @@ function successfulFetch(urls) {
   };
 }
 
-test("logical event mappings use four replaceable packaged files", () => {
+test("logical event mappings use replaceable packaged WAV files", () => {
   assert.deepEqual(NOTIFICATION_SOUND_FILES, {
     connected: "/static/sounds/connected.wav?v=1",
     gameCreated: "/static/sounds/game-created.wav?v=1",
     welcome: "/static/sounds/welcome.wav?v=1",
     audioReady: "/static/sounds/audio-ready.wav?v=1",
+    winnerCheer: "/static/sounds/winner-cheer.wav?v=1",
   });
 });
 
@@ -112,4 +113,26 @@ test("interface preference is independent and disabling stops only its own sourc
   assert.equal(manager.enabled, false);
   assert.equal(mysterySong.pauseCalls, 0);
   assert.equal(await manager.play("connected"), false);
+});
+
+test("a blocked celebration is transient and a disabled device makes no request", async () => {
+  const urls = [];
+  const issues = [];
+  const sounds = new NotificationSoundManager({
+    AudioContextImpl: FakeAudioContext,
+    storage: new MemoryStorage(),
+    fetchImpl: successfulFetch(urls),
+    onIssue: (message) => issues.push(message),
+  });
+  assert.equal(await sounds.play("winnerCheer", { transient: true }), false);
+  assert.equal(sounds.canRetry, false);
+  assert.deepEqual(issues, []);
+  await sounds.initializeFromUserGesture();
+  sounds.setEnabled(false);
+  assert.equal(await sounds.play("winnerCheer", { transient: true }), false);
+  assert.deepEqual(urls, []);
+  sounds.setEnabled(true);
+  assert.equal(await sounds.play("winnerCheer", { transient: true }), true);
+  assert.deepEqual(urls, [NOTIFICATION_SOUND_FILES.winnerCheer]);
+  assert.equal(sounds.canRetry, false);
 });

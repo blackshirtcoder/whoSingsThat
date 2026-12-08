@@ -13,6 +13,7 @@ from who_sings_that.domain import (
     SongmasterRecoveryStatus,
     assess_remaining_deck_eligibility,
     calculate_points,
+    is_duration_eligible,
 )
 
 from .connections import ConnectionRegistry
@@ -280,12 +281,17 @@ def build_authoritative_projection(
             key=lambda item: (-item.effective_score, item.join_order),
         )
     )
+    usable_song_count = sum(
+        is_duration_eligible(entry.track, game.settings.playback_duration_seconds)
+        for entry in game.deck or ()
+    )
     selected_playlists = tuple(
         {
             "playlist_id": item.playlist_id,
             "playlist_name": item.playlist_name,
             "playlist_created_at": _iso_utc(item.playlist_created_at),
             "playlist_song_count": item.playlist_song_count,
+            "usable_song_count": usable_song_count,
         }
         for item in game.selected_playlist_snapshots
     )
@@ -337,7 +343,11 @@ def build_authoritative_projection(
         for item in game.final_standings
     )
     next_position = None
-    if game.started_at is not None and not game.deck_exhausted:
+    if (
+        game.started_at is not None
+        and state is not GameState.FINISHED
+        and not game.deck_exhausted
+    ):
         next_position = game.deck_pointer + 1
     public = PublicGameProjection(
         game_session_id=game.game_session_id,
@@ -535,6 +545,7 @@ def _songmaster_operations(
                 "deselect_playlist",
                 "set_game_settings",
                 "cancel_game",
+                "end_game",
                 "transfer_songmaster",
             )
         )
@@ -548,10 +559,9 @@ def _songmaster_operations(
                 operations.append("start_game")
     if state is GameState.ROUND_COMPLETE:
         operations.extend(
-            ("play_song", "set_game_settings", "transfer_songmaster", "cancel_game")
+            ("set_game_settings", "transfer_songmaster", "cancel_game", "end_game")
         )
-        if not game.deck_exhausted:
-            operations.append("end_game")
+        operations.append("finish_game" if game.deck_exhausted else "play_song")
         if game.scoring_correction_round_id is not None:
             operations.append("correct_score")
     if state is GameState.AUDIO_PREPARING:

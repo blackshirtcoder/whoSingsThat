@@ -447,7 +447,7 @@ def test_transition_d_exhaustion_waits_in_round_complete_for_transition_k() -> N
     assert game.displayed_artist == "Previous Artist"
     assert game.displayed_title == "Previous Title"
 
-    finalization = engine.play_song("songmaster-token")
+    finalization = engine.finish_game(game.game_session_id, "songmaster-token")
 
     assert isinstance(finalization, GameFinalizationResult)
     assert engine.state is GameState.FINISHED

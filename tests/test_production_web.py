@@ -205,6 +205,7 @@ def test_production_and_diagnostic_routes_are_registered(tmp_path: Path) -> None
         "game-created.wav",
         "welcome.wav",
         "audio-ready.wav",
+        "winner-cheer.wav",
     ):
         assert name in sound_assets
         assert (static / "sounds" / name).read_bytes().startswith(b"RIFF")
@@ -235,7 +236,7 @@ def test_production_assets_share_a_version_throughout_the_module_graph(
     entrypoint = re.search(r'<script type="module" src="([^"]+)"', page.text)
     assert stylesheet and entrypoint
     version = urlsplit(stylesheet[1]).query
-    assert version == "v=19"
+    assert version == "v=22"
     assert client.get(stylesheet[1]).status_code == 200
 
     modules = [entrypoint[1]]
@@ -303,3 +304,55 @@ def _count_audible_regions(samples: array, sample_rate: int) -> int:
         audible and (index == 0 or not audible_windows[index - 1])
         for index, audible in enumerate(audible_windows)
     )
+
+
+def test_fresh_lifespan_rejects_old_browser_identity_and_resets_audio(tmp_path: Path) -> None:
+    settings = ServerSettings(database_path=tmp_path / "restart.sqlite3")
+
+    def command(socket: WebSocketTestSession, operation: str, **payload: object) -> dict:
+        socket.send_json({
+            "version": 1,
+            "request_id": operation,
+            "type": operation,
+            "payload": payload,
+        })
+        for _ in range(10):
+            message = socket.receive_json()
+            if message.get("request_id") == operation:
+                return message
+        raise AssertionError(f"No result for {operation}")
+
+    first = create_app(settings)
+    with TestClient(first) as client, client.websocket_connect("/ws") as host:
+        identity = command(host, "establish_identity")["result"]
+        assert identity["display_name"] is None
+        token = identity["browser_token"]
+        assert command(host, "resume_player")["error"]["code"] == "identity_required"
+        assert command(host, "identify_player", display_name="Charlie")["ok"]
+        assert command(host, "resume_player")["result"] == {"display_name": "Charlie"}
+        old_game = command(host, "create_game")["result"]["game_session_id"]
+        assert command(host, "set_audio_preference", audio_enabled=True)["ok"]
+        assert first.state.game_controller.game_engine.active_game.songmaster.audio_enabled
+
+    second = create_app(settings)
+    with TestClient(second) as client, client.websocket_connect("/ws") as host:
+        controller = second.state.game_controller
+        assert controller.game_engine.active_game is None
+        assert controller.browser_player_name(token) is None
+        incoming = command(host, "establish_identity", browser_token=token)["result"]
+        assert incoming["browser_token"] != token
+        assert incoming["display_name"] is None
+        assert command(host, "establish_identity", browser_token=token)["result"] == incoming
+        assert command(host, "resume_player")["error"]["code"] == "identity_required"
+        assert command(host, "create_game")["error"]["code"] == "invalid_command"
+        assert command(host, "identify_player", display_name="Charlie")["ok"]
+        game_id = command(host, "create_game")["result"]["game_session_id"]
+        game = controller.game_engine.active_game
+        assert game_id != old_game
+        assert game.songmaster.audio_enabled is False
+        assert game.songmaster.browser_audio_usable is False
+        assert game.deck is None
+        with client.websocket_connect("/ws") as obsolete:
+            assert command(obsolete, "establish_identity", browser_token=token)["result"]["display_name"] is None
+            assert command(obsolete, "reconnect", game_session_id=game_id)["error"]["code"] == "invalid_membership"
+            assert command(obsolete, "start_game")["error"]["code"] == "membership_required"

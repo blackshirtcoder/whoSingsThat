@@ -14,6 +14,7 @@ from who_sings_that.application import (
     AudioPreparationReadyEvent,
     BuzzRequest,
     CorrectScoreRequest,
+    FinishGameRequest,
     GameController,
     PlaySongRequest,
     RevealRequest,
@@ -36,7 +37,7 @@ from who_sings_that.domain import (
 )
 from who_sings_that.domain.engine import (
     PlaySongNotAllowedError,
-    UnauthorizedPlaySongError,
+    UnauthorizedEndGameError,
 )
 
 GAME_ID = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
@@ -399,14 +400,14 @@ async def test_one_song_controller_cycle_corrects_then_explicitly_finalizes(
 
     with pytest.raises(StaleGameSessionError):
         await controller.submit_request(
-            PlaySongRequest(UUID(int=999), "songmaster-token")
+            FinishGameRequest(UUID(int=999), "songmaster-token")
         )
-    with pytest.raises(UnauthorizedPlaySongError):
-        await controller.submit_request(PlaySongRequest(GAME_ID, "winner-token"))
+    with pytest.raises(UnauthorizedEndGameError):
+        await controller.submit_request(FinishGameRequest(GAME_ID, "winner-token"))
     game.songmaster.connected = False
-    with pytest.raises(UnauthorizedPlaySongError):
+    with pytest.raises(UnauthorizedEndGameError):
         await controller.submit_request(
-            PlaySongRequest(GAME_ID, "songmaster-token")
+            FinishGameRequest(GAME_ID, "songmaster-token")
         )
     game.songmaster.connected = True
     assert game.scoring_correction_round_id == active_round.round_id
@@ -423,7 +424,7 @@ async def test_one_song_controller_cycle_corrects_then_explicitly_finalizes(
     )
     await asyncio.sleep(0)
     finalization_task = asyncio.create_task(
-        controller.submit_request(PlaySongRequest(GAME_ID, "songmaster-token"))
+        controller.submit_request(FinishGameRequest(GAME_ID, "songmaster-token"))
     )
     corrected, finalization = await asyncio.gather(
         correction_task,
@@ -463,7 +464,7 @@ async def test_fifo_finalization_before_correction_rejects_correction(
     )
 
     finalization_task = asyncio.create_task(
-        controller.submit_request(PlaySongRequest(GAME_ID, "songmaster-token"))
+        controller.submit_request(FinishGameRequest(GAME_ID, "songmaster-token"))
     )
     await asyncio.sleep(0)
     correction_task = asyncio.create_task(

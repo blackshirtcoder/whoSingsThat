@@ -48,18 +48,18 @@ class EstablishIdentityPayload(ProtocolModel):
 
 
 class CreateGamePayload(ProtocolModel):
-    display_name: DisplayName
+    display_name: DisplayName | None = None
 
 
 class JoinGamePayload(ProtocolModel):
-    display_name: DisplayName
+    display_name: DisplayName | None = None
 
 
 class EvaluatePlayerNamePayload(ProtocolModel):
     display_name: DisplayName
 
 
-class ReconnectPayload(ProtocolModel):
+class GameSessionPayload(ProtocolModel):
     game_session_id: UUID
 
 
@@ -103,10 +103,13 @@ class TransferSongmasterPayload(ProtocolModel):
 
 PAYLOAD_MODELS: Final[dict[str, type[ProtocolModel]]] = {
     "establish_identity": EstablishIdentityPayload,
+    "identify_player": EvaluatePlayerNamePayload,
+    "resume_player": EmptyPayload,
+    "change_player": EvaluatePlayerNamePayload,
     "create_game": CreateGamePayload,
     "join_game": JoinGamePayload,
     "evaluate_player_name": EvaluatePlayerNamePayload,
-    "reconnect": ReconnectPayload,
+    "reconnect": GameSessionPayload,
     "select_playlist": PlaylistPayload,
     "deselect_playlist": PlaylistPayload,
     "start_game": EmptyPayload,
@@ -114,6 +117,7 @@ PAYLOAD_MODELS: Final[dict[str, type[ProtocolModel]]] = {
     "set_game_settings": GameSettingsPayload,
     "set_audio_capability": AudioCapabilityPayload,
     "play_song": EmptyPayload,
+    "finish_game": GameSessionPayload,
     "audio_preparation_ready": PreparationPayload,
     "audio_preparation_failed": PreparationPayload,
     "acknowledge_audio_preparation_failure": PreparationPayload,
@@ -122,9 +126,9 @@ PAYLOAD_MODELS: Final[dict[str, type[ProtocolModel]]] = {
     "select_score": ScoringPayload,
     "accept_score": ScoringPayload,
     "correct_score": ScoringPayload,
-    "end_game": EmptyPayload,
+    "end_game": GameSessionPayload,
     "cancel_game": EmptyPayload,
-    "close_game": EmptyPayload,
+    "close_game": GameSessionPayload,
     "retry_completed_game_persistence": EmptyPayload,
     "transfer_songmaster": TransferSongmasterPayload,
 }

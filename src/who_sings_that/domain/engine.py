@@ -250,8 +250,12 @@ class UnauthorizedCancelGameError(GameEngineError):
     """Raised when Cancel Game is not requested by the connected Songmaster."""
 
 
+class FinishGameNotAllowedError(GameEngineError):
+    """Finish Game requires an exhausted game in ROUND_COMPLETE."""
+
+
 class EndGameNotAllowedError(GameEngineError):
-    """Raised when End Game is requested outside a started active state."""
+    """Raised when End Game is requested outside a current unfinished game."""
 
 
 class UnauthorizedEndGameError(GameEngineError):
@@ -375,6 +379,8 @@ class GameEngine:
         display_name: str,
         *,
         initial_settings: GameSettings | None = None,
+        initial_playlist: ResolvedPlaylist | None = None,
+        audio_enabled: bool = False,
     ) -> GameSession:
         """Apply transition A (``NO_GAME`` to ``LOBBY``) atomically."""
 
@@ -394,6 +400,7 @@ class GameEngine:
             name_uniqueness_key=player_name_uniqueness_key(normalized_name),
             public_participant_id=self._new_public_participant_id(),
             join_order=0,
+            audio_enabled=audio_enabled,
         )
         created_at = self._clock()
         game = GameSession(
@@ -417,6 +424,9 @@ class GameEngine:
                 ),
             ),
         )
+
+        if initial_playlist is not None:
+            self._prepare_playlist(game, initial_playlist)
 
         previous_state = self._state
         self._active_game = game
@@ -472,6 +482,16 @@ class GameEngine:
         self._reject_if_songmaster_recovery_active("playlist selection")
 
         game = self._lobby_game_for_playlist_selection(requesting_browser_token)
+        assessment = self._prepare_playlist(game, resolved_playlist)
+        self._validate_state_invariants(self._state)
+        return PlaylistSelectionMutationResult(
+            game=game,
+            warning=self._eligibility_warning(assessment),
+        )
+
+    def _prepare_playlist(
+        self, game: GameSession, resolved_playlist: ResolvedPlaylist
+    ) -> RemainingDeckEligibility:
         playlist = self._validate_resolved_playlist(game, resolved_playlist)
         deck = build_deck((playlist.tracks,), shuffle=self._shuffle)
         assessment = assess_remaining_deck_eligibility(
@@ -489,11 +509,7 @@ class GameEngine:
         game.original_deck_size = len(deck)
         game.deck_exhausted = assessment.eligible_entries == 0
         game.skipped_deck_entries = ()
-        self._validate_state_invariants(self._state)
-        return PlaylistSelectionMutationResult(
-            game=game,
-            warning=self._eligibility_warning(assessment),
-        )
+        return assessment
 
     def validate_playlist_selection_request(
         self,
@@ -840,15 +856,8 @@ class GameEngine:
             raise
         return member
 
-    def play_song(
-        self, requesting_browser_token: str
-    ) -> PendingAudioPreparation | GameFinalizationResult:
-        """Apply transition C or K from ``ROUND_COMPLETE``.
-
-        Candidate availability is refreshed first because an intervening
-        settings change is read-only. An available candidate takes C and an
-        exhausted deck takes K.
-        """
+    def play_song(self, requesting_browser_token: str) -> PendingAudioPreparation:
+        """Apply transition C when a candidate is available."""
 
         self._reject_if_songmaster_recovery_active("Play Song")
 
@@ -879,12 +888,7 @@ class GameEngine:
         )
         deck_entry = selection.candidate
         if deck_entry is None:
-            self._apply_deck_selection(game, selection)
-            self._take_transition_k()
-            return GameFinalizationResult(
-                end_reason=GameEndReason.DECK_EXHAUSTED,
-                final_standings=game.final_standings,
-            )
+            raise PlaySongNotAllowedError("Use Finish Game when the deck is exhausted")
         audio_targets = frozenset(
             member.browser_token
             for member in game.members.values()
@@ -942,40 +946,34 @@ class GameEngine:
         self._transition_to(GameState.AUDIO_PREPARING)
         return pending
 
+    def finish_game(
+        self, game_session_id: UUID, requesting_browser_token: str
+    ) -> GameFinalizationResult:
+        """Apply transition K without requiring audio output."""
+
+        game = self._game_for_finalization(game_session_id, requesting_browser_token)
+        if self._state is not GameState.ROUND_COMPLETE or not game.deck_exhausted:
+            raise FinishGameNotAllowedError("Finish Game requires exhausted ROUND_COMPLETE")
+        deck = game.deck
+        assert deck is not None  # Validated by the ROUND_COMPLETE invariant.
+        # Settings may make the remaining entries ineligible without consuming them.
+        selection = select_deck_candidate(
+            deck, game.deck_pointer, game.settings.playback_duration_seconds
+        )
+        self._apply_deck_selection(game, selection)
+        game.end_reason = GameEndReason.DECK_EXHAUSTED
+        self._transition_to(GameState.FINISHED)
+        return GameFinalizationResult(game.end_reason, game.final_standings)
+
     def end_game(
         self,
         game_session_id: UUID,
         requesting_browser_token: str,
     ) -> GameFinalizationResult:
-        """Voluntarily finalize a started game from any active gameplay state."""
+        """Voluntarily finalize a game from any unfinished state."""
 
-        self._reject_if_songmaster_recovery_active("End Game")
-
-        legal_states = {
-            GameState.ROUND_COMPLETE,
-            GameState.AUDIO_PREPARING,
-            GameState.PLAYING,
-            GameState.AWAITING_REVEAL,
-            GameState.SCORING,
-        }
+        game = self._game_for_finalization(game_session_id, requesting_browser_token)
         source_state = self._state
-        if source_state not in legal_states:
-            raise EndGameNotAllowedError(
-                "End Game is only allowed after Start Game and before FINISHED"
-            )
-        game = self._active_game
-        if game is None or game.game_session_id != game_session_id:
-            raise EndGameNotAllowedError("End Game targets a stale game")
-        token = self._validate_browser_token(
-            requesting_browser_token,
-            error_type=UnauthorizedEndGameError,
-        )
-        if token != game.songmaster_browser_token or not game.songmaster.connected:
-            raise UnauthorizedEndGameError(
-                "only the current connected Songmaster may end the game"
-            )
-        self._validate_state_invariants(source_state)
-
         if source_state in {
             GameState.PLAYING,
             GameState.AWAITING_REVEAL,
@@ -1000,6 +998,27 @@ class GameEngine:
             end_reason=GameEndReason.SONGMASTER_ENDED_GAME,
             final_standings=game.final_standings,
         )
+
+    def _game_for_finalization(
+        self, game_session_id: UUID, requesting_browser_token: str
+    ) -> GameSession:
+        self._reject_if_songmaster_recovery_active("Game completion")
+        if self._state is GameState.FINISHED:
+            raise EndGameNotAllowedError("The game is already finished")
+        game = self._active_game
+        if game is None or game.game_session_id != game_session_id:
+            raise EndGameNotAllowedError("Game completion targets a stale game")
+        token = self._validate_browser_token(
+            requesting_browser_token,
+            error_type=UnauthorizedEndGameError,
+        )
+        if token != game.songmaster_browser_token or not game.songmaster.connected:
+            raise UnauthorizedEndGameError(
+                "only the current connected Songmaster may complete the game"
+            )
+        self._validate_state_invariants(self._state)
+
+        return game
 
     def close_game(
         self,
@@ -1677,6 +1696,17 @@ class GameEngine:
             self._validate_state_invariants(self._state)
         return recovery
 
+    @staticmethod
+    def eligible_for_songmaster_recovery(game: GameSession, member: GameMember) -> bool:
+        if not member.connected:
+            return False
+        browser = GameEngine._member_browser_identity(member)
+        incumbent = game.songmaster
+        return (
+            browser != GameEngine._member_browser_identity(incumbent)
+            or game.active_membership_by_browser.get(browser) == incumbent.browser_token
+        )
+
     def recover_original_songmaster(
         self,
         browser_token: str,
@@ -1698,7 +1728,12 @@ class GameEngine:
             browser_token,
             error_type=SongmasterRecoveryInapplicableError,
         )
-        if token != recovery.original_songmaster_browser_token:
+        if (
+            token != recovery.original_songmaster_browser_token
+            or game.active_membership_by_browser.get(
+                self._member_browser_identity(game.songmaster)
+            ) != token
+        ):
             raise SongmasterRecoveryInapplicableError(
                 "only the original Songmaster can reclaim the role during grace"
             )
@@ -1766,7 +1801,7 @@ class GameEngine:
             replacement = game.members.get(replacement_browser_token)
             if (
                 replacement is None
-                or not replacement.connected
+                or not self.eligible_for_songmaster_recovery(game, replacement)
                 or replacement.browser_token
                 == recovery.original_songmaster_browser_token
             ):
@@ -1789,9 +1824,9 @@ class GameEngine:
             self._validate_state_invariants(self._state)
             return outcome
 
-        if any(member.connected for member in game.members.values()):
+        if any(self.eligible_for_songmaster_recovery(game, member) for member in game.members.values()):
             raise SongmasterRecoveryInapplicableError(
-                "indefinite suspension requires no connected members"
+                "indefinite suspension requires no eligible connected members"
             )
         indefinite = SongmasterRecovery(
             recovery_id=recovery.recovery_id,
@@ -1831,7 +1866,7 @@ class GameEngine:
             error_type=SongmasterRecoveryInapplicableError,
         )
         member = game.members.get(token)
-        if member is None or not member.connected:
+        if member is None or not self.eligible_for_songmaster_recovery(game, member):
             raise SongmasterRecoveryInapplicableError(
                 "indefinite recovery requires a connected game member"
             )
@@ -2094,97 +2129,37 @@ class GameEngine:
         *,
         connection_changed: bool = True,
         resume_indefinite_as_songmaster: bool = False,
+        audio_enabled: bool = False,
+        replace_current: bool = False,
+        depart_current: Callable[[str], None] | None = None,
     ) -> GameMember:
-        """Select, join, or reconnect one browser-associated game member.
-
-        A browser may own several memberships in one game. A name deliberately
-        selects an associated member case-insensitively or creates a new member;
-        omitting it reconnects only the browser's last active selection.
-
-        This is an internal membership operation, not a state transition.
-        ``connection_changed`` is supplied by the serialized application
-        registry so an idempotent repeat for the same live connection does not
-        reset its connection-specific audio capability.
-        """
+        """Join, reconnect, or explicitly replace a browser's current member."""
 
         game = self._game_for_membership_operation(allow_finished=True)
         identity_token = self._validate_browser_token(
             browser_token, error_type=InvalidJoinGameRequestError
         )
         prior_token = game.active_membership_by_browser.get(identity_token)
-
-        if display_name is None:
-            if prior_token is None:
-                raise InvalidJoinGameRequestError(
-                    "display_name is required for a new browser identity"
-                )
-            existing_member = game.members.get(prior_token)
-            if existing_member is None:  # pragma: no cover - invariant protected
-                raise DomainInvariantError("active browser membership is missing")
-        else:
-            normalized_input = normalize_player_name(display_name)
-            evaluation = self.evaluate_player_name(identity_token, normalized_input)
-            if (
-                self._state is GameState.FINISHED
-                and evaluation.availability is not PlayerNameAvailability.RETURNING
+        if not replace_current and prior_token is not None:
+            if display_name is not None and (
+                player_name_uniqueness_key(normalize_player_name(display_name))
+                != game.members[prior_token].name_uniqueness_key
             ):
-                raise MembershipOperationNotAllowedError(
-                    "new membership is not accepted after the game has finished"
-                )
-            if (
-                prior_token == game.songmaster_browser_token
-                and evaluation.member_browser_token != prior_token
-            ):
-                raise PlayerSwitchNotAllowedError(
-                    "Transfer the Songmaster role to another connected player before switching players."
-                )
-            if evaluation.availability is PlayerNameAvailability.UNAVAILABLE:
-                if evaluation.member_browser_token is not None:
-                    raise DuplicatePlayerNameError(
-                        "display_name is already reserved in the active game"
-                    )
-                raise InvalidJoinGameRequestError(evaluation.message)
-            if evaluation.availability is PlayerNameAvailability.RETURNING:
-                member_token = evaluation.member_browser_token
-                if member_token is None:  # pragma: no cover - value invariant
-                    raise DomainInvariantError("returning evaluation requires a member")
-                existing_member = game.members[member_token]
-            else:
-                existing_member = None
-
-        if existing_member is not None:
-            token = existing_member.browser_token
-            if prior_token != token:
-                self._disconnect_prior_browser_selection(game, identity_token, token)
-                game.active_membership_by_browser[identity_token] = token
-            if not connection_changed:
-                self._validate_state_invariants(self._state)
-                return existing_member
-            was_connected = existing_member.connected
-            was_audio_usable = existing_member.browser_audio_usable
-            existing_member.connected = True
-            # A new connection must initialize/unlock audio for itself; a prior
-            # connection's capability assertion is never inherited.
-            existing_member.browser_audio_usable = False
-            if token != game.songmaster_browser_token:
-                self._retire_preparation_target(game, token)
-                self._void_round_for_playback_client_loss(token)
-            if resume_indefinite_as_songmaster:
-                self.resume_indefinite_songmaster_recovery(token)
-            try:
-                self._validate_state_invariants(self._state)
-            except Exception:
-                existing_member.connected = was_connected
-                existing_member.browser_audio_usable = was_audio_usable
-                raise
-            return existing_member
+                raise PlayerSwitchNotAllowedError("Use Change Player to replace this player.")
+            return self.record_connection_established(
+                prior_token,
+                connection_changed=connection_changed,
+                resume_indefinite_as_songmaster=resume_indefinite_as_songmaster,
+            )
 
         if self._state is GameState.FINISHED:
             raise MembershipOperationNotAllowedError(
                 "new membership is not accepted after the game has finished"
             )
-        if display_name is None:  # pragma: no cover - handled above
-            raise DomainInvariantError("new membership requires a display name")
+        if display_name is None:
+            raise InvalidJoinGameRequestError("display_name is required for a new player")
+        if replace_current and prior_token is None:
+            raise UnknownGameMemberError("Change Player requires a current membership")
         normalized_name = normalize_player_name(display_name)
         name_key = player_name_uniqueness_key(normalized_name)
         if any(
@@ -2220,12 +2195,18 @@ class GameEngine:
             + 1,
             committed_score=0,
             connected=True,
+            audio_enabled=audio_enabled,
         )
-        self._disconnect_prior_browser_selection(game, identity_token, None)
+        if prior_token is not None:
+            if depart_current is None:
+                self.disconnect_member(prior_token)
+            else:
+                depart_current(prior_token)
+            game.members[prior_token].audio_enabled = False
         game.members[token] = new_member
         game.active_membership_by_browser[identity_token] = token
         try:
-            if resume_indefinite_as_songmaster:
+            if resume_indefinite_as_songmaster and self.eligible_for_songmaster_recovery(game, new_member):
                 self.resume_indefinite_songmaster_recovery(token)
             self._validate_state_invariants(self._state)
         except Exception:
@@ -2268,18 +2249,8 @@ class GameEngine:
             None,
         )
         active_token = game.active_membership_by_browser.get(identity_token)
-        if (
-            active_token == game.songmaster_browser_token
-            and (match is None or match.browser_token != active_token)
-        ):
-            return PlayerNameEvaluation(
-                PlayerNameAvailability.UNAVAILABLE,
-                normalized_name if match is None else match.display_name,
-                "Transfer the Songmaster role to another connected player before switching players.",
-                None if match is None else match.browser_token,
-            )
         if match is not None:
-            if self._member_browser_identity(match) == identity_token:
+            if match.browser_token == active_token:
                 return PlayerNameEvaluation(
                     PlayerNameAvailability.RETURNING,
                     match.display_name,
@@ -2305,7 +2276,7 @@ class GameEngine:
         )
 
     def active_member_for_browser(self, browser_identity_token: str) -> GameMember:
-        """Resolve the last deliberately selected member for automatic reconnect."""
+        """Resolve the current member for automatic reconnect."""
 
         game = self._game_for_membership_operation(allow_finished=True)
         identity_token = self._validate_browser_token(
@@ -2319,24 +2290,6 @@ class GameEngine:
                 "browser identity has no membership in the active game"
             )
         return member
-
-    def _disconnect_prior_browser_selection(
-        self,
-        game: GameSession,
-        browser_identity_token: str,
-        selected_member_token: str | None,
-    ) -> None:
-        prior_token = game.active_membership_by_browser.get(browser_identity_token)
-        if prior_token is None or prior_token == selected_member_token:
-            return
-        prior = game.members[prior_token]
-        if not prior.connected:
-            return
-        if prior_token == game.songmaster_browser_token:
-            raise PlayerSwitchNotAllowedError(
-                "Transfer the Songmaster role to another connected player before switching players."
-            )
-        self.disconnect_member(prior_token)
 
     @staticmethod
     def _member_browser_identity(member: GameMember) -> str:
@@ -2402,6 +2355,8 @@ class GameEngine:
             raise UnknownGameMemberError(
                 "browser_token does not belong to the active game"
             )
+        if game.active_membership_by_browser.get(self._member_browser_identity(member)) != token:
+            raise UnknownGameMemberError("the game membership was retired")
         if not isinstance(connection_changed, bool):
             raise InvalidJoinGameRequestError("connection_changed must be a boolean")
         if not connection_changed:
@@ -2415,7 +2370,7 @@ class GameEngine:
         if token != game.songmaster_browser_token:
             self._retire_preparation_target(game, token)
             self._void_round_for_playback_client_loss(token)
-        if resume_indefinite_as_songmaster:
+        if resume_indefinite_as_songmaster and self.eligible_for_songmaster_recovery(game, member):
             self.resume_indefinite_songmaster_recovery(token)
         try:
             self._validate_state_invariants(self._state)
@@ -2792,24 +2747,6 @@ class GameEngine:
         game.buzzing_enabled = False
         game.provisional_scoring_choice = None
 
-    def _take_transition_k(self) -> None:
-        """Apply transition K on authorized Play Song after deck exhaustion."""
-
-        game = self._active_game
-        if (
-            self._state is not GameState.ROUND_COMPLETE
-            or game is None
-            or not game.deck_exhausted
-        ):
-            raise DomainInvariantError(
-                "transition K requires established ROUND_COMPLETE deck exhaustion"
-            )
-
-        # Transition-K-specific action. General finalization belongs to the
-        # FINISHED entry implementation below.
-        game.end_reason = GameEndReason.DECK_EXHAUSTED
-        self._transition_to(GameState.FINISHED)
-
     def _enter_finished(self) -> None:
         """Establish pure-domain finalization on every FINISHED entry."""
 
@@ -2821,6 +2758,8 @@ class GameEngine:
             raise DomainInvariantError("the engine clock must return a datetime")
 
         game.ended_at = ended_at
+        game.playlist_selection_editable = False
+        game.selected_playlist_ids = frozenset(game.selected_playlist_ids)
         game.final_standings = self._calculate_final_standings(game)
         game.active_round = None
         game.round_termination = None
@@ -2893,15 +2832,8 @@ class GameEngine:
     def _build_completed_game_history(game: GameSession) -> CompletedGameHistory:
         """Freeze all retained game-local facts into a persistence-ready value."""
 
-        if (
-            game.deck is None
-            or game.started_at is None
-            or game.ended_at is None
-            or game.end_reason is None
-        ):
-            raise DomainInvariantError(
-                "completed history requires started and ended game facts"
-            )
+        if game.ended_at is None or game.end_reason is None:
+            raise DomainInvariantError("completed history requires ended game facts")
 
         participant_ids = {
             member.browser_token: member.join_order + 1
@@ -2966,7 +2898,7 @@ class GameEngine:
             )
 
         deck_entries: list[HistoricalDeckEntry] = []
-        for entry in game.deck:
+        for entry in game.deck or ():
             track = entry.track
             common = {
                 "original_position": entry.original_position,
@@ -3188,60 +3120,7 @@ class GameEngine:
             raise DomainInvariantError("LOBBY cannot have game finalization facts")
         if game.final_standings != ():
             raise DomainInvariantError("LOBBY cannot have final standings")
-        if not game.selected_playlist_ids:
-            if game.deck is not None:
-                raise DomainInvariantError(
-                    "LOBBY without a selected playlist cannot have a prepared deck"
-                )
-            if (
-                isinstance(game.original_deck_size, bool)
-                or game.original_deck_size != 0
-                or game.deck_exhausted is not False
-            ):
-                raise DomainInvariantError(
-                    "LOBBY without a deck requires zero size and no exhaustion"
-                )
-            if game.selected_playlist_snapshots != ():
-                raise DomainInvariantError(
-                    "LOBBY without a selection cannot have playlist metadata"
-                )
-        else:
-            deck = game.deck
-            if not isinstance(deck, tuple) or not deck:
-                raise DomainInvariantError(
-                    "LOBBY selection requires a non-empty immutable prepared deck"
-                )
-            if game.original_deck_size != len(deck):
-                raise DomainInvariantError(
-                    "LOBBY original deck size must match the prepared deck"
-                )
-            for expected_position, entry in enumerate(deck, start=1):
-                if (
-                    not isinstance(entry, DeckEntry)
-                    or entry.original_position != expected_position
-                    or not isinstance(entry.track, TrackReference)
-                ):
-                    raise DomainInvariantError(
-                        "LOBBY prepared deck must have immutable consecutive entries"
-                    )
-            snapshots = game.selected_playlist_snapshots
-            if (
-                len(snapshots) != 1
-                or not isinstance(snapshots[0], SelectedPlaylistSnapshot)
-                or snapshots[0].playlist_id not in game.selected_playlist_ids
-            ):
-                raise DomainInvariantError(
-                    "LOBBY playlist metadata must match its single selection"
-                )
-            assessment = assess_remaining_deck_eligibility(
-                deck,
-                game.deck_pointer,
-                game.settings.playback_duration_seconds,
-            )
-            if game.deck_exhausted is not (assessment.eligible_entries == 0):
-                raise DomainInvariantError(
-                    "LOBBY deck availability must match duration eligibility"
-                )
+        self._validate_unstarted_deck(game)
         if game.active_round is not None:
             raise DomainInvariantError("LOBBY cannot have an active round")
         if game.round_termination is not None:
@@ -3269,6 +3148,63 @@ class GameEngine:
             )
         ):
             raise DomainInvariantError("LOBBY player-facing song display must be blank")
+
+    @staticmethod
+    def _validate_unstarted_deck(game: GameSession) -> None:
+        if not game.selected_playlist_ids:
+            if game.deck is not None:
+                raise DomainInvariantError(
+                    "Unstarted game without a selected playlist cannot have a prepared deck"
+                )
+            if (
+                isinstance(game.original_deck_size, bool)
+                or game.original_deck_size != 0
+                or game.deck_exhausted is not False
+            ):
+                raise DomainInvariantError(
+                    "Unstarted game without a deck requires zero size and no exhaustion"
+                )
+            if game.selected_playlist_snapshots != ():
+                raise DomainInvariantError(
+                    "Unstarted game without a selection cannot have playlist metadata"
+                )
+        else:
+            deck = game.deck
+            if not isinstance(deck, tuple) or not deck:
+                raise DomainInvariantError(
+                    "Unstarted game selection requires a non-empty immutable prepared deck"
+                )
+            if game.original_deck_size != len(deck):
+                raise DomainInvariantError(
+                    "Unstarted game original deck size must match the prepared deck"
+                )
+            for expected_position, entry in enumerate(deck, start=1):
+                if (
+                    not isinstance(entry, DeckEntry)
+                    or entry.original_position != expected_position
+                    or not isinstance(entry.track, TrackReference)
+                ):
+                    raise DomainInvariantError(
+                        "Unstarted game prepared deck must have immutable consecutive entries"
+                    )
+            snapshots = game.selected_playlist_snapshots
+            if (
+                len(snapshots) != 1
+                or not isinstance(snapshots[0], SelectedPlaylistSnapshot)
+                or snapshots[0].playlist_id not in game.selected_playlist_ids
+            ):
+                raise DomainInvariantError(
+                    "Unstarted game playlist metadata must match its single selection"
+                )
+            assessment = assess_remaining_deck_eligibility(
+                deck,
+                game.deck_pointer,
+                game.settings.playback_duration_seconds,
+            )
+            if game.deck_exhausted is not (assessment.eligible_entries == 0):
+                raise DomainInvariantError(
+                    "Unstarted game deck availability must match duration eligibility"
+                )
 
     @staticmethod
     def _validate_active_game_members(game: GameSession, *, state_name: str) -> None:
@@ -3426,10 +3362,11 @@ class GameEngine:
                 )
         elif recovery.status is SongmasterRecoveryStatus.INDEFINITE_SUSPENSION:
             if recovery.grace_deadline_monotonic is not None or any(
-                member.connected for member in game.members.values()
+                GameEngine.eligible_for_songmaster_recovery(game, member)
+                for member in game.members.values()
             ):
                 raise DomainInvariantError(
-                    "indefinite suspension requires no deadline or connected member"
+                    "indefinite suspension requires no deadline or eligible connected member"
                 )
         else:
             raise DomainInvariantError("Songmaster recovery status is unsupported")
@@ -4115,7 +4052,21 @@ class GameEngine:
         game = self._active_game
         if game is None:
             raise DomainInvariantError("FINISHED requires an active game")
-        deck = self._validate_started_game_facts(game, state_name="FINISHED")
+        if game.started_at is None:
+            self._validate_active_game_members(game, state_name="FINISHED")
+            self._validate_unstarted_deck(game)
+            if (
+                game.end_reason is not GameEndReason.SONGMASTER_ENDED_GAME
+                or game.deck_pointer != 0
+                or game.completed_rounds
+                or game.voided_rounds
+                or game.skipped_deck_entries
+                or game.last_voided_round is not None
+            ):
+                raise DomainInvariantError("Unstarted FINISHED requires lobby results")
+            deck = game.deck or ()
+        else:
+            deck = self._validate_started_game_facts(game, state_name="FINISHED")
         if game.active_round is not None:
             raise DomainInvariantError("FINISHED cannot have an active round")
         if game.round_termination is not None:

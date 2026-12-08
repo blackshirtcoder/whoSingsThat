@@ -112,7 +112,7 @@ async def test_only_accepted_values_survive_discard_and_restart(
             CancelGameRequest(game.game_session_id, "songmaster-token")
         )
         next_game = await controller.submit_request(
-            CreateGameRequest("songmaster-token", "Next", "connection-1")
+            CreateGameRequest("songmaster-token", None, "connection-1")
         )
         assert next_game.settings == accepted
     finally:

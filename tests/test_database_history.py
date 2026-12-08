@@ -394,3 +394,29 @@ def test_history_migration_downgrade_removes_only_history_tables(
         "tracks",
     }
     engine.dispose()
+
+
+def test_unstarted_history_migration_preserves_existing_archive(tmp_path: Path) -> None:
+    database_path = tmp_path / "unstarted.sqlite3"
+    upgrade_to_revision(database_path, "0004_playback_preferences")
+    old = create_sqlite_engine(database_path)
+    existing = history_snapshot()
+    save_completed_game_history(old, existing)
+    old.dispose()
+
+    upgrade_database(database_path)
+    upgraded = create_sqlite_engine(database_path)
+    assert get_completed_game_history(upgraded, existing.game_session_id) == existing
+    unstarted = replace(
+        existing,
+        game_session_id=UUID(int=77),
+        started_at=None,
+        deck_entries=(),
+        selected_playlists=(),
+        songmaster_events=existing.songmaster_events[:1],
+    )
+    save_completed_game_history(upgraded, unstarted)
+    save_completed_game_history(upgraded, unstarted)
+    assert get_completed_game_history(upgraded, unstarted.game_session_id) == unstarted
+    assert len(list_completed_games(upgraded)) == 2
+    upgraded.dispose()

@@ -1,8 +1,8 @@
-import { NOTIFICATION_SOUND_FILES } from "./sound-assets.js?v=19";
+import { NOTIFICATION_SOUND_FILES } from "./sound-assets.js?v=22";
 
 const SOUND_PREFERENCE_KEY = "wst.uiSoundsEnabled.v1";
 
-export { NOTIFICATION_SOUND_FILES } from "./sound-assets.js?v=19";
+export { NOTIFICATION_SOUND_FILES } from "./sound-assets.js?v=22";
 
 /** Interface chimes only. It never receives or controls the mystery-song element. */
 export class NotificationSoundManager {
@@ -58,17 +58,18 @@ export class NotificationSoundManager {
     }
   }
 
-  async play(eventName) {
+  async play(eventName, { transient = false } = {}) {
     if (!this._enabled) return false;
     const file = NOTIFICATION_SOUND_FILES[eventName];
     if (!file) return false;
-    this._lastEvent = eventName;
+    if (!transient) this._lastEvent = eventName;
     try {
       const active = await (this._activation ?? Promise.resolve(false));
       if (!active || this._context?.state !== "running") {
         throw new Error("audio context is not active");
       }
       const buffer = await this._load(eventName, file);
+      if (!this._enabled) return false;
       const source = this._context.createBufferSource();
       source.buffer = buffer;
       source.connect(this._context.destination);
@@ -79,7 +80,7 @@ export class NotificationSoundManager {
       source.start(0);
       return true;
     } catch {
-      this._reportIssue("Interface sound could not play. The game is still connected.");
+      if (!transient) this._reportIssue("Interface sound could not play. The game is still connected.");
       return false;
     }
   }

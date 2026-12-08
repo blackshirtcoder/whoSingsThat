@@ -359,3 +359,33 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .guide-formula { margin: .75rem 0 .2rem; font-weight: 750; }
 .scoring-guide form { margin-top: .75rem; }
 .scoring-guide button { width: 100%; }
+
+#end-game { margin-top: .55rem; }
+#score-correction summary { cursor: pointer; padding: .75rem 0; }
+.correction-form { display: grid; gap: .5rem; }
+
+.finished-view { padding-top: 1rem; }
+.finished-view h1 { margin: 0 0 .75rem; font-size: clamp(2rem, 8vw, 2.75rem); }
+.winner-panels { display: grid; gap: .55rem; }
+.winner-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.winner-panel {
+  min-width: 0;
+  padding: .65rem .75rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+  border-radius: 1rem;
+  background: linear-gradient(155deg, var(--raised), var(--surface));
+}
+.winner-card { text-align: center; }
+.trophy { display: block; flex: none; width: 1.4rem; height: 1.4rem; color: var(--accent); }
+.winner-card .trophy { width: 3.2rem; height: 3.2rem; margin: 0 auto .2rem; }
+.winner-panel p { margin: 0; }
+.winner-label { margin: 0; color: var(--accent); text-transform: uppercase; letter-spacing: .08em; font-size: .75rem; }
+.winner-name { font-size: 1.1rem; font-weight: 750; overflow-wrap: anywhere; }
+.winner-score { color: var(--accent); font-size: clamp(1.35rem, 6vw, 2rem); font-weight: 800; font-variant-numeric: tabular-nums; }
+.finished-view .scoreboard { margin-top: .75rem; }
+.final-row { gap: .6rem; }
+.final-row .participant-copy { overflow-wrap: anywhere; font-weight: 730; }
+.final-rank { min-width: 2rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+#close-game { margin-top: .7rem; width: 100%; }
+.confetti { position: fixed; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; }
+.confetti span { position: absolute; top: 0; width: .35rem; height: .55rem; border-radius: 1px; }

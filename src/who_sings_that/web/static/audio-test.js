@@ -204,7 +204,8 @@ function renderControls() {
   elements["create-game"].disabled = !controls.createGame;
   elements["join-game"].disabled = !controls.joinGame;
   elements["start-game"].disabled = !operations.has("start_game");
-  elements["play-song"].disabled = !operations.has("play_song");
+  elements["play-song"].disabled = !operations.has("play_song") && !operations.has("finish_game");
+  elements["play-song"].textContent = operations.has("finish_game") ? "Finish Game" : "Play Song";
   elements["ack-failure"].disabled = !operations.has(
     "acknowledge_audio_preparation_failure",
   );
@@ -341,7 +342,13 @@ elements["join-game"].addEventListener("click", () => {
   });
 });
 elements["start-game"].addEventListener("click", () => void command("start_game"));
-elements["play-song"].addEventListener("click", () => void command("play_song"));
+elements["play-song"].addEventListener("click", () => {
+  if (latestState?.recipient?.available_songmaster_operations?.includes("finish_game")) {
+    void command("finish_game", { game_session_id: latestState.game_session_id });
+  } else {
+    void command("play_song");
+  }
+});
 elements["ack-failure"].addEventListener("click", () => {
   const preparationId = latestState?.current_round?.preparation_id;
   if (preparationId) {
@@ -356,9 +363,9 @@ elements.reveal.addEventListener("click", () => {
   const roundId = latestState?.current_round?.round_id;
   if (roundId) void command("reveal", { round_id: roundId });
 });
-elements["end-game"].addEventListener("click", () => void command("end_game"));
+elements["end-game"].addEventListener("click", () => void command("end_game", { game_session_id: latestState.game_session_id }));
 elements["cancel-game"].addEventListener("click", () => void command("cancel_game"));
-elements["close-game"].addEventListener("click", () => void command("close_game"));
+elements["close-game"].addEventListener("click", () => void command("close_game", { game_session_id: latestState.game_session_id }));
 elements.scoring.addEventListener("click", (event) => {
   const scoringChoice = event.target.dataset?.score;
   const action = deriveScoringAction(latestState);

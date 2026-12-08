@@ -338,7 +338,7 @@ def test_transition_i_exhaustion_waits_for_explicit_transition_k() -> None:
     assert game.scoring_correction_round_id is None
     engine.validate_invariants()
 
-    finalization = engine.play_song("songmaster-token")
+    finalization = engine.finish_game(game.game_session_id, "songmaster-token")
 
     assert isinstance(finalization, GameFinalizationResult)
     assert engine.state is GameState.FINISHED

@@ -19,7 +19,7 @@ class CreateGameRequest(ClientRequest):
     """Request transition A for the identified browser-local player."""
 
     browser_token: str
-    display_name: str
+    display_name: str | None
     source_connection_id: str
 
 
@@ -38,6 +38,15 @@ class JoinGameRequest(ClientRequest):
     browser_token: str
     source_connection_id: str
     display_name: str | None = None
+    replacing_membership: tuple[UUID, str] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class IdentifyPlayerRequest(ClientRequest):
+    """Associate a validated name with a browser issued by this server run."""
+
+    browser_token: str
+    display_name: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,7 +151,15 @@ class TransferSongmasterByPublicIdRequest(ClientRequest):
 
 @dataclass(frozen=True, slots=True)
 class PlaySongRequest(ClientRequest):
-    """Request transition C or K from the connected Songmaster."""
+    """Request transition C from the connected Songmaster."""
+
+    game_session_id: UUID
+    requesting_browser_token: str
+
+
+@dataclass(frozen=True, slots=True)
+class FinishGameRequest(ClientRequest):
+    """Request transition K for the exhausted game."""
 
     game_session_id: UUID
     requesting_browser_token: str
@@ -150,7 +167,7 @@ class PlaySongRequest(ClientRequest):
 
 @dataclass(frozen=True, slots=True)
 class EndGameRequest(ClientRequest):
-    """Voluntarily finalize the identified started game."""
+    """Voluntarily finalize the identified unfinished game."""
 
     game_session_id: UUID
     requesting_browser_token: str
@@ -318,6 +335,7 @@ __all__ = [
     "DeselectPlaylistRequest",
     "EndGameRequest",
     "EvaluatePlayerNameRequest",
+    "FinishGameRequest",
     "JoinGameRequest",
     "MemberDisconnectedEvent",
     "PlaySongRequest",

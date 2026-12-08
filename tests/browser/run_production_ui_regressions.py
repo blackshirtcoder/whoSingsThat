@@ -212,7 +212,7 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
                             "eligible_to_buzz": eligible_to_buzz,
                             "available_songmaster_operations": {
                                 "lobby": ["start_game", "cancel_game"],
-                                "round_complete": ["play_song", "cancel_game"],
+                                "round_complete": ["finish_game" if deck_exhausted else "play_song", "cancel_game"],
                                 "awaiting_reveal": ["reveal"],
                                 "scoring": ["select_score", "accept_score"],
                                 "audio_preparing": [
@@ -244,8 +244,8 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
                 "request_id": request["request_id"],
             }
             if operation == "establish_identity":
-                response.update(ok=True, result={"browser_token": "token"})
-            elif operation == "reconnect":
+                response.update(ok=True, result={"browser_token": "token", "display_name": "Host"})
+            elif operation == "resume_player":
                 response.update(ok=True, result={"game_session_id": "game"})
                 project("state_snapshot")
             elif operation == "start_game" and commands.count("start_game") == 1:
@@ -316,7 +316,7 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     page.get_by_role("button", name="Connect to Game").click()
     expect(status).to_have_text("Connected")
     expect(status).to_have_css("color", "rgb(34, 197, 94)")
-    panel = page.locator(".scoreboard")
+    panel = page.locator("#room-players")
     roster = panel.locator(".participant-list > li")
     connected_count = panel.locator("#participant-count")
 
@@ -446,7 +446,7 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     controls.click()
     expect(discard).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth") == width
-    expect(page.get_by_role("button", name="Change Player")).to_be_disabled()
+    expect(page.get_by_role("button", name="Change Player")).to_be_enabled()
     expect(page.get_by_role("checkbox", name="Play Music on This Device")).not_to_be_checked()
     expect(page.get_by_role("checkbox", name="Interface Sounds")).to_be_checked()
     disconnect = page.get_by_role("button", name="Disconnect…")
@@ -694,6 +694,9 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     assert commands == before_guide
     with page.expect_event("load"):
         page.evaluate("location.reload()")
+    connect = page.get_by_role("button", name="Connect to Game")
+    expect(connect).to_be_visible()
+    connect.click()
     expect(status).to_have_text("Connected")
     expect(host_score).to_have_text("0 pts+160 provisional")
     expect(accept).to_be_hidden()
@@ -791,6 +794,9 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     is_songmaster = False
     with page.expect_event("load"):
         page.evaluate("location.reload()")
+    connect = page.get_by_role("button", name="Connect to Game")
+    expect(connect).to_be_visible()
+    connect.click()
     expect(ready).to_be_visible()
     expect(page.locator("#invite-players")).to_be_hidden()
     expect(play_song).to_be_hidden()
@@ -812,7 +818,7 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     expect(ready).to_be_visible()
     assert commands == [
         "establish_identity",
-        "reconnect",
+        "resume_player",
         "start_game",
         "start_game",
         "play_song",
@@ -825,14 +831,14 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
         "select_score",
         "select_score",
         "establish_identity",
-        "reconnect",
+        "resume_player",
         "accept_score",
         "reveal",
         "establish_identity",
-        "reconnect",
+        "resume_player",
         "buzz",
         "establish_identity",
-        "reconnect",
+        "resume_player",
     ]
     controls.click()
     expect(player_heading).to_be_visible()
@@ -915,6 +921,209 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     expect(page.get_by_role("heading", name="Create a New Game")).to_be_visible()
     expect(back).to_be_hidden()
     assert commands == [*before_discard, "cancel_game"]
+    expect(page.locator("#finished-view")).to_be_hidden()
+    expect(page.locator(".confetti")).to_have_count(0)
+    page.close()
+
+
+def check_final_results(browser: Browser, origin: str, width: int, height: int) -> None:
+    cards = [
+        ("finish_game", 1, 0, True),
+        ("end_game", 2, 0, True),
+        ("end_game", 2, 1, True),
+        ("end_game", 2, 2, True),
+        ("end_game", 3, 0, False),
+        ("end_game", 0, 0, True),
+    ]
+    for operation, winner_count, member_index, sound_enabled in cards:
+        check_result_case(
+            browser, origin, width, height, operation, winner_count, member_index, sound_enabled
+        )
+
+
+def check_result_case(
+    browser: Browser, origin: str, width: int, height: int,
+    operation: str, winner_count: int, member_index: int, sound_enabled: bool,
+) -> None:
+    page = browser.new_page(
+        viewport={"width": width, "height": height}, reduced_motion="reduce"
+    )
+    is_songmaster = member_index == 0
+    phase = "round_complete" if operation == "finish_game" else "playing"
+    commands: list = []
+    names = ["sTEVE", "WWW" * 8, "PiXeL", "DisconnEcted"]
+    standings = [
+        {
+            "public_participant_id": str(index),
+            "display_name": name,
+            "rank": 1 if winner_count == 0 or index < winner_count else winner_count + 1,
+            "score": 60 if index < winner_count else 0,
+        }
+        for index, name in enumerate(names)
+    ]
+    connection: WebSocketRoute
+
+    def send(kind: str, **data) -> None:
+        connection.send(json.dumps(dict(version=1, type=kind, request_id=None, **data)))
+
+    def project(kind: str) -> None:
+        operations = []
+        if is_songmaster:
+            operations = ["close_game"] if phase == "finished" else [operation]
+        send(kind, payload={
+            "active": phase != "no_game",
+            "game_session_id": "game",
+            "state": phase,
+            "deck": {"exhausted": operation == "finish_game"},
+            "final_standings": standings if phase == "finished" else [],
+            "participants": [
+                dict(person, committed_score=person["score"], connected=index < 3,
+                     is_songmaster=index == 0)
+                for index, person in enumerate(standings)
+            ],
+            "recipient": {
+                "public_participant_id": str(member_index),
+                "is_songmaster": is_songmaster,
+                "has_authoritative_connection": True,
+                "available_songmaster_operations": operations,
+            },
+        })
+
+    def on_socket(route: WebSocketRoute) -> None:
+        nonlocal connection
+        connection = route
+
+        def on_command(raw: str | bytes) -> None:
+            nonlocal phase
+            request = json.loads(raw)
+            command = request["type"]
+            commands.append(command)
+            result = {"accepted": True}
+            if command == "establish_identity":
+                result["browser_token"] = "token"
+                result["display_name"] = "Player"
+            if command == "resume_player":
+                result["game_session_id"] = "game"
+                project("state_snapshot")
+            if command in {"finish_game", "end_game", "close_game"}:
+                assert request["payload"] == {"game_session_id": "game"}
+                if command != "close_game":
+                    phase = "finished"
+                    project("state_update")
+            route.send(json.dumps({
+                "version": 1, "type": "result", "request_id": request["request_id"],
+                "ok": True, "result": result,
+            }))
+
+        route.on_message(on_command)
+        send("transport_connected", result={"connection_id": "test"})
+
+    page.route_web_socket("**/ws", on_socket)
+    page.add_init_script(f"""
+        localStorage.setItem("wst.browserToken.v1", "token");
+        localStorage.setItem("wst.gameSessionId.v1", "game");
+        localStorage.setItem("wst.uiSoundsEnabled.v1", "{str(sound_enabled).lower()}");
+        window.cheers = 0;
+        const fetchAsset = window.fetch;
+        window.fetch = (...args) => {{
+          if (String(args[0]).includes("winner-cheer.wav")) window.cheers++;
+          return fetchAsset(...args);
+        }};
+        window.AudioContext = class {{
+          state = "running";
+          resume() {{ return Promise.resolve(); }}
+          decodeAudioData() {{ return Promise.resolve({{}}); }}
+          createBufferSource() {{ return {{ connect() {{}}, start() {{}} }}; }}
+        }};
+    """)
+    page.goto(f"{origin}/static/index.html")
+    page.get_by_role("button", name="Connect to Game").click()
+    expect(page.locator("#lobby-view")).to_be_visible()
+    if is_songmaster and operation == "end_game":
+        trigger = page.get_by_role("button", name="End Game", exact=True)
+        expect(page.get_by_role("button", name="Controls", exact=True)).to_be_hidden()
+        trigger.click()
+        dialog = page.get_by_role("dialog", name="End This Game?")
+        cancel = dialog.get_by_role("button", name="Cancel")
+        confirm = dialog.get_by_role("button", name="End Game")
+        expect(cancel).to_be_focused()
+        expect(dialog).to_contain_text("final standings will be saved")
+        assert cancel.bounding_box()["x"] < confirm.bounding_box()["x"]
+        cancel.click()
+        expect(dialog).to_be_hidden()
+        expect(trigger).to_be_focused()
+        assert commands == ["establish_identity", "resume_player"]
+        trigger.click()
+        confirm.click()
+    elif is_songmaster:
+        page.get_by_role("button", name="Finish Game", exact=True).click()
+    else:
+        expect(page.get_by_role("button", name="End Game", exact=True)).to_be_hidden()
+        phase = "finished"
+        project("state_update")
+    final = page.locator("#finished-view")
+    expect(final.get_by_role("heading", name="Game Over")).to_be_focused()
+    expect(final.locator("#final-standings .participant-copy")).to_have_text(names)
+    expect(final.locator("#final-standings .final-rank")).to_have_text(
+        [f'#{standing["rank"]}' for standing in standings]
+    )
+    expect(final.locator(".trophy")).to_have_count(winner_count)
+    expect(final.locator(".winner-panel")).to_have_count(min(winner_count, 2) if winner_count < 3 else 1)
+    if winner_count == 2:
+        panels = final.locator(".winner-panel")
+        assert panels.first.bounding_box()["y"] == panels.last.bounding_box()["y"]
+    assert page.evaluate("document.documentElement.scrollWidth") == width
+
+    confetti = page.locator(".confetti")
+    expected_cheers = int(member_index < winner_count and sound_enabled)
+    if winner_count:
+        expect(confetti).to_have_count(1)
+        expect(confetti).to_have_css("pointer-events", "none")
+        expect(confetti.locator("span")).to_have_count(70)
+        assert 3800 <= confetti.evaluate(
+            "(node) => Math.max(...node.getAnimations({subtree: true})"
+            ".map(animation => animation.effect.getComputedTiming().endTime))"
+        ) <= 6000
+        project("state_update")
+        expect(confetti).to_have_count(1)
+        page.wait_for_function("(count) => window.cheers === count", arg=expected_cheers)
+        # Check timed removal in one case at each viewport.
+        if winner_count == 1:
+            page.wait_for_timeout(4200)
+            expect(confetti).to_have_count(1)
+            expect(confetti).to_have_count(0, timeout=3000)
+    else:
+        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        expect(confetti).to_have_count(0)
+        assert page.evaluate("window.cheers") == 0
+
+    if winner_count == 2 and member_index == 1:
+        connection.close(code=1012)
+        expect(page.locator("#connection-label")).to_have_text("Reconnecting…")
+        expect(page.locator("#connection-label")).to_have_text("Connected")
+        expect(final).to_be_visible()
+        expect(confetti).to_have_count(0)
+        assert page.evaluate("window.cheers") == expected_cheers
+
+    with page.expect_event("load"):
+        page.evaluate("location.reload()")
+    connect = page.get_by_role("button", name="Connect to Game")
+    expect(connect).to_be_visible()
+    connect.click()
+    expect(final).to_be_visible()
+    expect(confetti).to_have_count(0)
+    assert page.evaluate("window.cheers") == 0
+    close_game = final.get_by_role("button", name="Close Game")
+    if is_songmaster:
+        close_game.click()
+        expect(final).to_be_visible()
+        assert commands[-1] == "close_game"
+        phase = "no_game"
+        project("state_update")
+        expect(final).to_be_hidden()
+        assert page.evaluate('localStorage.getItem("wst.browserToken.v1")') == "token"
+    else:
+        expect(close_game).to_be_hidden()
     page.close()
 
 
@@ -933,6 +1142,10 @@ def main() -> None:
                         browser, f"http://127.0.0.1:{server.server_port}", width, height
                     )
                     print(f"PASS {width}×{height} Firefox (lobby and gameplay)")
+                    check_final_results(
+                        browser, f"http://127.0.0.1:{server.server_port}", width, height
+                    )
+                    print(f"PASS {width}×{height} Firefox (game completion and celebration)")
                     page = browser.new_page(viewport={"width": width, "height": height})
                     check_invitation(page, url)
                     print(f"PASS {width}×{height} Firefox (invitation)")

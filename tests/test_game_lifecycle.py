@@ -467,12 +467,6 @@ def test_end_game_from_scoring_retains_revealed_unscored_void() -> None:
 
 def test_end_game_authorization_state_and_duplicate_rejections_are_non_mutating(
 ) -> None:
-    lobby_engine, _ = make_engine()
-    lobby = create_lobby(lobby_engine)
-    with pytest.raises(EndGameNotAllowedError):
-        lobby_engine.end_game(GAME_IDS[0], "songmaster-token")
-    assert lobby_engine.active_game is lobby
-
     engine, _ = make_engine()
     game = start_game(engine, *TRACKS)
     for game_id, token, error in (
@@ -507,7 +501,7 @@ def test_natural_and_voluntary_finished_reasons_are_distinct() -> None:
         GameSettings(playback_duration_seconds=10_000),
         confirmed_warnings=("majority_ineligible",),
     )
-    natural_result = natural_engine.play_song("songmaster-token")
+    natural_result = natural_engine.finish_game(GAME_IDS[0], "songmaster-token")
 
     voluntary_engine, _ = make_engine()
     voluntary = start_game(voluntary_engine, *TRACKS)

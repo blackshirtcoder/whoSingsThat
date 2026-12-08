@@ -25,6 +25,8 @@ from who_sings_that.application import (
     RegisterConnectionRequest,
     SelectPlaylistRequest,
     SetAudioPreferenceRequest,
+    SongmasterReconnectGraceExpiredEvent,
+    StaleConnectionError,
     StaleGameSessionError,
     StartGameRequest,
     SystemEvent,
@@ -43,12 +45,14 @@ from who_sings_that.database import (
     upgrade_database,
 )
 from who_sings_that.domain import (
+    DuplicatePlayerNameError,
     GameEngine,
     GameSession,
     GameState,
     PlayerSwitchNotAllowedError,
     StartGameNotAllowedError,
     UnauthorizedPlaylistSelectionError,
+    UnknownGameMemberError,
 )
 
 
@@ -65,124 +69,132 @@ async def test_shared_browser_switches_members_without_transferring_score_or_con
         )
         alice.committed_score = 250
 
-        eve = await controller.submit_request(
-            JoinGameRequest("shared-browser", "eve-connection", "Eve")
+        await controller.submit_request(
+            SetAudioPreferenceRequest(game.game_session_id, alice.browser_token, True)
         )
+        eve = await controller.submit_request(JoinGameRequest(
+            "shared-browser", "alice-connection", "Eve",
+            replacing_membership=(game.game_session_id, alice.browser_token),
+        ))
         assert eve.browser_token != alice.browser_token
         assert eve.committed_score == 0
+        assert eve.audio_enabled is False
         assert alice.committed_score == 250
         assert alice.connected is False
+        assert alice.audio_enabled is False
         assert not controller.connection_registry.is_current(
             game.game_session_id, alice.browser_token, "alice-connection"
         )
 
-        returned = await controller.submit_request(
-            JoinGameRequest("shared-browser", "alice-return", "aLIcE")
-        )
-        assert returned is alice
-        assert returned.display_name == "Alice"
-        assert returned.committed_score == 250
-        assert eve.connected is False
-        assert controller.connection_registry.is_current(
-            game.game_session_id, alice.browser_token, "alice-return"
-        )
-        projection, recipient = controller.projection_for_game_member(
-            game.game_session_id,
-            alice.browser_token,
-        )
-        projected_alice = next(
-            participant
-            for participant in projection.public.participants
-            if participant.public_participant_id
-            == recipient.recipient.public_participant_id
-        )
-        assert projected_alice.committed_score == 250
+        with pytest.raises(DuplicatePlayerNameError):
+            await controller.submit_request(JoinGameRequest(
+                "shared-browser", "alice-connection", "aLIcE",
+                replacing_membership=(game.game_session_id, eve.browser_token),
+            ))
+        with pytest.raises(UnknownGameMemberError, match="retired"):
+            await controller.submit_request(RegisterConnectionRequest(
+                game.game_session_id, alice.browser_token, "stale"
+            ))
 
         automatic = await controller.submit_request(
             RegisterConnectionRequest(
-                game.game_session_id,
-                "shared-browser",
-                "automatic-reconnect",
+                game.game_session_id, "shared-browser", "automatic-reconnect",
                 browser_identity_token="shared-browser",
             )
         )
-        assert automatic.browser_token == alice.browser_token
-        assert controller.connection_registry.is_current(
-            game.game_session_id, alice.browser_token, "automatic-reconnect"
-        )
+        assert automatic.browser_token == eve.browser_token
+        assert controller.browser_player_name("shared-browser") == "Eve"
         assert len(game.members) == 3
     finally:
         await controller.stop()
 
 
 @pytest.mark.asyncio
-async def test_shared_browser_rapid_switches_leave_exactly_one_member_connected(
+async def test_concurrent_reconnect_and_stale_change_keep_one_authoritative_member(
     controller_storage: tuple[Engine, Path],
 ) -> None:
-    controller = make_controller(controller_storage)
+    now = 10.0
+    engine = GameEngine(monotonic_clock=lambda: now)
+    controller = make_controller(controller_storage, game_engine=engine)
     await controller.start()
     try:
         game = await create_game(controller)
         alice = await controller.submit_request(
-            JoinGameRequest("shared-browser", "alice-connection", "Alice")
+            JoinGameRequest("shared-browser", "alice-original", "Alice")
         )
-        eve = await controller.submit_request(
-            JoinGameRequest("shared-browser", "eve-connection", "Eve")
+        alice.committed_score = 250
+        controller.post_system_event(MemberDisconnectedEvent(
+            game.game_session_id, alice.browser_token, "alice-original"
+        ))
+        await controller._queue.join()
+        assert not alice.connected
+        now += 14 * 24 * 60 * 60
+        returned = await asyncio.gather(
+            controller.submit_request(JoinGameRequest("shared-browser", "first")),
+            controller.submit_request(JoinGameRequest("shared-browser", "second")),
+            controller.submit_request(JoinGameRequest("shared-browser", "second")),
         )
-
-        await asyncio.gather(
-            controller.submit_request(
-                JoinGameRequest("shared-browser", "switch-alice", "Alice")
-            ),
-            controller.submit_request(
-                JoinGameRequest("shared-browser", "switch-eve", "Eve")
-            ),
-        )
-
-        associated = [
-            member
-            for member in game.members.values()
-            if member.browser_identity_token == "shared-browser"
-        ]
-        assert {member.browser_token for member in associated} == {
-            alice.browser_token,
-            eve.browser_token,
-        }
-        assert sum(member.connected for member in associated) == 1
-        active_token = game.active_membership_by_browser["shared-browser"]
-        assert game.members[active_token].connected is True
+        assert all(member is alice for member in returned)
+        assert alice.committed_score == 250
+        assert len(game.members) == 2
         assert controller.connection_registry.current_connection_id(
-            game.game_session_id, active_token
-        ) == "switch-eve"
+            game.game_session_id, alice.browser_token
+        ) == "second"
+        with pytest.raises(StaleConnectionError):
+            await controller.submit_request(JoinGameRequest(
+                "shared-browser", "first", "Eve",
+                replacing_membership=(game.game_session_id, alice.browser_token),
+            ))
     finally:
         await controller.stop()
 
 
 @pytest.mark.asyncio
-async def test_songmaster_browser_must_transfer_role_before_switching_player(
-    controller_storage: tuple[Engine, Path],
+@pytest.mark.parametrize("have_contestant", [True, False])
+async def test_songmaster_change_player_uses_recovery_without_promoting_replacement(
+    controller_storage: tuple[Engine, Path], have_contestant: bool,
 ) -> None:
-    controller = make_controller(controller_storage)
+    now = 10.0
+    engine = GameEngine(monotonic_clock=lambda: now)
+    controller = make_controller(controller_storage, game_engine=engine)
     await controller.start()
     try:
         game = await create_game(controller)
-        with pytest.raises(PlayerSwitchNotAllowedError, match="Transfer"):
-            await controller.submit_request(
-                JoinGameRequest(
-                    "songmaster-token",
-                    "replacement-player-connection",
-                    "Eve",
-                )
+        former = game.songmaster
+        if have_contestant:
+            contender = await controller.submit_request(
+                JoinGameRequest("contestant", "contestant-conn", "Contestant")
             )
-        assert list(game.members) == ["songmaster-token"]
-        assert game.songmaster.connected is True
-        assert controller.connection_registry.is_current(
-            game.game_session_id,
-            "songmaster-token",
-            "songmaster-connection",
-        )
+        with pytest.raises(PlayerSwitchNotAllowedError, match="Change Player"):
+            await controller.submit_request(JoinGameRequest(
+                "songmaster-token", "songmaster-connection", "Eve"
+            ))
+        new_player = await controller.submit_request(JoinGameRequest(
+            "songmaster-token", "songmaster-connection", "Eve",
+            replacing_membership=(game.game_session_id, former.browser_token),
+        ))
+        assert game.songmaster is former and not former.connected
+        assert new_player.connected and game.songmaster_recovery is not None
+        recovery = game.songmaster_recovery
+        now = recovery.grace_deadline_monotonic
+        controller.post_system_event(SongmasterReconnectGraceExpiredEvent(
+            game.game_session_id, recovery.recovery_id
+        ))
+        await controller._queue.join()
+        if not have_contestant:
+            assert game.songmaster_recovery is not None
+            assert game.songmaster is former
+            assert await controller.submit_request(
+                JoinGameRequest("songmaster-token", "new-page")
+            ) is new_player
+            contender = await controller.submit_request(
+                JoinGameRequest("contestant", "contestant-conn", "Contestant")
+            )
+        assert game.songmaster is contender
+        assert game.songmaster_recovery is None
     finally:
         await controller.stop()
+
 from who_sings_that.domain.engine import UnauthorizedPlaySongError
 
 GAME_ID = UUID("12345678-1234-5678-1234-567812345678")
@@ -346,7 +358,7 @@ async def test_membership_sync_retains_old_game_invalidation_across_new_game(
     assert invalidated_recipient.connection_id == "first-connection"
 
     second = await controller.submit_membership_request(
-        CreateGameRequest("browser-token", "Second", "second-connection")
+        CreateGameRequest("browser-token", None, "second-connection")
     )
     assert second.update.game_session_id != first_game_id
     assert second.update.revision == 1

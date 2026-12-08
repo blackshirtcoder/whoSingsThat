@@ -727,7 +727,7 @@ async def test_unknown_registration_and_cancel_cleanup_do_not_leak_to_new_game(
     )
 
     second = await controller.submit_request(
-        CreateGameRequest("reused-token", "Second", "new-connection")
+        CreateGameRequest("reused-token", None, "new-connection")
     )
     controller.post_system_event(
         BrowserAudioCapabilityChangedEvent(
@@ -743,7 +743,7 @@ async def test_unknown_registration_and_cancel_cleanup_do_not_leak_to_new_game(
         )
     )
 
-    assert second.songmaster.display_name == "Second"
+    assert second.songmaster.display_name == "First"
     assert second.songmaster.committed_score == 0
     assert second.songmaster.browser_audio_usable is False
     assert len(controller.system_event_rejections) == 1
@@ -956,7 +956,7 @@ def test_final_song_playback_loss_waits_for_explicit_transition_k() -> None:
     assert game.end_reason is None
     assert game.final_standings == ()
 
-    result = engine.play_song("songmaster-token")
+    result = engine.finish_game(game.game_session_id, "songmaster-token")
     assert result.end_reason is GameEndReason.DECK_EXHAUSTED
     assert engine.state is GameState.FINISHED
 

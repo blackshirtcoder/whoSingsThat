@@ -6,7 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -26,10 +26,14 @@ from who_sings_that.catalog import (
 from who_sings_that.database import (
     add_tracks_to_playlist,
     create_playlist,
+    get_completed_game_history,
     import_tracks,
+    list_completed_games,
 )
 from who_sings_that.domain import (
+    GameEndReason,
     GameState,
+    HistoricalDeckOutcome,
     RoundVoidReason,
     ScoringChoice,
     calculate_points,
@@ -307,7 +311,7 @@ async def _create_two_player_game(
 
 
 @pytest.mark.asyncio
-async def test_shared_browser_name_evaluation_switch_return_and_automatic_reconnect(
+async def test_shared_browser_change_player_retires_old_name_and_reconnects_to_replacement(
     running_server: RunningServer,
 ) -> None:
     songmaster, shared, _, shared_token, game_id = await _create_two_player_game(
@@ -337,7 +341,7 @@ async def test_shared_browser_name_evaluation_switch_return_and_automatic_reconn
         assert new_name["result"]["message"] == (
             "Eve will join as a new player with zero points."
         )
-        eve = await _command(shared, "join_game", {"display_name": "Eve"})
+        eve = await _command(shared, "change_player", {"display_name": "Eve"})
         assert eve["ok"] is True
         eve_public_id = eve["result"]["public_participant_id"]
         switch_revision = (
@@ -370,28 +374,16 @@ async def test_shared_browser_name_evaluation_switch_return_and_automatic_reconn
         )
         assert duplicate["error"]["code"] == "duplicate_player_name"
 
-        alice_return = await _command(
-            shared,
-            "join_game",
-            {"display_name": "contestant"},
-        )
-        assert alice_return["ok"] is True
-        assert alice_return["result"]["display_name"] == "Contestant"
-        assert alice_return["result"]["public_participant_id"] != eve_public_id
+        retired = await _command(shared, "change_player", {"display_name": "contestant"})
+        assert retired["error"]["code"] == "duplicate_player_name"
 
         replacement, _ = await _connect(running_server)
         await _identity(replacement, shared_token)
-        automatic = await _command(
-            replacement,
-            "reconnect",
-            {"game_session_id": game_id},
-        )
+        automatic = await _command(replacement, "resume_player")
         assert automatic["ok"] is True
-        assert automatic["result"]["display_name"] == "Contestant"
-        assert (
-            automatic["result"]["public_participant_id"]
-            == alice_return["result"]["public_participant_id"]
-        )
+        assert automatic["result"]["display_name"] == "Eve"
+        assert automatic["result"]["game_session_id"] == game_id
+        assert automatic["result"]["public_participant_id"] == eve_public_id
     finally:
         await songmaster.close()
         await shared.close()
@@ -682,6 +674,7 @@ async def test_playlist_selection_warning_is_informational_and_private_to_reques
                     0
                 ]["playlist_created_at"],
                 "playlist_song_count": 1,
+                "usable_song_count": 0,
             }
         ]
         assert "warning" not in selected_state["payload"]
@@ -757,6 +750,7 @@ async def test_public_discovery_tracks_game_role_play_and_closure(
         }
 
         created = await _command(alice, "create_game", {"display_name": "Alice"})
+        game_id = created["result"]["game_session_id"]
         lobby = await _next_discovery_after(observer, state="lobby")
         assert lobby["payload"]["active_game_exists"] is True
         assert lobby["payload"]["joinable"] is True
@@ -802,7 +796,7 @@ async def test_public_discovery_tracks_game_role_play_and_closure(
         assert playing["payload"]["joinable"] is True
         assert playing["payload"]["songmaster_display_name"] == "Bob"
 
-        ended = await _command(bob, "end_game")
+        ended = await _command(bob, "end_game", {"game_session_id": game_id})
         assert ended["ok"] is True
         finished = await _next_discovery_after(
             observer,
@@ -812,7 +806,7 @@ async def test_public_discovery_tracks_game_role_play_and_closure(
         assert finished["payload"]["active_game_exists"] is True
         assert finished["payload"]["joinable"] is False
 
-        closed = await _command(bob, "close_game")
+        closed = await _command(bob, "close_game", {"game_session_id": game_id})
         assert closed["ok"] is True
         no_game = await _next_discovery_after(
             observer,
@@ -1466,7 +1460,9 @@ async def test_play_song_waits_for_reveal_after_solo_playback_timeout(
         assert (
             running_server.controllers[0].game_engine.state is GameState.ROUND_COMPLETE
         )
-        finished = (await _command(host, "play_song"))["result"]
+        finished = (await _command(host, "finish_game", {
+            "game_session_id": completed["game_session_id"],
+        }))["result"]
         assert finished["state"] == "finished"
         assert finished["end_reason"] == "deck_exhausted"
         assert "preparation_id" not in finished
@@ -2323,7 +2319,7 @@ async def test_finished_member_reconnect_receives_final_standings_snapshot(
             )
         )["ok"]
         assert (await _command(songmaster, "start_game"))["ok"]
-        assert (await _command(songmaster, "end_game"))["ok"]
+        assert (await _command(songmaster, "end_game", {"game_session_id": game_id}))["ok"]
         finished = await _next_state_after(contestant, state="finished")
         assert len(finished["payload"]["final_standings"]) == 2
 
@@ -2468,3 +2464,194 @@ async def test_start_game_projects_initial_gameplay_and_restores_membership(
         for connection in (former_host, replacement, guest, host):
             if connection is not None:
                 await connection.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["finish_game", "end_playing", "end_scoring", "end_lobby", "end_lobby_selected", "discard"])
+async def test_completion_lifecycle_over_websocket(
+    running_server: RunningServer, action: str,
+) -> None:
+    host, guest, _, _, game_id = await _create_two_player_game(running_server)
+    scope = {"game_session_id": game_id}
+    database = running_server.app.state.database_engine
+    controller = running_server.app.state.game_controller
+    try:
+        lobby = await _next_state_after(host, state="lobby")
+        assert "end_game" in lobby["payload"]["recipient"]["available_songmaster_operations"]
+        assert (await _command(host, "close_game", scope))["error"]["code"] == "illegal_state"
+
+        if action == "discard":
+            assert (await _command(host, "cancel_game"))["ok"]
+            assert (await _next_state_after(guest, state="no_game"))["payload"]["active"] is False
+            assert not list_completed_games(database)
+            return
+
+        points = 0
+        if action == "end_lobby_selected":
+            playlist_id = _add_secret_playlist(running_server)
+            assert (await _command(host, "select_playlist", {"playlist_id": playlist_id}))["ok"]
+        if not action.startswith("end_lobby"):
+            round_id, _ = await _start_playing_round(running_server, host)
+            playing = await _next_state_after(host, state="playing")
+            assert "end_game" in playing["payload"]["recipient"]["available_songmaster_operations"]
+            assert controller.playback_timeout_active
+            assert (await _command(guest, "end_game", scope))["error"]["code"] == "not_songmaster"
+            assert controller.playback_timeout_active
+            if action != "end_playing":
+                assert (await _command(guest, "buzz", {"round_id": round_id}))["ok"]
+                assert (await _command(host, "reveal", {"round_id": round_id}))["ok"]
+                selected = {"round_id": round_id, "scoring_choice": "both"}
+                assert (await _command(host, "select_score", selected))["ok"]
+                scoring = await _next_state_after(host, state="scoring")
+                assert "end_game" in scoring["payload"]["recipient"]["available_songmaster_operations"]
+                if action == "finish_game":
+                    assert (await _command(host, "accept_score", selected))["ok"]
+                    complete = (await _next_state_after(host, state="round_complete", revision=scoring["payload"]["revision"]))["payload"]
+                    assert complete["deck"]["exhausted"]
+                    assert complete["displayed_song"]["artist"]
+                    assert complete["current_round"]["scoring_correction_round_id"] == round_id
+                    operations = complete["recipient"]["available_songmaster_operations"]
+                    assert {"finish_game", "correct_score"} <= set(operations)
+                    assert "play_song" not in operations
+                    assert (await _command(host, "play_song"))["error"]["code"] == "illegal_state"
+                    assert (await _command(guest, "finish_game", scope))["error"]["code"] == "not_songmaster"
+                    assert not list_completed_games(database)
+                    assert (await _command(host, "correct_score", {
+                        "round_id": round_id, "scoring_choice": "artist",
+                    }))["ok"]
+                    points = controller.game_engine.active_game.last_completed_round.awarded_points
+
+        operation = "finish_game" if action == "finish_game" else "end_game"
+        assert (await _command(host, operation, {"game_session_id": str(uuid4())}))["error"]["code"] == "wrong_game"
+        result = await _command(host, operation, scope)
+        assert result["ok"]
+        finished = (await _next_state_after(guest, state="finished"))["payload"]
+        expected_reason = (
+            GameEndReason.DECK_EXHAUSTED if action == "finish_game"
+            else GameEndReason.SONGMASTER_ENDED_GAME
+        )
+        assert finished["end_reason"] == expected_reason.value
+        assert finished["recipient"]["available_songmaster_operations"] == []
+        standings = finished["final_standings"]
+        assert [standing["score"] for standing in standings] == [points, 0]
+        assert [standing["rank"] for standing in standings] == ([1, 2] if points else [1, 1])
+        if points:
+            assert standings[0]["public_participant_id"] == finished["recipient"]["public_participant_id"]
+        assert not controller.playback_timeout_active
+        if action == "end_playing":
+            stop = await _next_unsolicited(host, message_type="stop_audio")
+            assert stop["payload"]["reason"] == "game_termination"
+
+        history = get_completed_game_history(database, UUID(game_id))
+        assert history is not None
+        assert history.end_reason is expected_reason
+        if action.startswith("end_lobby"):
+            assert history.started_at is None
+            if action == "end_lobby_selected":
+                assert history.selected_playlists[0].playlist_id == playlist_id
+                assert history.deck_entries[0].outcome is HistoricalDeckOutcome.UNPLAYED
+                assert history.deck_entries[0].artist == "Secret Artist"
+            else:
+                assert not history.deck_entries and not history.selected_playlists
+        elif action == "finish_game":
+            assert history.deck_entries[0].outcome is HistoricalDeckOutcome.COMPLETED
+            assert history.deck_entries[0].awarded_points == points
+            assert (await _command(host, "correct_score", selected))["error"]["code"] == "illegal_state"
+        else:
+            assert history.deck_entries[0].outcome is HistoricalDeckOutcome.VOIDED
+            assert history.deck_entries[0].void_reason is RoundVoidReason.GAME_ENDED
+            assert history.deck_entries[0].awarded_points is None
+        assert (await _command(host, operation, scope))["error"]["code"] == "illegal_state"
+        assert (await _command(host, "play_song"))["error"]["code"] == "illegal_state"
+        assert (await _command(guest, "close_game", scope))["error"]["code"] == "not_songmaster"
+        assert (await _command(host, "close_game", scope))["ok"]
+        assert (await _next_state_after(guest, state="no_game"))["payload"]["active"] is False
+        assert not (await _command(host, "close_game", scope))["ok"]
+        assert len(list_completed_games(database)) == 1
+        assert get_completed_game_history(database, UUID(game_id)) == history
+    finally:
+        await host.close()
+        await guest.close()
+
+
+@pytest.mark.asyncio
+async def test_runtime_identity_routes_new_and_returning_players_across_games(
+    running_server: RunningServer,
+) -> None:
+    host, walt, host_token, walt_token, first_id = await _create_two_player_game(running_server)
+    windows, _ = await _connect(running_server)
+    controller = running_server.controllers[0]
+    try:
+        assert (await _command(walt, "set_audio_preference", {"audio_enabled": True}))["ok"]
+        round_id, _ = await _start_playing_round(running_server, host)
+        await _next_unsolicited(host, message_type="prepare_audio")
+        assert (await _command(walt, "buzz", {"round_id": round_id}))["ok"]
+        assert (await _command(host, "reveal", {"round_id": round_id}))["ok"]
+        assert (await _command(host, "accept_score", {
+            "round_id": round_id, "scoring_choice": "both",
+        }))["ok"]
+
+        first = controller.game_engine.active_game
+        former = first.members[walt_token]
+        points = former.committed_score
+        assert points > 0
+        assert first.deck_pointer == 1
+        await walt.close()
+        await _eventually(lambda: not former.connected)
+        walt, _ = await _connect(running_server)
+        assert await _identity(walt, walt_token) == walt_token
+        resumed = (await _command(walt, "resume_player"))["result"]
+        assert resumed["public_participant_id"] == str(former.public_participant_id)
+        assert (await _command(walt, "resume_player"))["result"] == resumed
+        assert len(first.members) == 2
+        assert former.committed_score == points
+        assert first.deck_pointer == 1
+
+        await _identity(windows)
+        assert (await _command(windows, "identify_player", {"display_name": "Windows"}))["ok"]
+        assert (await _command(windows, "resume_player"))["result"] == {"display_name": "Windows"}
+        assert len(first.members) == 2
+        assert (await _command(windows, "set_audio_capability", {
+            "browser_audio_usable": True,
+        }))["error"]["code"] == "membership_required"
+        assert (await _command(windows, "join_game"))["ok"]
+        assert len(first.members) == 3
+
+        await walt.close()
+        assert (await _command(host, "end_game", {"game_session_id": first_id}))["ok"]
+        assert (await _command(host, "close_game", {"game_session_id": first_id}))["ok"]
+        assert (await _command(host, "resume_player"))["result"] == {"display_name": "Songmaster"}
+        second_id = (await _command(windows, "create_game"))["result"]["game_session_id"]
+        assert first_id != second_id
+        second = controller.game_engine.active_game
+        assert second.selected_playlist_ids == first.selected_playlist_ids
+        assert second.deck_pointer == 0
+        assert not second.songmaster.audio_enabled
+        assert (await _command(windows, "start_game"))["ok"]
+        assert (await _command(host, "resume_player"))["ok"]
+        assert (await _command(host, "set_audio_capability", {"browser_audio_usable": True}))["ok"]
+        assert (await _command(windows, "play_song"))["ok"]
+        prepare = (await _next_unsolicited(host, message_type="prepare_audio"))["payload"]
+        prep_id = prepare["preparation_id"]
+        # A host target from the previous game is already effective in this game.
+        assert second.pending_audio_preparation.audio_target_browser_tokens == {host_token}
+        assert (await _command(host, "audio_preparation_ready", {"preparation_id": prep_id}))["ok"]
+        await _next_state_after(host, state="playing")
+
+        walt, _ = await _connect(running_server)
+        await _identity(walt, walt_token)
+        fresh = (await _command(walt, "resume_player"))["result"]
+        assert fresh["game_session_id"] == second_id
+        assert fresh["public_participant_id"] != resumed["public_participant_id"]
+        state = (await _next_state_after(walt, state="playing"))["payload"]
+        assert state["recipient"]["eligible_to_buzz"] is False
+        fresh_member = second.members[walt_token]
+        assert fresh_member.committed_score == 0
+        assert fresh_member.audio_enabled
+        assert not fresh_member.browser_audio_usable
+        assert former.committed_score == points
+        assert second.songmaster.display_name == "Windows"
+    finally:
+        await host.close()
+        await walt.close()
+        await windows.close()

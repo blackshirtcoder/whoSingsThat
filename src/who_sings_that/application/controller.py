@@ -30,8 +30,10 @@ from who_sings_that.database.playback_preferences import (
     save_remembered_playback_preferences,
 )
 from who_sings_that.domain import (
+    ActiveGameExistsError,
     ActiveRound,
     DomainInvariantError,
+    DuplicatePlayerNameError,
     GameEngine,
     GameEngineError,
     GameFinalizationResult,
@@ -39,13 +41,18 @@ from who_sings_that.domain import (
     GameState,
     InvalidPlayerNameError,
     PendingAudioPreparation,
+    PlayerSwitchNotAllowedError,
     PreparationEventResult,
     PreparationOutcome,
+    ResolvedPlaylist,
     SongmasterRecovery,
     SongmasterRecoveryStatus,
     SongmasterTransferNotAllowedError,
     UnknownGameMemberError,
+    is_duration_eligible,
+    normalize_player_name,
 )
+from who_sings_that.domain.models import player_name_uniqueness_key
 
 from .audio import (
     AudioControlCommand,
@@ -80,6 +87,8 @@ from .messages import (
     DeselectPlaylistRequest,
     EndGameRequest,
     EvaluatePlayerNameRequest,
+    FinishGameRequest,
+    IdentifyPlayerRequest,
     JoinGameRequest,
     MemberDisconnectedEvent,
     PlaybackTimeoutEvent,
@@ -111,6 +120,7 @@ from .start_game import (
     MediaInspector,
     NoStructurallyEligibleTracksError,
     SelectedPlaylistNotFoundError,
+    resolve_selected_playlists,
     select_persistent_playlist,
     start_prepared_game,
 )
@@ -200,6 +210,13 @@ class _AudioContext:
     pending: PendingAudioPreparation | None
     active_round: ActiveRound | None
     connections: dict[str, str]
+
+
+@dataclass(slots=True)
+class _BrowserPlayer:
+    display_name: str
+    audio_enabled: bool = False
+    has_entered_game: bool = False
 
 
 class _StopConsumer:
@@ -303,6 +320,8 @@ class GameController:
         self._failure: BaseException | None = None
         self._system_event_rejections: list[SystemEventRejection] = []
         self._connection_registry = ConnectionRegistry()
+        self._browser_players: dict[str, _BrowserPlayer] = {}
+        self._last_playlist_id: str | None = None
         self._persisted_completed_game_ids: set[UUID] = set()
         self._preparation_timeout_task: asyncio.Task[None] | None = None
         self._playback_timeout_task: asyncio.Task[None] | None = None
@@ -428,6 +447,15 @@ class GameController:
         raise UnknownGameMemberError(
             "no retained projection exists for this game member"
         )
+
+    def browser_player_name(self, token: str) -> str | None:
+        """Recognize only identities associated during this controller's run."""
+        player = self._browser_players.get(token)
+        return None if player is None else player.display_name
+
+    def browser_has_entered_game(self, token: str) -> bool:
+        player = self._browser_players.get(token)
+        return player is not None and player.has_entered_game
 
     def add_projection_listener(
         self,
@@ -726,13 +754,19 @@ class GameController:
             self._connection_registry.validate_connection_id(
                 message.source_connection_id
             )
+            if self._game_engine.active_game is not None:
+                raise ActiveGameExistsError("an active game already exists")
+            player = self._player_for_entry(message.browser_token, message.display_name)
+            settings = load_playback_preferences(self._database_engine, "remembered")
             game = self._game_engine.create_game(
                 message.browser_token,
-                message.display_name,
-                initial_settings=load_playback_preferences(
-                    self._database_engine, "remembered"
-                ),
+                player.display_name,
+                initial_settings=settings,
+                initial_playlist=self._resolve_last_playlist(settings.playback_duration_seconds),
+                audio_enabled=player.audio_enabled,
             )
+            player.has_entered_game = True
+            self._browser_players[message.browser_token] = player
             self._game_engine.record_connection_established(
                 message.browser_token,
                 connection_changed=True,
@@ -743,6 +777,18 @@ class GameController:
                 message.source_connection_id,
             )
             return game
+        if isinstance(message, IdentifyPlayerRequest):
+            existing = self._browser_players.get(message.browser_token)
+            player = self._player_for_entry(message.browser_token, message.display_name)
+            if existing is None:
+                if self._game_engine.active_game is not None:
+                    evaluation = self._game_engine.evaluate_player_name(
+                        message.browser_token, player.display_name
+                    )
+                    if evaluation.member_browser_token is not None:
+                        raise DuplicatePlayerNameError("display_name is already reserved")
+                self._browser_players[message.browser_token] = player
+            return player.display_name
         if isinstance(message, EvaluatePlayerNameRequest):
             return self._game_engine.evaluate_player_name(
                 message.browser_token,
@@ -764,7 +810,7 @@ class GameController:
             )
         if isinstance(message, SelectPlaylistRequest):
             self._require_target_game(message.game_session_id)
-            return select_persistent_playlist(
+            result = select_persistent_playlist(
                 self._game_engine,
                 self._database_engine,
                 self._music_root,
@@ -772,12 +818,17 @@ class GameController:
                 message.playlist_id,
                 inspect_media=self._inspect_media,
             )
+            self._last_playlist_id = next(iter(result.game.selected_playlist_ids))
+            return result
         if isinstance(message, DeselectPlaylistRequest):
             self._require_target_game(message.game_session_id)
-            return self._game_engine.deselect_playlist(
+            result = self._game_engine.deselect_playlist(
                 message.requesting_browser_token,
                 message.playlist_id,
             )
+            if not result.selected_playlist_ids and message.playlist_id == self._last_playlist_id:
+                self._last_playlist_id = None
+            return result
         if isinstance(message, StartGameRequest):
             self._require_target_game(message.game_session_id)
             return start_prepared_game(
@@ -786,10 +837,14 @@ class GameController:
             )
         if isinstance(message, SetAudioPreferenceRequest):
             self._require_target_game(message.game_session_id)
-            return self._game_engine.set_audio_preference(
+            member = self._game_engine.set_audio_preference(
                 message.requesting_browser_token,
                 message.audio_enabled,
             )
+            player = self._browser_players.get(member.browser_identity_token)
+            if player is not None:
+                player.audio_enabled = member.audio_enabled
+            return member
         if isinstance(message, SetGameSettingsRequest):
             self._require_target_game(message.game_session_id)
             return self._game_engine.set_game_settings(
@@ -831,19 +886,18 @@ class GameController:
         if isinstance(message, PlaySongRequest):
             self._require_target_game(message.game_session_id)
             result = self._game_engine.play_song(message.requesting_browser_token)
-            if isinstance(result, PendingAudioPreparation):
-                self._schedule_preparation_timeout(
-                    message.game_session_id,
-                    result.preparation_id,
-                )
-            elif not isinstance(result, GameFinalizationResult):  # pragma: no cover
-                raise DomainInvariantError(
-                    "Play Song must return preparation or finalization facts"
-                )
-            else:
-                self._persist_finished_history(
-                    message.requesting_browser_token
-                )
+            self._schedule_preparation_timeout(
+                message.game_session_id,
+                result.preparation_id,
+            )
+            return result
+        if isinstance(message, FinishGameRequest):
+            self._require_target_game(message.game_session_id)
+            result = self._game_engine.finish_game(
+                message.game_session_id,
+                message.requesting_browser_token,
+            )
+            self._persist_finished_history(message.requesting_browser_token)
             return result
         if isinstance(message, EndGameRequest):
             self._require_target_game(message.game_session_id)
@@ -966,44 +1020,7 @@ class GameController:
             self._retire_preparation_timeout()
             return result
         if isinstance(message, MemberDisconnectedEvent):
-            self._require_current_connection(
-                message.game_session_id,
-                message.browser_token,
-                message.source_connection_id,
-            )
-            game = self._game_engine.active_game
-            if game is None:  # pragma: no cover - current connection established it
-                raise DomainInvariantError("disconnect requires an active game")
-            was_playing = self._game_engine.state is GameState.PLAYING
-            if message.browser_token == game.songmaster_browser_token:
-                started = self._game_engine.monotonic_time()
-                recovery = self._game_engine.begin_songmaster_recovery(
-                    message.browser_token,
-                    started,
-                    started + self._songmaster_reconnect_grace_seconds,
-                )
-                member = game.members[message.browser_token]
-            else:
-                recovery = None
-                member = self._game_engine.disconnect_member(message.browser_token)
-            if not self._connection_registry.mark_disconnected(
-                message.game_session_id,
-                message.browser_token,
-                message.source_connection_id,
-            ):
-                raise DomainInvariantError(
-                    "validated current connection could not be retired"
-                )
-            if was_playing and self._game_engine.state is GameState.ROUND_COMPLETE:
-                self._retire_playback_timeout()
-            if recovery is not None:
-                self._retire_preparation_timeout()
-                self._retire_playback_timeout()
-                self._schedule_songmaster_reconnect_grace(
-                    message.game_session_id,
-                    recovery,
-                )
-            return member
+            return self._disconnect_member(message)
         if isinstance(message, BrowserAudioCapabilityChangedEvent):
             self._require_current_connection(
                 message.game_session_id,
@@ -1017,6 +1034,46 @@ class GameController:
         raise UnsupportedMessageError(
             f"no authoritative handler for {type(message).__name__}"
         )
+
+    def _disconnect_member(self, message: MemberDisconnectedEvent) -> GameMember:
+        self._require_current_connection(
+            message.game_session_id,
+            message.browser_token,
+            message.source_connection_id,
+        )
+        game = self._game_engine.active_game
+        if game is None:  # pragma: no cover - current connection established it
+            raise DomainInvariantError("disconnect requires an active game")
+        was_playing = self._game_engine.state is GameState.PLAYING
+        if message.browser_token == game.songmaster_browser_token:
+            started = self._game_engine.monotonic_time()
+            recovery = self._game_engine.begin_songmaster_recovery(
+                message.browser_token,
+                started,
+                started + self._songmaster_reconnect_grace_seconds,
+            )
+            member = game.members[message.browser_token]
+        else:
+            recovery = None
+            member = self._game_engine.disconnect_member(message.browser_token)
+        if not self._connection_registry.mark_disconnected(
+            message.game_session_id,
+            message.browser_token,
+            message.source_connection_id,
+        ):
+            raise DomainInvariantError(
+                "validated current connection could not be retired"
+            )
+        if was_playing and self._game_engine.state is GameState.ROUND_COMPLETE:
+            self._retire_playback_timeout()
+        if recovery is not None:
+            self._retire_preparation_timeout()
+            self._retire_playback_timeout()
+            self._schedule_songmaster_reconnect_grace(
+                message.game_session_id,
+                recovery,
+            )
+        return member
 
     def _capture_audio_context(self) -> _AudioContext:
         game = self._game_engine.active_game
@@ -1194,10 +1251,12 @@ class GameController:
             )
             self._media_capabilities.revoke_preparation(prior.pending.preparation_id)
 
-        if isinstance(message, (CancelGameRequest, CloseGameRequest, EndGameRequest)):
-            game_id = getattr(message, "game_session_id", prior.game_session_id)
-            if game_id is not None:
-                self._media_capabilities.revoke_game(game_id)
+        if (
+            prior.game_session_id is not None
+            and prior.state is not self._game_engine.state
+            and self._game_engine.state in {GameState.FINISHED, GameState.NO_GAME}
+        ):
+            self._media_capabilities.revoke_game(prior.game_session_id)
 
         self._media_capabilities.reconcile_connections(
             self._connection_registry.is_current
@@ -1416,6 +1475,36 @@ class GameController:
             final_standings=game.final_standings,
         )
 
+    def _player_for_entry(self, token: str, display_name: str | None) -> _BrowserPlayer:
+        player = self._browser_players.get(token)
+        if player is None:
+            if display_name is None:
+                raise InvalidPlayerNameError("Enter a player name first.")
+            return _BrowserPlayer(normalize_player_name(display_name))
+        if display_name is not None and (
+            player_name_uniqueness_key(normalize_player_name(display_name))
+            != player_name_uniqueness_key(player.display_name)
+        ):
+            raise PlayerSwitchNotAllowedError("Use Change Player to replace this player.")
+        return player
+
+    def _resolve_last_playlist(self, duration_seconds: int) -> ResolvedPlaylist | None:
+        playlist_id = self._last_playlist_id
+        if playlist_id is None:
+            return None
+        try:
+            resolution = resolve_selected_playlists(
+                self._database_engine, self._music_root, (playlist_id,),
+                inspect_media=self._inspect_media,
+            )
+            playlist = resolution.resolved_playlists[0]
+            if any(is_duration_eligible(track, duration_seconds) for track in playlist.tracks):
+                return playlist
+        except (InvalidMusicRootError, SelectedPlaylistNotFoundError):
+            pass
+        self._last_playlist_id = None
+        return None
+
     def _require_target_game(self, game_session_id: object) -> None:
         active_game = self._game_engine.active_game
         if active_game is None or active_game.game_session_id != game_session_id:
@@ -1430,82 +1519,58 @@ class GameController:
     ) -> object:
         game = self._game_engine.active_game
         if game is None:
-            # Let the domain retain authority over the public lifecycle error.
-            return self._game_engine.join_game(
-                message.browser_token,
-                message.display_name,
-            )
-        game_session_id = game.game_session_id
+            return self._game_engine.join_game(message.browser_token, message.display_name)
+        game_id = game.game_session_id
+        self._connection_registry.validate_connection_id(message.source_connection_id)
         prior_token = game.active_membership_by_browser.get(message.browser_token)
-        evaluation = (
-            None
-            if message.display_name is None
-            else self._game_engine.evaluate_player_name(
-                message.browser_token,
-                message.display_name,
+        replacing = message.replacing_membership is not None
+        if message.replacing_membership is not None:
+            expected_game_id, expected_token = message.replacing_membership
+            self._require_current_connection(
+                expected_game_id, expected_token, message.source_connection_id
             )
-        )
-        target_token = (
-            prior_token
-            if evaluation is None
-            else evaluation.member_browser_token
-        )
-        status = (
-            ConnectionRegistrationStatus.ESTABLISHED
-            if target_token is None
-            else self._connection_registry.registration_status(
-                game_session_id,
-                target_token,
-                message.source_connection_id,
-            )
-        )
-        prior_state = self._game_engine.state
-        handled = bool(
-            target_token is not None
-            and target_token == game.songmaster_browser_token
-            and self._prepare_songmaster_connection(
-                game_session_id,
-                target_token,
-                status,
+            if expected_token != prior_token:
+                raise StaleConnectionError("Change Player must target the current player")
+            if self._game_engine.state not in {GameState.LOBBY, GameState.ROUND_COMPLETE}:
+                raise PlayerSwitchNotAllowedError("Change Player is available between songs.")
+            player = _BrowserPlayer(normalize_player_name(message.display_name))
+        elif prior_token is not None:
+            if message.display_name is not None and (
+                player_name_uniqueness_key(normalize_player_name(message.display_name))
+                != game.members[prior_token].name_uniqueness_key
+            ):
+                raise PlayerSwitchNotAllowedError("Use Change Player to replace this player.")
+            registration = self._register_member_connection(
+                RegisterConnectionRequest(game_id, prior_token, message.source_connection_id),
                 received_at_monotonic,
             )
-        )
-        resume_indefinite = (
-            game.songmaster_recovery is not None
-            and game.songmaster_recovery.status
-            is SongmasterRecoveryStatus.INDEFINITE_SUSPENSION
-        )
-        if handled:
-            member = game.members[target_token]
+            return game.members[registration.browser_token]
         else:
-            member = self._game_engine.join_game(
-                message.browser_token,
-                message.display_name,
-                connection_changed=(
-                    status is not ConnectionRegistrationStatus.UNCHANGED
-                ),
-                resume_indefinite_as_songmaster=resume_indefinite,
-            )
-        if prior_token is not None and prior_token != member.browser_token:
-            prior_connection_id = self._connection_registry.current_connection_id(
-                game_session_id,
-                prior_token,
-            )
-            if (
-                prior_connection_id is not None
-                and not self._connection_registry.mark_disconnected(
-                    game_session_id,
-                    prior_token,
-                    prior_connection_id,
-                )
-            ):
-                raise DomainInvariantError(
-                    "prior browser membership could not be disconnected"
-                )
+            player = self._player_for_entry(message.browser_token, message.display_name)
+
+        prior_state = self._game_engine.state
+        recovery = game.songmaster_recovery
+
+        def depart_current(token: str) -> None:
+            self._disconnect_member(MemberDisconnectedEvent(
+                game_id, token, message.source_connection_id
+            ))
+
+        member = self._game_engine.join_game(
+            message.browser_token,
+            player.display_name,
+            audio_enabled=player.audio_enabled,
+            replace_current=replacing,
+            depart_current=depart_current if replacing else None,
+            resume_indefinite_as_songmaster=(
+                recovery is not None
+                and recovery.status is SongmasterRecoveryStatus.INDEFINITE_SUSPENSION
+            ),
+        )
+        player.has_entered_game = True
+        self._browser_players[message.browser_token] = player
         self._connection_registry.register(
-            game_session_id,
-            member.browser_token,
-            message.source_connection_id,
+            game_id, member.browser_token, message.source_connection_id
         )
         self._retire_interrupted_normal_timers(prior_state)
         if game.songmaster_recovery is None:
@@ -1531,6 +1596,11 @@ class GameController:
             raise UnknownGameMemberError(
                 "browser_token does not belong to the active game"
             )
+        target = game.members[member_token]
+        if game.active_membership_by_browser.get(
+            target.browser_identity_token or member_token
+        ) != member_token:
+            raise UnknownGameMemberError("the game membership was retired")
         status = self._connection_registry.registration_status(
             message.game_session_id,
             member_token,
@@ -1656,7 +1726,7 @@ class GameController:
         candidates = tuple(
             member
             for member in game.members.values()
-            if member.connected
+            if self._game_engine.eligible_for_songmaster_recovery(game, member)
             and member.browser_token
             != recovery.original_songmaster_browser_token
             and member.browser_token in connected
@@ -1984,6 +2054,7 @@ def _connection_bound_request_scope(request: ClientRequest) -> tuple[UUID, str]:
             CorrectScoreRequest,
             DeselectPlaylistRequest,
             EndGameRequest,
+            FinishGameRequest,
             PlaySongRequest,
             RetryCompletedGamePersistenceRequest,
             RevealRequest,

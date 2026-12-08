@@ -499,7 +499,7 @@ class CompletedGameHistory:
 
     game_session_id: UUID
     created_at: datetime
-    started_at: datetime
+    started_at: datetime | None
     ended_at: datetime
     end_reason: GameEndReason
     playback_offset_seconds: int

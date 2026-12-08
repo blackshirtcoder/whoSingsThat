@@ -241,3 +241,48 @@ test("a failed explicit close leaves the connected socket usable", async () => {
   assert.equal(client.connected, false);
   assert.deepEqual(losses, [{ explicit: true, code: 1000 }]);
 });
+
+test("production resumes by recognized browser identity without sending a saved game ID", async () => {
+  const storage = new MemoryStorage();
+  storage.setItem(storageKeysForTests.token, "same-running-server-token");
+  storage.setItem(storageKeysForTests.game, "previous-game");
+  const client = new WstSocketClient({
+    url: "ws://example/ws", WebSocketImpl: FakeWebSocket, storage, resumeCurrentPlayer: true,
+  });
+  const connecting = client.connect();
+  assert.equal(client.connect(), connecting);
+  const socket = client.socket;
+  transportConnected(socket);
+  const identity = socket.sent[0];
+  assert.deepEqual(identity.payload, { browser_token: "same-running-server-token" });
+  respond(socket, identity, { browser_token: "same-running-server-token", display_name: "Alice" });
+  await new Promise(setImmediate);
+  assert.equal(socket.sent[1].type, "resume_player");
+  assert.deepEqual(socket.sent[1].payload, {});
+  respond(socket, socket.sent[1], { game_session_id: "new-game", display_name: "Alice" });
+  await connecting;
+  assert.equal(client.playerName, "Alice");
+  assert.equal(client.rememberedGameId, null);
+  client.disconnect();
+});
+
+test("an unrecognized server-run token leaves the remembered name available for editing", async () => {
+  const storage = new MemoryStorage();
+  storage.setItem(storageKeysForTests.token, "old-server-token");
+  storage.setItem(storageKeysForTests.game, "old-game");
+  storage.setItem(storageKeysForTests.name, "Alice");
+  const client = new WstSocketClient({
+    url: "ws://example/ws", WebSocketImpl: FakeWebSocket, storage, resumeCurrentPlayer: true,
+  });
+  const connecting = client.connect();
+  const socket = client.socket;
+  transportConnected(socket);
+  respond(socket, socket.sent[0], { browser_token: "new-server-token", display_name: null });
+  await connecting;
+  assert.equal(socket.sent.length, 1);
+  assert.equal(client.playerName, null);
+  assert.equal(client.browserToken, "new-server-token");
+  assert.equal(client.lastPlayerName, "Alice");
+  assert.equal(client.rememberedGameId, null);
+  client.disconnect();
+});

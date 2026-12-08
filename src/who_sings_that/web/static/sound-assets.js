@@ -13,6 +13,7 @@ export const NOTIFICATION_SOUND_FILES = Object.freeze({
   gameCreated: soundAssetUrl("game-created.wav"),
   welcome: soundAssetUrl("welcome.wav"),
   audioReady: soundAssetUrl("audio-ready.wav"),
+  winnerCheer: soundAssetUrl("winner-cheer.wav"),
 });
 
 export const AUDIO_READY_SOUND_URL = NOTIFICATION_SOUND_FILES.audioReady;

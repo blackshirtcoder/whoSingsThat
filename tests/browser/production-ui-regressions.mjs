@@ -148,7 +148,7 @@ async function checkSongmasterControls() {
     ],
     settings: { playback_offset_seconds: 30, playback_duration_seconds: 30, speed_bonus_plateau_percent: 10 },
     recipient: {
-      public_participant_id: "host", is_songmaster: true, audio_enabled: true, browser_audio_usable: true,
+      public_participant_id: "host", is_songmaster: true, has_authoritative_connection: true, audio_enabled: true, browser_audio_usable: true,
       available_songmaster_operations: ["select_playlist", "set_game_settings", "transfer_songmaster", "cancel_game", "start_game"],
     },
   };
@@ -200,18 +200,18 @@ async function checkSongmasterControls() {
   assertEqual(id("sound-toggle").getClientRects().length, 0, "disconnected sound toggle hidden");
   app.connectionStatus = "connected";
   app.receiveState({ active: false });
+  assertEqual(id("entry-title").textContent, "Enter Your Player Name", "new browser first identifies");
+  app.socket.rememberPlayerName("Alice");
+  app.render();
   assertEqual(id("membership-action").textContent, "Create Game", "create action label");
   const titleRange = document.createRange();
   titleRange.selectNodeContents(id("entry-title"));
   assertEqual(titleRange.getClientRects().length, 1, "Create a New Game fits at regression viewport");
-  id("display-name").value = "Alice";
-  app.render();
+  assertEqual(id("display-name").hidden, true, "recognized player cannot rename on Create Game");
   checkAction(id("membership-action"));
   app.discovery = { active_game_exists: true, joinable: true, songmaster_display_name: "Host" };
   app.render();
-  id("display-name").value = "Guest";
-  await app.evaluateEnteredName();
-  assertEqual(id("membership-action").textContent, "Join as Guest", "join action label");
+  assertEqual(id("membership-action").textContent, "Join Game", "join action label");
   checkAction(id("membership-action"));
   app.receiveState(projection);
   const invite = id("invite-players");
@@ -269,7 +269,7 @@ async function checkSongmasterControls() {
     else checkAction(invite, { disabled: true });
     invite.click();
     assertEqual(dialog.open, false, "ineligible projection revokes invitation");
-    assertEqual(document.activeElement, id("lobby-title"), "revocation focuses heading");
+    assertEqual(document.activeElement, id(update.state === "finished" ? "finished-title" : "lobby-title"), "revocation focuses heading");
     app.receiveState(projection);
   }
   app.receiveState({ ...projection, state: "round_complete" });
@@ -299,7 +299,7 @@ async function checkSongmasterControls() {
   for (const name of ["disconnect", "music-action"]) {
     checkAction(id(name));
   }
-  checkAction(id("change-player"), { disabled: true });
+  checkAction(id("change-player"));
   for (const checkbox of [id("music-toggle"), id("sound-toggle")]) {
     const label = checkbox.labels[0];
     assertEqual(getComputedStyle(label).display, "flex", "checkbox and label share a row");
@@ -337,7 +337,7 @@ async function checkSongmasterControls() {
   assertEqual(id("lobby-title").textContent, "Game Lobby", "shared room title");
   assertEqual(document.querySelector(".role-badge"), null, "Songmaster heading badge removed");
   assertEqual(document.querySelector(".participant-name > span").textContent, "hOST", "player name case preserved");
-  assertEqual(id("waiting-detail").textContent, "Select a playlist in Controls and confirm music output.", "sentence case preserved");
+  assertEqual(id("waiting-detail").textContent, "Confirm music output before playing a song.", "sentence case preserved");
   const setup = id("game-setup-title").parentElement;
   assertEqual([...setup.querySelectorAll("dt")].map((label) => label.textContent).join(", "), "Offset, Duration, Speed Plateau, Playlist", "setup panel label order");
   assertEqual(id("open-controls").disabled, false, "lobby controls enabled");
@@ -487,7 +487,7 @@ async function checkSongmasterControls() {
   assertEqual(document.activeElement, id("change-player"), "cancel restores player change focus");
   app.receiveState(projection);
   assertEqual(id("songmaster-controls").hidden, false, "gaining the role reveals administration on the same screen");
-  assertEqual(id("change-player").disabled, true, "gaining the role prohibits changing player");
+  assertEqual(id("change-player").disabled, false, "Songmaster can change player via recovery");
   app.receiveState({
     ...projection,
     recipient: { ...projection.recipient, public_participant_id: "guest", is_songmaster: false },
@@ -542,7 +542,7 @@ async function checkSongmasterControls() {
   assertEqual(commands.length, 4, "only one discard command was sent");
   assertEqual(commands[3].operation, "cancel_game", "confirmed discard sends the existing command");
   assertEqual(id("entry-view").hidden, false, "discard clears room membership view");
-  assertEqual(document.activeElement, id("display-name"), "focus moves to the new game form");
+  assertEqual(document.activeElement, id("membership-action"), "focus moves to Create Game");
 }
 
 try {

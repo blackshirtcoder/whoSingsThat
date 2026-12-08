@@ -186,7 +186,7 @@ def test_upgrade_from_track_only_schema_preserves_tracks_exactly(tmp_path: Path)
             text("SELECT * FROM tracks ORDER BY track_id")
         ).mappings().all()
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-            "0004_playback_preferences"
+            "0006_remembered_playlist"
         )
     assert upgraded_rows == original_rows
     assert list_playlists(upgraded_engine) == ()

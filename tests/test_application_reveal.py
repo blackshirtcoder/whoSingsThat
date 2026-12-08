@@ -8,8 +8,8 @@ import pytest
 from sqlalchemy import Engine
 
 from who_sings_that.application import (
+    FinishGameRequest,
     GameController,
-    PlaySongRequest,
     RevealRequest,
     StaleGameSessionError,
 )
@@ -236,7 +236,7 @@ async def test_controller_transition_i_reaches_round_complete_in_one_dispatch(
 
 
 @pytest.mark.asyncio
-async def test_controller_transition_i_waits_for_play_song_to_take_k(
+async def test_controller_transition_i_waits_for_finish_game_to_take_k(
     controller_storage: tuple[Engine, Path],
 ) -> None:
     engine, game = awaiting_engine(TRACK, buzz=False)
@@ -262,7 +262,7 @@ async def test_controller_transition_i_waits_for_play_song_to_take_k(
         )
 
     finalization = await controller.submit_request(
-        PlaySongRequest(GAME_ID, "songmaster-token")
+        FinishGameRequest(GAME_ID, "songmaster-token")
     )
     assert isinstance(finalization, GameFinalizationResult)
     assert engine.state is GameState.FINISHED

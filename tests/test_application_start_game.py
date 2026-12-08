@@ -9,10 +9,16 @@ from sqlalchemy import Engine, text
 
 import who_sings_that.application.start_game as start_game_module
 from who_sings_that.application import (
+    CloseGameRequest,
+    CreateGameRequest,
+    EndGameRequest,
+    GameController,
     InvalidMusicRootError,
     InvalidSelectedPlaylistIdsError,
     NoStructurallyEligibleTracksError,
     SelectedPlaylistNotFoundError,
+    SelectPlaylistRequest,
+    StartGameRequest,
     TrackExclusionReason,
     resolve_selected_playlists,
     select_persistent_playlist,
@@ -28,13 +34,18 @@ from who_sings_that.database import (
     add_tracks_to_playlist,
     create_playlist,
     create_sqlite_engine,
+    delete_playlist,
     get_playlist_tracks,
     import_tracks,
     list_playlists,
     list_tracks,
     upgrade_database,
 )
-from who_sings_that.domain import GameEngine, GameState, TrackReference
+from who_sings_that.domain import (
+    GameEngine,
+    GameState,
+    TrackReference,
+)
 
 CREATED_AT = datetime(2026, 11, 10, 12, 0, tzinfo=UTC)
 STARTED_AT = datetime(2026, 11, 10, 12, 1, tzinfo=UTC)
@@ -438,3 +449,65 @@ def test_missing_playlist_replacement_is_atomic(
         )
 
     assert game == before
+
+@pytest.mark.asyncio
+async def test_retained_playlist_prepares_the_next_lobby_deck_and_ignores_legacy_sqlite_value(
+    catalog_database: tuple[Engine, Path],
+) -> None:
+    database, music_root = catalog_database
+    path = "Rock/A - Song.mp3"
+    playlist_id = catalog_playlist(database, "Classic Rock", [import_track(database, path)])
+    durations = {path: 180}
+    controller = GameController(database, music_root, inspect_media=inspector(durations))
+    await controller.start()
+    try:
+        first = await controller.submit_request(CreateGameRequest("steve", "Steve", "a"))
+        assert first.deck is None
+        await controller.submit_request(SelectPlaylistRequest(first.game_session_id, "steve", playlist_id))
+        await controller.submit_request(EndGameRequest(first.game_session_id, "steve"))
+        await controller.submit_request(CloseGameRequest(first.game_session_id, "steve"))
+
+        next_game = await controller.submit_request(CreateGameRequest("windows", "Windows", "b"))
+        assert next_game.songmaster_browser_token == "windows"
+        assert next_game.selected_playlist_ids == {playlist_id}
+        deck = next_game.deck
+        assert deck is not None and next_game.original_deck_size == 1
+        assert next_game.playlist_selection_editable
+        await controller.submit_request(StartGameRequest(next_game.game_session_id, "windows"))
+        assert next_game.deck is deck
+        assert not next_game.playlist_selection_editable
+        await controller.submit_request(EndGameRequest(next_game.game_session_id, "windows"))
+        await controller.submit_request(CloseGameRequest(next_game.game_session_id, "windows"))
+
+        # The existing SQLite revision and installation settings may already be in use.
+        with database.begin() as connection:
+            connection.exec_driver_sql(
+                "UPDATE playback_preferences SET playlist_id = ? WHERE kind = 'remembered'",
+                (playlist_id,),
+            )
+        restarted = GameController(database, music_root, inspect_media=inspector(durations))
+        await restarted.start()
+        try:
+            assert restarted.browser_player_name("steve") is None
+            game = await restarted.submit_request(CreateGameRequest("barney", "Barney", "c"))
+            assert game.deck is None
+            assert not game.selected_playlist_ids
+        finally:
+            await restarted.stop()
+
+        durations[path] = 5
+        unavailable = await controller.submit_request(CreateGameRequest("steve", None, "d"))
+        assert unavailable.deck is None
+        await controller.submit_request(EndGameRequest(unavailable.game_session_id, "steve"))
+        await controller.submit_request(CloseGameRequest(unavailable.game_session_id, "steve"))
+        durations[path] = 180
+        still_unselected = await controller.submit_request(CreateGameRequest("steve", None, "e"))
+        assert still_unselected.deck is None
+        await controller.submit_request(SelectPlaylistRequest(still_unselected.game_session_id, "steve", playlist_id))
+        await controller.submit_request(EndGameRequest(still_unselected.game_session_id, "steve"))
+        await controller.submit_request(CloseGameRequest(still_unselected.game_session_id, "steve"))
+        delete_playlist(database, playlist_id)
+        deleted = await controller.submit_request(CreateGameRequest("steve", None, "f"))
+        assert deleted.deck is None
+    finally:
+        await controller.stop()

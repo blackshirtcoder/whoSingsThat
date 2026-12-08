@@ -14,6 +14,7 @@ from who_sings_that.domain.engine import (
     NoValidAudioTargetError,
     PlaySongNotAllowedError,
     UnauthorizedAudioPreferenceError,
+    UnauthorizedEndGameError,
     UnauthorizedPlaySongError,
 )
 from who_sings_that.domain.models import (
@@ -320,19 +321,23 @@ def test_exhausted_play_song_requires_connected_songmaster_and_skips_audio_work(
     )
     assert game.deck_exhausted is True
     before = deepcopy(game)
+    with pytest.raises(PlaySongNotAllowedError):
+        engine.play_song("songmaster-token")
+    assert engine.state is GameState.ROUND_COMPLETE
+    assert game == before
 
-    with pytest.raises(UnauthorizedPlaySongError):
-        engine.play_song("player-token")
+    with pytest.raises(UnauthorizedEndGameError):
+        engine.finish_game(game.game_session_id, "player-token")
     assert game == before
 
     game.songmaster.connected = False
     disconnected = deepcopy(game)
-    with pytest.raises(UnauthorizedPlaySongError):
-        engine.play_song("songmaster-token")
+    with pytest.raises(UnauthorizedEndGameError):
+        engine.finish_game(game.game_session_id, "songmaster-token")
     assert game == disconnected
 
     game.songmaster.connected = True
-    result = engine.play_song("songmaster-token")
+    result = engine.finish_game(game.game_session_id, "songmaster-token")
 
     assert isinstance(result, GameFinalizationResult)
     assert result.end_reason is GameEndReason.DECK_EXHAUSTED
