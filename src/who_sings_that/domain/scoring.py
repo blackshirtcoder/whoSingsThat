@@ -1,7 +1,10 @@
 """Pure scoring arithmetic for Who Sings That? V1."""
 
+from bisect import bisect_right
 from decimal import Decimal, InvalidOperation
 from enum import Enum
+from functools import cache, lru_cache
+from struct import pack, unpack
 
 
 class ScoringChoice(Enum):
@@ -70,9 +73,9 @@ def _speed_multiplier_decimal(
     if elapsed_decimal <= plateau_end or plateau_decimal == 1:
         multiplier = _MAX_MULTIPLIER
     else:
-        multiplier = _MAX_MULTIPLIER - Decimal(2) * (elapsed_decimal - plateau_end) / (
-            duration_decimal - plateau_end
-        )
+        multiplier = _MAX_MULTIPLIER - (_MAX_MULTIPLIER - _MIN_MULTIPLIER) * (
+            elapsed_decimal - plateau_end
+        ) / (duration_decimal - plateau_end)
 
     return min(_MAX_MULTIPLIER, max(_MIN_MULTIPLIER, multiplier))
 
@@ -110,3 +113,61 @@ def calculate_points(
 
     multiplier = _speed_multiplier_decimal(duration, plateau_fraction, elapsed_time)
     return int(Decimal(BASE_SCORES[choice]) * multiplier)
+
+
+def scoring_curve(duration: int, plateau_fraction: Decimal) -> dict:
+    """Describe the vertices of the current piecewise-linear scoring rule."""
+
+    plateau_end = plateau_fraction * duration
+    return {
+        "duration_seconds": duration,
+        "plateau_end_seconds": float(plateau_end),
+        "minimum_multiplier": float(_MIN_MULTIPLIER),
+        "maximum_multiplier": speed_multiplier(duration, plateau_fraction, 0),
+        "timeout_multiplier": speed_multiplier(duration, plateau_fraction, duration),
+        "base_points": {choice.value: base for choice, base in BASE_SCORES.items()},
+    }
+
+
+def _point_drop_times(
+    choice: ScoringChoice, duration: int, plateau_fraction: Decimal
+) -> tuple[float, ...]:
+    start = calculate_points(choice, duration, plateau_fraction, 0)
+    end = calculate_points(choice, duration, plateau_fraction, duration)
+    if start == end:
+        return ()
+
+    # Positive double bit patterns sort in elapsed-time order. Find the first
+    # representable elapsed time below each award using the actual Decimal rule.
+    # This preserves inclusive integer-point boundaries without a JS epsilon.
+    last_elapsed = unpack(">Q", pack(">d", duration))[0]
+
+    def elapsed_for(bits: int) -> float:
+        return unpack(">d", pack(">Q", bits))[0]
+
+    @cache
+    def negative_points(bits: int) -> int:
+        return -calculate_points(choice, duration, plateau_fraction, elapsed_for(bits))
+
+    elapsed_bits = range(last_elapsed + 1)
+    return tuple(
+        elapsed_for(bisect_right(elapsed_bits, -points, key=negative_points))
+        for points in range(start, end, -1)
+    )
+
+
+@lru_cache(maxsize=128)
+def scoring_point_drops(duration: int, plateau_fraction: Decimal) -> dict:
+    """Describe every point change for a browser preview at a given elapsed time."""
+
+    drops_by_base: dict[int, tuple[float, ...]] = {}
+    preview = {}
+    for choice in (ScoringChoice.ARTIST, ScoringChoice.TITLE, ScoringChoice.BOTH):
+        base = BASE_SCORES[choice]
+        if base not in drops_by_base:
+            drops_by_base[base] = _point_drop_times(choice, duration, plateau_fraction)
+        preview[choice.value] = {
+            "initial_points": calculate_points(choice, duration, plateau_fraction, 0),
+            "drop_times": drops_by_base[base],
+        }
+    return preview

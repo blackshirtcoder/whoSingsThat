@@ -347,14 +347,34 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   text-align: center; font-size: .875rem; font-variant-numeric: tabular-nums;
 }
 .guide-durations strong { display: block; overflow-wrap: anywhere; }
-.guide-curve { display: block; width: 100%; height: auto; }
-.guide-curve g { display: none; }
-[data-curve="both"] .guide-curve-both,
-[data-curve="plateau"] .guide-curve-plateau,
-[data-curve="ramp"] .guide-curve-ramp { display: inline; }
-.guide-plateau-fill { fill: var(--raised); }
-.guide-curve-line { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linejoin: round; }
-.guide-curve text { fill: var(--accent); font-size: 22px; font-weight: 750; }
+.scoring-graph {
+  display: block; width: 100%; height: auto; border-radius: .5rem;
+  background: var(--surface); font-variant-numeric: tabular-nums;
+}
+.scoring-reference, .scoring-plateau-tick {
+  fill: none; stroke: var(--text); stroke-width: 1; opacity: .72;
+}
+.scoring-reference { stroke-dasharray: 3 3; }
+.scoring-curve-line { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; }
+.scoring-graph text { fill: var(--text); font-weight: 700; }
+.scoring-multiplier-label { font-size: 18px; }
+.scoring-time-label { font-size: 12px; }
+.scoring-marker { fill: var(--accent); stroke: var(--accent-ink); stroke-width: 1.5; }
+.live-scoring {
+  width: min(100%, 23rem); margin-inline: auto; visibility: hidden;
+}
+.live-scoring.is-live { visibility: visible; }
+.live-score-values {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .2rem;
+  margin: .35rem 0 0; text-align: center; font-variant-numeric: tabular-nums;
+}
+.live-score-values dt { font-size: .72rem; color: var(--muted); }
+.live-score-values dd {
+  margin: 0; color: var(--accent); font-weight: 800; line-height: 1.35;
+}
+@media (prefers-reduced-motion: reduce) {
+  .scoring-marker { display: none; }
+}
 .guide-note { margin: 0; color: var(--muted); font-size: .8rem; }
 .guide-formula { margin: .75rem 0 .2rem; font-weight: 750; }
 .scoring-guide form { margin-top: .75rem; }

@@ -2208,6 +2208,9 @@ async def test_mid_round_join_and_reconnect_have_recipient_specific_eligibility(
         )["ok"]
         late_snapshot = await _next_state_after(third, state="playing")
         assert late_snapshot["payload"]["recipient"]["eligible_to_buzz"] is False
+        late_elapsed = late_snapshot["payload"]["playback_elapsed_seconds"]
+        duration = late_snapshot["payload"]["scoring"]["duration_seconds"]
+        assert 0 <= late_elapsed < duration
 
         await contestant.close()
         controller = running_server.app.state.game_controller
@@ -2229,6 +2232,13 @@ async def test_mid_round_join_and_reconnect_have_recipient_specific_eligibility(
         )["ok"]
         resumed = await _next_state_after(replacement, state="playing")
         assert resumed["payload"]["recipient"]["eligible_to_buzz"] is True
+        elapsed = resumed["payload"]["playback_elapsed_seconds"]
+        assert late_elapsed < elapsed < duration
+        active_round = controller.game_engine.active_game.active_round
+        assert elapsed <= (
+            controller.game_engine.monotonic_time()
+            - active_round.playback_started_monotonic
+        )
         assert (
             resumed["payload"]["recipient"]["public_participant_id"]
             == original_public_id

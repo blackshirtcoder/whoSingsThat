@@ -115,7 +115,11 @@ def capture(page: Page) -> list[dict]:
 def score_round(songmaster: Page, player: Page) -> None:
     button(songmaster, "Play Song").click()
     expect(player.get_by_role("heading", name="Song Playing")).to_be_visible()
+    preview = player.locator("#live-scoring")
+    expect(preview).to_be_visible()
+    expect(preview.locator("[data-score-value=both]")).to_have_text("180")
     button(player, "Buzz In!").click()
+    expect(preview).to_be_hidden()
     button(songmaster, "Reveal Answer").click()
     songmaster.get_by_role("radio", name="Both").check()
     button(songmaster, "Accept Score").click()
@@ -151,6 +155,7 @@ def run(browser: Browser, root: Path, port: int) -> None:
             button(steve, "Playback Settings").click()
             steve.locator("#settings-offset").fill("2")
             steve.locator("#settings-duration").fill("7")
+            steve.locator("#settings-plateau").fill("30")
             button(steve, "Save Settings").click()
             expect(button(steve, "Playback Settings")).to_have_attribute("aria-expanded", "false")
             playlist = steve.locator('input[name="game-playlist"]').first
@@ -167,7 +172,7 @@ def run(browser: Browser, root: Path, port: int) -> None:
             score_round(steve, barney)
             original_row = barney.locator("#participant-list .participant").filter(has_text="Barney")
             score = original_row.locator(".participant-score").inner_text()
-            assert score != "0 pts"
+            assert score == "180 pts"
             barney.reload()
             connect(barney)
             expect(original_row.locator(".participant-score")).to_have_text(score)
@@ -175,13 +180,42 @@ def run(browser: Browser, root: Path, port: int) -> None:
             barney_context = barney.context
             barney.close()
 
+            # A known member absent at round preparation still cannot buzz on resume.
+            button(windows, "Controls").click()
+            windows.locator("#disconnect").click()
+            windows.locator("#confirm-action").click()
+            expect(steve.locator("#participant-list .participant").filter(
+                has_text="Windows"
+            )).to_contain_text("Disconnected")
+            button(steve, "Play Song").click()
+            live_preview = steve.locator("#live-scoring")
+            expect(live_preview).to_be_visible()
+            connect(windows)
+            expect(windows.get_by_role("heading", name="Song Playing")).to_be_visible()
+            expect(button(windows, "Buzz In!")).to_be_disabled()
+            expect(windows.locator("#live-scoring")).to_be_hidden()
             button(steve, "End Game").click()
             steve.locator("#confirm-action").click()
+            expect(live_preview).to_be_hidden()
+            expect(steve.get_by_role("heading", name="Game Over")).to_be_visible()
             button(steve, "Close Game").click()
             button(windows, "Create Game").click()
             expect(windows.locator("#selected-playlist")).to_have_text("Lifecycle Songs · 2 songs")
             expect(button(windows, "Start Game")).to_be_enabled()
             button(steve, "Join Game").click()
+            button(windows, "Controls").click()
+            button(windows, "Playback Settings").click()
+            windows.locator("#settings-duration").fill("8")
+            windows.locator("#settings-plateau").fill("100")
+            button(windows, "Save Settings").click()
+            expect(button(windows, "Playback Settings")).to_have_attribute("aria-expanded", "false")
+            button(windows, "Back to Lobby").click()
+            button(windows, "How Scoring Works").click()
+            expect(windows.locator("#guide-curve .scoring-time-label")).to_have_text(
+                ["0s (0%)", "8s (100%)"]
+            )
+            expect(windows.locator("#guide-plateau-duration")).to_have_text("8.00s")
+            windows.get_by_role("dialog", name="Scoring Guide").get_by_role("button", name="Close").click()
 
             barney = barney_context.new_page()
             barney.set_default_timeout(9000)

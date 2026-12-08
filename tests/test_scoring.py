@@ -1,4 +1,6 @@
+from bisect import bisect_right
 from decimal import Decimal
+from math import inf, nextafter
 
 import pytest
 
@@ -6,8 +8,46 @@ from who_sings_that.domain.scoring import (
     BASE_SCORES,
     ScoringChoice,
     calculate_points,
+    scoring_curve,
+    scoring_point_drops,
     speed_multiplier,
 )
+
+
+@pytest.mark.parametrize(
+    ("duration", "fraction", "plateau", "timeout"),
+    [
+        (20, "0.3", 6, 1),
+        (37, "0.125", 4.625, 1),
+        (40, "0", 0, 1),
+        (7, "1", 7, 3),
+        (5, "0.99999999", 4.99999995, 1),
+    ],
+)
+def test_scoring_preview_matches_every_authoritative_point_boundary(
+    duration: int, fraction: str, plateau: float, timeout: float
+) -> None:
+    plateau_fraction = Decimal(fraction)
+    curve = scoring_curve(duration, plateau_fraction)
+    assert curve["plateau_end_seconds"] == plateau
+    assert curve["maximum_multiplier"] == 3
+    assert curve["minimum_multiplier"] == 1
+    assert curve["timeout_multiplier"] == timeout
+
+    preview = scoring_point_drops(duration, plateau_fraction)
+    for choice in (ScoringChoice.ARTIST, ScoringChoice.TITLE, ScoringChoice.BOTH):
+        initial = preview[choice.value]["initial_points"]
+        drops = preview[choice.value]["drop_times"]
+        assert len(drops) == initial - calculate_points(
+            choice, duration, plateau_fraction, duration
+        )
+        samples = [0, plateau, (plateau + duration) / 2, duration]
+        for drop in drops:
+            samples.extend((nextafter(drop, -inf), drop))
+        for elapsed in samples:
+            assert initial - bisect_right(drops, elapsed) == calculate_points(
+                choice, duration, plateau_fraction, elapsed
+            )
 
 
 @pytest.mark.parametrize(

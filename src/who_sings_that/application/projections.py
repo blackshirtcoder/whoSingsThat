@@ -15,6 +15,7 @@ from who_sings_that.domain import (
     calculate_points,
     is_duration_eligible,
 )
+from who_sings_that.domain.scoring import scoring_curve, scoring_point_drops
 
 from .connections import ConnectionRegistry
 
@@ -93,6 +94,7 @@ class PublicGameProjection:
     selected_playlist_ids: tuple[str, ...]
     selected_playlists: tuple[dict[str, Any], ...]
     settings: dict[str, Any]
+    scoring: dict[str, Any]
     round_status: dict[str, Any]
     recovery: dict[str, Any] | None
     last_recovery_outcome: dict[str, Any] | None
@@ -130,6 +132,7 @@ class PublicGameProjection:
             "selected_playlist_ids": list(self.selected_playlist_ids),
             "selected_playlists": list(self.selected_playlists),
             "settings": dict(self.settings),
+            "scoring": dict(self.scoring),
             "displayed_song": displayed_song,
             "current_round": dict(self.round_status),
             "recovery": None if self.recovery is None else dict(self.recovery),
@@ -177,6 +180,7 @@ class AuthoritativeProjectionUpdate:
     recipients: tuple[CapturedRecipientProjection, ...]
     notifications: tuple[GameEventNotification, ...] = ()
     invalidated: bool = False
+    playback_started_monotonic: float | None = None
 
     def state_payload_for(self, recipient: CapturedRecipientProjection) -> dict[str, Any]:
         if self.public is None:
@@ -333,6 +337,16 @@ def build_authoritative_projection(
         }
 
     round_status = _round_status(game, state, public_ids, provisional_points)
+    active_playback = game.active_round if state is GameState.PLAYING else None
+    playback = active_playback if active_playback is not None else game.settings
+    duration = playback.playback_duration_seconds
+    plateau_fraction = playback.speed_bonus_plateau_percent / 100
+    scoring = scoring_curve(duration, plateau_fraction)
+    # Warm the preview cache during preparation so calculation does not delay Play.
+    if state in {GameState.AUDIO_PREPARING, GameState.PLAYING}:
+        point_drops = scoring_point_drops(duration, plateau_fraction)
+        if active_playback is not None:
+            round_status["point_drops"] = point_drops
     standings = tuple(
         {
             "rank": item.rank,
@@ -373,6 +387,7 @@ def build_authoritative_projection(
                 game.settings.speed_bonus_plateau_percent
             ),
         },
+        scoring=scoring,
         round_status=round_status,
         recovery=recovery,
         last_recovery_outcome=last_recovery_outcome,

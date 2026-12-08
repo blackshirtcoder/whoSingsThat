@@ -1,8 +1,10 @@
 """Run the production UI fixture with native Firefox keyboard and touch input."""
 
 import json
+import re
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from math import inf, nextafter
 from pathlib import Path
 from threading import Thread
 
@@ -118,12 +120,26 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     provisional_choice = None
     provisional_points = 0
     duration, plateau = 30, 10
+    playback_elapsed = 0
     awarded_points = None
     deck_exhausted = False
     long_name = "W" * 23 + "w"
     socket: WebSocketRoute
 
     def project(message_type: str) -> None:
+        plateau_end = duration * plateau / 100
+        base_points = {"artist": 20, "title": 20, "both": 60, "neither": 0}
+        point_drops = {
+            choice: {
+                "initial_points": 3 * base,
+                "drop_times": [
+                    nextafter(plateau_end + (duration - plateau_end) * step / (2 * base), inf)
+                    for step in range(2 * base)
+                ] if plateau < 100 else [],
+            }
+            for choice, base in base_points.items()
+            if base
+        }
         socket.send(
             json.dumps(
                 {
@@ -141,6 +157,15 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
                             "playback_duration_seconds": duration,
                             "speed_bonus_plateau_percent": str(plateau),
                         },
+                        "scoring": {
+                            "duration_seconds": duration,
+                            "plateau_end_seconds": plateau_end,
+                            "minimum_multiplier": 1,
+                            "maximum_multiplier": 3,
+                            "timeout_multiplier": 3 if plateau == 100 else 1,
+                            "base_points": base_points,
+                        },
+                        "playback_elapsed_seconds": playback_elapsed,
                         "scoreboard_order": ["host"]
                         if solo
                         else ["host", "guest", "third"]
@@ -176,6 +201,7 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
                             "has_played_song": displayed_song is not None,
                             "preparation_id": "sample-preparation",
                             "round_id": "actual-round",
+                            "point_drops": point_drops if phase == "playing" else None,
                             "termination_reason": termination_reason,
                             "buzzer_public_participant_id": "host"
                             if termination_reason == "buzz"
@@ -390,18 +416,35 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     diagram = guide.get_by_role("img", name="Speed multiplier over playback time")
     expect(diagram).to_be_visible()
     assert diagram.bounding_box()["width"] >= 250
-    assert diagram.locator(".guide-curve-both text").first.bounding_box()["height"] >= 16
+    multiplier_labels = diagram.locator(".scoring-multiplier-label")
+    expect(multiplier_labels).to_have_text(["3×", "1×"])
+    assert multiplier_labels.first.bounding_box()["height"] >= 16
+    time_labels = diagram.locator(".scoring-time-label")
+    guide_curve = diagram.locator(".scoring-curve-line")
+    expect(time_labels).to_have_text(["0s (0%)", "3.7s (10%)", "37s (100%)"])
+    expect(diagram.locator(".scoring-reference")).to_have_count(5)
+    coordinates = [float(value) for value in guide_curve.get_attribute("d").split() if value not in {"M", "L"}]
+    assert coordinates[:2] == [37, 13] and coordinates[3:] == [13, 286, 74]
+    assert abs(coordinates[2] - 61.9) < 0.01
     assert guide.evaluate("dialog => dialog.scrollWidth === dialog.clientWidth")
     assert page.evaluate("document.documentElement.scrollWidth") == width
     plateau = 100
     project("state_update")
     check_durations("37.00s", "0.00s")
-    expect(diagram.locator(".guide-curve-plateau text")).to_be_visible()
-    expect(diagram.locator(".guide-curve-both text").first).to_be_hidden()
+    expect(time_labels).to_have_text(["0s (0%)", "37s (100%)"])
+    expect(multiplier_labels.first).to_be_visible()
+    expect(guide_curve).to_have_attribute("d", "M 37 13 L 286 13 L 286 13")
     plateau = 0
     project("state_update")
     check_durations("0.00s", "37.00s")
-    expect(diagram.locator(".guide-curve-ramp text").last).to_be_visible()
+    expect(time_labels).to_have_text(["0s (0%)", "37s (100%)"])
+    expect(multiplier_labels.last).to_be_visible()
+    expect(guide_curve).to_have_attribute("d", "M 37 13 L 37 13 L 286 74")
+    plateau = 99.5
+    project("state_update")
+    expect(time_labels).to_have_text(["0s (0%)", "36.815s (99.5%)", "37s (100%)"])
+    near_end, end = [time_labels.nth(index).bounding_box() for index in (1, 2)]
+    assert near_end["y"] + near_end["height"] <= end["y"]
     plateau = 10
     project("state_update")
     page.keyboard.press("Tab")
@@ -578,6 +621,21 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     expect(page.get_by_role("heading", name="Song Playing")).to_be_visible()
     expect(page.locator("#song-answer")).to_have_text("")
     expect(buzzer).to_be_disabled()
+    live = page.locator("#live-scoring")
+    marker = live.locator("circle")
+    preview_values = live.locator("dd")
+
+    def check_marker_stopped() -> None:
+        assert marker.evaluate("""async marker => {
+            let mutated = false;
+            const observer = new MutationObserver(() => { mutated = true; });
+            observer.observe(marker, { attributes: true });
+            for (let frame = 0; frame < 4; frame++) await new Promise(requestAnimationFrame);
+            observer.disconnect();
+            return !mutated;
+        }""")
+
+    expect(live).to_be_hidden()
     expect(page.locator("#round-detail")).to_have_text(
         "You’re ineligible to buzz this round."
     )
@@ -585,21 +643,34 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     eligible_to_buzz = True
     project("state_update")
     expect(buzzer).to_be_enabled()
+    expect(live).to_be_visible()
+    expect(preview_values).to_have_text(["60", "60", "180", "3.00×", re.compile(r"\d+\.\ds")])
+    expect(marker).to_be_visible()
+    assert marker.evaluate("""async marker => {
+        const x = Number(marker.getAttribute("cx"));
+        for (let frame = 0; frame < 4; frame++) await new Promise(requestAnimationFrame);
+        return Number(marker.getAttribute("cx")) > x;
+    }""")
     expect(buzzer).to_have_css("background-color", "rgb(255, 209, 102)")
     before_guide = commands.copy()
     guide_button.click()
     expect(close_guide).to_be_visible()
+    assert live.locator(".scoring-curve-line").get_attribute("d") == guide_curve.get_attribute("d")
     close_guide.click()
     expect(guide_button).to_be_focused()
     expect(buzzer).to_be_enabled()
     assert commands == before_guide
     page.evaluate("window.scrollTo(0, 0)")
     before_buzz = buzzer.bounding_box()
+    assert before_buzz["y"] >= 0 and before_buzz["y"] + before_buzz["height"] <= height
+    assert before_buzz["height"] >= 44 and before_buzz["width"] >= 44
     if solo:
         buzzer.tap()
     else:
         buzzer.press("Space")
     expect(buzzer).to_be_disabled()
+    expect(live).to_be_hidden()
+    check_marker_stopped()
     expect(page.locator("#round-detail")).to_have_text("Sending buzz…")
     page.evaluate("document.querySelector('#buzz').click()")
     expect(page.locator("#buzz-winner")).to_have_text("")
@@ -610,6 +681,8 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     )
     socket.send(json.dumps(deferred_buzz_result))
     expect(buzzer).to_be_disabled()
+    expect(live).to_be_hidden()
+    check_marker_stopped()
     expect(page.locator("#buzz-winner")).to_have_text("")
     phase = "awaiting_reveal"
     termination_reason = "buzz"
@@ -806,16 +879,34 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     phase = "playing"
     project("state_update")
     expect(buzzer).to_be_enabled()
+    expect(live).to_be_visible()
     buzzer.click()
     expect(buzzer).to_be_disabled()
     expect(page.locator("#round-detail")).to_have_text("Sending buzz…")
+    eligible_to_buzz = False
     socket.close(code=1012)
     expect(status).to_have_text("Reconnecting…")
+    expect(live).to_be_hidden()
+    check_marker_stopped()
+    expect(page.get_by_role("heading", name="Song Playing")).to_be_visible()
+    expect(buzzer).to_be_disabled()
+    expect(live).to_be_hidden()
+    eligible_to_buzz = True
+    playback_elapsed = duration - 0.4
+    project("state_update")
     expect(buzzer).to_be_enabled()
+    expect(live).to_be_visible()
+    page.emulate_media(reduced_motion="reduce")
+    expect(marker).to_be_hidden()
+    expect(preview_values).to_have_text(["—", "—", "—", "1.00×", "0.0s"])
+    expect(marker).to_have_attribute("cx", "286")
+    expect(marker).to_have_attribute("cy", "74")
+    check_marker_stopped()
     expect(page.get_by_role("alert")).to_be_hidden()
     phase = "round_complete"
     project("state_update")
     expect(ready).to_be_visible()
+    expect(live).to_be_hidden()
     assert commands == [
         "establish_identity",
         "resume_player",

@@ -1,8 +1,9 @@
-import { AudioCommandRouter } from "./audio-protocol.js?v=22";
-import { BrowserAudioPlayer } from "./audio-player.js?v=22";
-import { MusicOutputWorkflow } from "./music-output.js?v=22";
-import { NotificationSoundManager } from "./notification-sounds.js?v=22";
-import { CommandError, WstSocketClient } from "./socket-client.js?v=22";
+import { AudioCommandRouter } from "./audio-protocol.js?v=23";
+import { BrowserAudioPlayer } from "./audio-player.js?v=23";
+import { MusicOutputWorkflow } from "./music-output.js?v=23";
+import { NotificationSoundManager } from "./notification-sounds.js?v=23";
+import { drawScoringGraph, LiveScoring } from "./scoring-graph.js?v=23";
+import { CommandError, WstSocketClient } from "./socket-client.js?v=23";
 
 const ACTION_SOUNDS = Object.freeze({
   connect: "connected",
@@ -429,6 +430,7 @@ export class ProductionApp {
     this.document = documentImpl;
     this.fetch = fetchImpl;
     this.elements = collectElements(documentImpl);
+    this.liveScoring = new LiveScoring(this.elements.liveScoring);
     this.messages = new ToastMessageCenter({
       errorElement: this.elements.error,
       noticeElement: this.elements.notice,
@@ -480,6 +482,7 @@ export class ProductionApp {
       onAudioCommand: (type, payload) => { void this.audioRouter.handle(type, payload); },
       onProtocolIssue: (message) => this.showError(message),
       onConnectionLost: () => {
+        this.liveScoring.receive({ active: false });
         this.pendingBuzz = null;
         this.pendingScoreSelection = null;
         this.closeSettings();
@@ -629,6 +632,7 @@ export class ProductionApp {
   }
 
   receiveState(state, messageType) {
+    this.liveScoring.receive(state);
     const enteringFinished = this.projection?.state !== "finished" && state.state === "finished";
     const liveCompletion = isLiveCompletion(this.projection, state, messageType);
     const model = buildLobbyModel(state, this.playlistCatalog);
@@ -716,7 +720,10 @@ export class ProductionApp {
     const showingFinished = connected && !showingEntry && this.projection?.state === "finished";
     this.elements.finishedView.hidden = !showingFinished;
     this.elements.lobbyView.hidden = !connected || showingEntry || showingControls || showingFinished;
-    if (this.elements.lobbyView.hidden) this.elements.buzz.disabled = true;
+    if (this.elements.lobbyView.hidden) {
+      this.elements.buzz.disabled = true;
+      this.liveScoring.render(false);
+    }
     if (showingFinished) this.elements.invitePlayers.hidden = true;
     const controlsModel = showingControls ? buildLobbyModel(this.projection, this.playlistCatalog) : null;
     if (!connected) this.renderConnectView();
@@ -863,6 +870,8 @@ export class ProductionApp {
       acknowledgePreparationFailure.disabled = !gameplay.failedPreparationId || this.pendingCommand !== null;
       buzz.disabled = !gameplay.buzzRoundId || !this.socket.connected || this.pendingBuzz !== null;
       buzz.hidden = gameplay.isScoring;
+      this.liveScoring.render(!buzz.disabled, this.pendingBuzz !== null
+        || this.projection.state === "awaiting_reveal");
       const status = gameplay.buzzRoundId && this.pendingBuzz ? "Sending buzz…" : gameplay.status;
       if (buzzWinner.textContent !== gameplay.buzzWinner) buzzWinner.textContent = gameplay.buzzWinner;
       if (roundDetail.textContent !== status) roundDetail.textContent = status;
@@ -872,6 +881,7 @@ export class ProductionApp {
       this.elements.songAnswer.hidden = !gameplay.songAnswer;
       this.renderScoring(gameplay);
     } else {
+      this.liveScoring.render(false);
       this.elements.waitingTitle.textContent = model.isSongmaster ? "Set Up the Game" : `Waiting for ${model.songmasterName}`;
       this.elements.waitingDetail.textContent = model.isSongmaster
         ? (model.selectedIds.length ? "Confirm music output before playing a song." : "Select a playlist in Controls and confirm music output.")
@@ -882,7 +892,7 @@ export class ProductionApp {
     this.elements.settingOffset.textContent = formatUnit(model.settings.playbackOffsetSeconds, "s");
     this.elements.settingDuration.textContent = formatUnit(model.settings.playbackDurationSeconds, "s");
     this.elements.settingPlateau.textContent = formatUnit(model.settings.speedBonusPlateauPercent, "%");
-    this.renderScoringGuide(model.settings);
+    this.renderScoringGuide(this.projection.scoring, model.settings.speedBonusPlateauPercent);
     this.renderParticipants(model.roster);
     this.renderSongmasterActions(model);
   }
@@ -966,17 +976,18 @@ export class ProductionApp {
     this.confetti = null;
   }
 
-  renderScoringGuide({ playbackDurationSeconds: duration, speedBonusPlateauPercent }) {
-    const { guideMultiplier, guidePlateauDuration, guideRampDuration } = this.elements;
-    // The settings projection serializes the authoritative Decimal as a string.
-    const percent = Number(speedBonusPlateauPercent);
-    const hasSettings = Number.isFinite(duration) && Number.isFinite(percent);
-    guideMultiplier.hidden = !hasSettings;
-    if (!hasSettings) return;
-    const plateau = duration * (percent / 100);
+  renderScoringGuide(rules, plateauPercent) {
+    const { scoringGuide, guideCurve, guideMultiplier, guidePlateauDuration, guideRampDuration } = this.elements;
+    guideMultiplier.hidden = !rules;
+    if (!rules || this.guideRules === rules) return;
+    this.guideRules = rules;
+    const { duration_seconds: duration, plateau_end_seconds: plateau } = rules;
     guidePlateauDuration.textContent = `${plateau.toFixed(2)}s`;
     guideRampDuration.textContent = `${(duration - plateau).toFixed(2)}s`;
-    guideMultiplier.dataset.curve = percent === 100 ? "plateau" : percent === 0 ? "ramp" : "both";
+    for (const value of scoringGuide.querySelectorAll("[data-guide-base]")) {
+      value.textContent = rules.base_points[value.dataset.guideBase];
+    }
+    drawScoringGraph(guideCurve, rules, plateauPercent);
   }
 
   renderScoring(gameplay) {
@@ -1477,6 +1488,9 @@ export class ProductionApp {
     } catch (error) {
       if (this.pendingBuzz !== submission) return;
       this.pendingBuzz = null;
+      if (error instanceof CommandError && error.code === "buzz_not_allowed") {
+        this.liveScoring.lockOut();
+      }
       this.showError(publicMessage(error));
       this.render();
     }
@@ -1795,7 +1809,7 @@ function collectElements(documentImpl) {
     controlsView: get("controls-view"), backToGame: get("back-to-game"), songmasterControls: get("songmaster-controls"),
     scoringGuideButton: get("scoring-guide-button"), scoringGuide: get("scoring-guide"),
     guideMultiplier: get("guide-multiplier"), guidePlateauDuration: get("guide-plateau-duration"),
-    guideRampDuration: get("guide-ramp-duration"),
+    guideRampDuration: get("guide-ramp-duration"), guideCurve: get("guide-curve"),
     invitePlayers: get("invite-players"), inviteDialog: get("invite-dialog"),
     inviteQr: get("invite-qr"), closeInvite: get("close-invite"),
     playlistSearch: get("playlist-search"), playlistStatus: get("playlist-status"), playlistLocked: get("playlist-locked"),
@@ -1803,6 +1817,7 @@ function collectElements(documentImpl) {
     editSettings: get("edit-settings"), settingOffset: get("setting-offset"), settingDuration: get("setting-duration"), settingPlateau: get("setting-plateau"),
     gameplayPanel: get("gameplay-panel"), displayedSong: get("displayed-song"), songPosition: get("song-position"), songAnswer: get("song-answer"),
     buzzWinner: get("buzz-winner"), roundDetail: get("round-detail"), buzz: get("buzz"),
+    liveScoring: get("live-scoring"),
     revealAnswer: get("reveal-answer"), scoringControls: get("scoring-controls"),
     provisionalScore: get("provisional-score"), pendingScore: get("pending-score"), acceptScore: get("accept-score"),
     playSong: get("play-song"), acknowledgePreparationFailure: get("acknowledge-preparation-failure"),

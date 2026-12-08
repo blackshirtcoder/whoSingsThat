@@ -15,6 +15,7 @@ import {
   playerNamePresentation,
   validateSettingsProposal,
 } from "../../src/who_sings_that/web/static/production-ui.js";
+import { CommandError } from "../../src/who_sings_that/web/static/socket-client.js?v=23";
 
 function deferred() {
   let resolve;
@@ -655,6 +656,7 @@ function buzzApp() {
   const errors = [];
   const app = Object.assign(Object.create(ProductionApp.prototype), {
     pendingBuzz: null,
+    liveScoring: { receive() {}, lockOut() { this.lockedOut = true; } },
     projection: buzzProjection,
     elements: { lobbyView: { hidden: false }, playlistOptions: { replaceChildren() {} } },
     controlsOpen: false,
@@ -683,9 +685,10 @@ test("buzz submission sends the actual round once and waits for the projection a
   assert.equal(sent.length, 1);
   assert.equal(sent[0].type, "buzz");
   assert.deepEqual(sent[0].payload, { round_id: "actual-round" });
-  sent[0].reply.reject(new Error("Buzzing is not allowed for this member or round."));
+  sent[0].reply.reject(new CommandError("buzz_not_allowed", "Buzzing is not allowed for this member or round."));
   await first;
   assert.equal(app.pendingBuzz, null);
+  assert.equal(app.liveScoring.lockedOut, true);
   assert.deepEqual(errors, ["Buzzing is not allowed for this member or round."]);
 
   const retry = app.buzzIn();

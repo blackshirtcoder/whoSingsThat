@@ -86,6 +86,7 @@ _SEND_TIMEOUT_SECONDS: Final = 5.0
 class _OutboundRecord:
     game_session_id: UUID | None
     message: dict[str, Any]
+    playback_started_monotonic: float | None = None
 
 
 class _OutboundMailbox:
@@ -126,6 +127,7 @@ class _OutboundMailbox:
         self._highest_revision_by_game[update.game_session_id] = update.revision
         record = _OutboundRecord(
             game_session_id=update.game_session_id,
+            playback_started_monotonic=update.playback_started_monotonic,
             message={
                 "version": PROTOCOL_VERSION,
                 "request_id": None,
@@ -555,6 +557,12 @@ class WebSocketTransport:
                 record = await session.mailbox.get()
                 if record is None:
                     return
+                if record.playback_started_monotonic is not None:
+                    # Sample at delivery, including time spent in the mailbox.
+                    record.message["payload"]["playback_elapsed_seconds"] = (
+                        self._controller.game_engine.monotonic_time()
+                        - record.playback_started_monotonic
+                    )
                 await self._send_session_json(session, record.message)
         except asyncio.CancelledError:
             return

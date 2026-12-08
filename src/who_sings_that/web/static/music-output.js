@@ -1,4 +1,4 @@
-import { AUDIO_READY_SOUND_URL } from "./sound-assets.js?v=22";
+import { AUDIO_READY_SOUND_URL } from "./sound-assets.js?v=23";
 
 /**
  * Owns the human-audible music-output check. The check element is deliberately

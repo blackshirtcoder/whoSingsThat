@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#142B59">
     <title>Who Sings That?</title>
     <link rel="icon" href="/favicon.ico" type="image/vnd.microsoft.icon">
-    <link rel="stylesheet" href="/static/production.css?v=22">
+    <link rel="stylesheet" href="/static/production.css?v=23">
   </head>
   <body>
     <main class="app-shell">
@@ -82,6 +82,19 @@
             <p id="round-status" role="status"><strong id="buzz-winner"></strong><span id="round-detail"></span></p>
             <button id="play-song" class="primary-button compact-button" type="button" hidden>Play Song</button>
             <button id="acknowledge-preparation-failure" class="primary-button compact-button" type="button" aria-describedby="lobby-title" hidden>Skip This Song</button>
+          </div>
+          <div id="live-scoring" class="live-scoring" aria-label="Live scoring preview" role="group" hidden>
+            <svg class="scoring-graph" viewBox="0 0 300 87" aria-hidden="true">
+              <g class="scoring-geometry"></g>
+              <circle class="scoring-marker" r="5"></circle>
+            </svg>
+            <dl class="live-score-values">
+              <div><dt>Artist</dt><dd data-score-value="artist"></dd></div>
+              <div><dt>Title</dt><dd data-score-value="title"></dd></div>
+              <div><dt>Both</dt><dd data-score-value="both"></dd></div>
+              <div><dt>Multiplier</dt><dd data-score-value="multiplier"></dd></div>
+              <div><dt>Time left</dt><dd data-score-value="remaining"></dd></div>
+            </dl>
           </div>
           <button id="buzz" class="primary-button buzz-button" type="button" aria-describedby="round-status" disabled>Buzz In!</button>
           <button id="reveal-answer" class="primary-button" type="button" hidden>Reveal Answer</button>
@@ -295,10 +308,10 @@
       <section class="scoring-guide-panel" aria-labelledby="base-scores-title">
         <h3 id="base-scores-title">Base Scores</h3>
         <dl class="guide-base-scores">
-          <div><dt>Artist</dt><dd>20</dd></div>
-          <div><dt>Title</dt><dd>20</dd></div>
-          <div><dt>Both</dt><dd>60</dd></div>
-          <div><dt>Neither</dt><dd>0</dd></div>
+          <div><dt>Artist</dt><dd data-guide-base="artist"></dd></div>
+          <div><dt>Title</dt><dd data-guide-base="title"></dd></div>
+          <div><dt>Both</dt><dd data-guide-base="both"></dd></div>
+          <div><dt>Neither</dt><dd data-guide-base="neither"></dd></div>
         </dl>
       </section>
       <section id="guide-multiplier" class="scoring-guide-panel" aria-labelledby="guide-multiplier-title" hidden>
@@ -307,27 +320,11 @@
           <span>Plateau <strong id="guide-plateau-duration"></strong></span>
           <span>Ramp <strong id="guide-ramp-duration"></strong></span>
         </div>
-        <svg class="guide-curve" viewBox="0 0 300 88" role="img" aria-labelledby="guide-curve-title guide-curve-description">
+        <svg id="guide-curve" class="scoring-graph" viewBox="0 -22 300 124" role="img" aria-labelledby="guide-curve-title guide-curve-description">
           <title id="guide-curve-title">Speed multiplier over playback time</title>
-          <desc id="guide-curve-description">The multiplier stays at three during the plateau, then falls steadily to one during the ramp. A zero-length phase is omitted.</desc>
-          <g class="guide-curve-both">
-            <path class="guide-plateau-fill" d="M 6,12 H 108 V 80 H 6 Z"/>
-            <path class="guide-curve-line" d="M 6,12 H 108 L 294,80"/>
-            <text x="57" y="56" text-anchor="middle">3×</text>
-            <text x="294" y="62" text-anchor="end">1×</text>
-          </g>
-          <g class="guide-curve-plateau">
-            <path class="guide-plateau-fill" d="M 6,12 H 294 V 80 H 6 Z"/>
-            <path class="guide-curve-line" d="M 6,12 H 294"/>
-            <text x="150" y="56" text-anchor="middle">3×</text>
-          </g>
-          <g class="guide-curve-ramp">
-            <path class="guide-curve-line" d="M 6,12 L 294,80"/>
-            <text x="6" y="42">3×</text>
-            <text x="294" y="62" text-anchor="end">1×</text>
-          </g>
+          <desc id="guide-curve-description">The multiplier stays at its maximum through the plateau and descends to its minimum during the ramp.</desc>
+          <g class="scoring-geometry"></g>
         </svg>
-        <p class="guide-note">Playback time shown schematically.</p>
       </section>
       <p class="guide-formula">Score = Base × Multiplier</p>
       <p class="guide-note">The final award drops any fractional points.</p>
@@ -346,6 +343,6 @@
 
     <audio id="mystery-audio" preload="auto" hidden></audio>
     <audio id="output-check-audio" preload="auto" hidden></audio>
-    <script type="module" src="/static/production.js?v=22"></script>
+    <script type="module" src="/static/production.js?v=23"></script>
   </body>
 </html>

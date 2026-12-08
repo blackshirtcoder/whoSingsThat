@@ -236,7 +236,7 @@ def test_production_assets_share_a_version_throughout_the_module_graph(
     entrypoint = re.search(r'<script type="module" src="([^"]+)"', page.text)
     assert stylesheet and entrypoint
     version = urlsplit(stylesheet[1]).query
-    assert version == "v=22"
+    assert version == "v=23"
     assert client.get(stylesheet[1]).status_code == 200
 
     modules = [entrypoint[1]]
@@ -255,6 +255,7 @@ def test_production_assets_share_a_version_throughout_the_module_graph(
 
     assert f"/static/socket-client.js?{version}" in visited
     assert f"/static/sound-assets.js?{version}" in visited
+    assert f"/static/scoring-graph.js?{version}" in visited
 
 
 def test_nested_sound_assets_are_declared_as_package_data() -> None:

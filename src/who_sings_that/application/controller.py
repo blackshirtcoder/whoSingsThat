@@ -1405,6 +1405,11 @@ class GameController:
             public=public,
             recipients=recipients,
             notifications=notifications,
+            playback_started_monotonic=(
+                game.active_round.playback_started_monotonic
+                if public.state is GameState.PLAYING and game.active_round is not None
+                else None
+            ),
         )
         self._latest_projection = update
         self._publish_projection(update)
