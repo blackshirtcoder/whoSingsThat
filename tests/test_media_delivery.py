@@ -14,7 +14,7 @@ from who_sings_that.application import (
     PrepareAudioCommand,
     StopAudioCommand,
 )
-from who_sings_that.web.media import _resolve_protected_media
+from who_sings_that.catalog.media_paths import resolve_readable_music_file
 from who_sings_that.web.transport import _OutboundMailbox
 
 
@@ -128,7 +128,7 @@ def test_media_path_rejects_traversal_absolute_and_symlink_escape(
     root.mkdir()
     safe = root / "safe.mp3"
     safe.write_bytes(b"safe")
-    resolved, status = _resolve_protected_media(root, "safe.mp3")
+    resolved, status = resolve_readable_music_file(root, "safe.mp3")
     assert resolved == safe
     assert status.st_size == 4
 
@@ -142,7 +142,7 @@ def test_media_path_rejects_traversal_absolute_and_symlink_escape(
         "escape.mp3",
     ):
         with pytest.raises((OSError, ValueError)):
-            _resolve_protected_media(root, path)
+            resolve_readable_music_file(root, path)
 
 
 def test_media_path_rejects_missing_directory_and_unreadable_files(
@@ -151,17 +151,17 @@ def test_media_path_rejects_missing_directory_and_unreadable_files(
     root = tmp_path / "music"
     root.mkdir()
     with pytest.raises(OSError):
-        _resolve_protected_media(root, "missing.mp3")
+        resolve_readable_music_file(root, "missing.mp3")
     directory = root / "directory.mp3"
     directory.mkdir()
     with pytest.raises(OSError):
-        _resolve_protected_media(root, "directory.mp3")
+        resolve_readable_music_file(root, "directory.mp3")
     unreadable = root / "unreadable.mp3"
     unreadable.write_bytes(b"audio")
     unreadable.chmod(0)
     try:
         with pytest.raises(OSError):
-            _resolve_protected_media(root, "unreadable.mp3")
+            resolve_readable_music_file(root, "unreadable.mp3")
     finally:
         unreadable.chmod(0o600)
 

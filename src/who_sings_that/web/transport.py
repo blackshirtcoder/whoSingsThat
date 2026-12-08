@@ -604,6 +604,8 @@ class WebSocketTransport:
                 raise TypeError("command must be a JSON object")
             candidate_id = decoded.get("request_id")
             if isinstance(candidate_id, str) and 0 < len(candidate_id) <= 128:
+                # An escaped lone surrogate cannot be echoed in a text frame.
+                candidate_id.encode("utf-8")
                 request_id = candidate_id
             version = decoded.get("version")
             if (
@@ -631,7 +633,7 @@ class WebSocketTransport:
                 )
                 return
             payload = payload_type.model_validate(envelope.payload)
-        except json.JSONDecodeError, ValueError, ValidationError, TypeError:
+        except json.JSONDecodeError, ValueError, ValidationError, TypeError, RecursionError:
             await self._send_error(
                 session,
                 request_id,

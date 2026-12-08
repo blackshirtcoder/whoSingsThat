@@ -2,11 +2,11 @@
 
 ## Status
 
-**Authoritative V1 implementation specification and handoff document.**
+**v0.1.0 implementation reference and developer handoff.**
 
-This document is the authoritative implementation contract for the new web-based version of **Who Sings That?**. Implementation should follow this specification unless a later, explicitly reviewed change updates it.
-
-The older Android application is a conceptual predecessor only. The new project should be implemented cleanly from this specification rather than attempting to preserve the old code architecture.
+This document describes the current web game and its architectural invariants.
+Sections labeled by implementation phase describe facilities that now work
+together. The older Android application is a conceptual predecessor.
 
 ## 1. Product Summary
 
@@ -24,20 +24,10 @@ V1 is primarily designed for a group of people sitting together on the same LAN,
 
 Solo play is a first-class use case.
 
-## 2. Initial Technology Direction
+## 2. Technology
 
-Preferred V1 stack:
-
-- Python
-- FastAPI
-- WebSockets
-- SQLite
-- SQLAlchemy or SQLModel
-- HTML/CSS
-- vanilla JavaScript
-- Jinja where useful
-
-Avoid React, Vue, or another heavy front-end framework unless implementation complexity later provides a compelling reason.
+WST uses Python 3.14, FastAPI and Uvicorn, WebSockets, SQLite with SQLAlchemy
+and Alembic, and static HTML/CSS with vanilla JavaScript ES modules.
 
 Linux is the primary server platform. Avoid unnecessary Linux-only assumptions so Windows support can be added later.
 
@@ -245,7 +235,7 @@ to a previously committed record is not assigned to a later record after the
 original is deleted. Track identity is independent of relative paths, metadata,
 and the reconciliation fingerprint below.
 
-Reconciliation strategy:
+Planned reconciliation strategy:
 
 1. Exact relative-path match.
 2. If path changed, compare normalized artist + normalized title + duration + file size.
@@ -258,17 +248,15 @@ Artist/title normalization should include Unicode normalization, trimmed/collaps
 
 No whole-file cryptographic hash is required for V1.
 
-Reconciliation, including metadata correction or a filesystem move, preserves
+The reconciliation workflow must preserve
 both the existing `track_id` and the track's original UTC `created_at` catalog
 insertion timestamp.
 
 ## 8. `/admin`
 
-`/admin` is a desktop-oriented administration interface.
-
-V1 assumes a trusted LAN and does not require authentication.
-
-It should support:
+The desktop-oriented `/admin` interface is deferred. In v0.1.0 the operator
+configures the music root at launch and uses the Python catalog, playlist,
+and history APIs for data maintenance. The planned interface covers:
 
 - music-root configuration;
 - library scan/reconcile;
@@ -282,9 +270,15 @@ A future `/statistics` endpoint may provide charts and long-term analytics.
 
 ## 9. Library Scan and Rebuild
 
-The administrator should be able to scan the filesystem and review new files, missing files, moved files, malformed filenames, metadata problems, unreadable media, ambiguous identity matches, and other validation problems.
+The Python `scan_music_library()` function discovers MP3s and returns metadata
+and validation results. `import_tracks()` inserts new catalog rows. Scanning
+and importing are operator actions. Startup migrates SQLite, and playlist
+selection checks media already in the catalog.
 
-A rebuild should reconstruct the catalog while attempting to preserve stable track identity and playlist membership through path/fingerprint reconciliation.
+The deferred reconciliation and rebuild workflow covers missing and moved
+files, malformed names, unreadable media, and ambiguous matches. Rebuild
+should preserve tracks and playlists through the path and fingerprint rules
+in Section 7.
 
 Curated playlists should not be casually destroyed merely because directories were reorganized.
 
@@ -292,7 +286,7 @@ Curated playlists should not be casually destroyed merely because directories we
 
 A playlist is a named persistent set of track references. Tracks are never copied merely because they belong to a playlist. A track may belong to any number of playlists.
 
-Suggested tables:
+SQLite tables:
 
 ```text
 tracks
@@ -300,21 +294,12 @@ playlists
 playlist_tracks
 ```
 
-Playlist editing occurs through `/admin`, not during gameplay.
+The Python database API creates, edits, and deletes playlists and manages their
+track membership. The game UI selects an existing playlist. The planned
+`/admin` interface will expose the editing operations.
 
-Suggested V1 playlist-name maximum:
-
-```text
-32 characters
-```
-
-Use roughly the same name-character rules as player names, with reasonable punctuation support.
-
-Playlists may have a free-text description. The description is primarily for `/admin`; the phone game UI need not show it.
-
-`/admin` must support playlist deletion.
-
-At game start, snapshot at least:
+Playlist names are limited to 32 characters, and a playlist may carry a
+free-text description. On selection in the lobby, WST snapshots:
 
 ```text
 playlist_id
@@ -373,7 +358,7 @@ Allowed characters:
 - apostrophe `'`;
 - period `.`.
 
-Suggested maximum:
+Maximum after normalization:
 
 ```text
 24 characters
@@ -407,6 +392,12 @@ Automatic reconnect uses the recognized browser's current player. A same-game
 reconnect preserves the membership, name, score, and any still-assigned role.
 A new connection must establish its own audio capability and does not change
 a preparation-target or playback-client snapshot.
+
+If the remembered name is reserved in a later game, the browser returns to
+ordinary name entry with that name prefilled. A browser without a current
+membership can confirm an available name and then join with a fresh,
+zero-score membership. The browser remembers the confirmed name for future
+connections. The reservation and score of the existing member stay intact.
 
 **Change Player** explicitly retires the current membership during the lobby or
 between songs. The outgoing player stays on the scoreboard, disconnected,
@@ -510,8 +501,8 @@ output confirmation.
 Playlist requirements:
 
 - exactly one playlist selected and already prepared;
-- the prepared deck contains at least one entry eligible for the current
-  playback duration.
+- the prepared deck contains at least one available entry eligible for the
+  current playback duration.
 
 `Start Game`:
 
@@ -520,10 +511,11 @@ Playlist requirements:
 3. locks the selected playlist permanently for this game;
 4. records `started_at`;
 5. enters `ROUND_COMPLETE`, whose ordinary entry scan may consume leading
-   duration-ineligible entries.
+   duration-ineligible or unavailable entries.
 
-If every prepared entry is duration-ineligible, Start Game is rejected and the
-game remains in `LOBBY` with its playlist and pointer-zero deck intact.
+If every prepared entry is duration-ineligible or unavailable, Start Game is
+rejected and the game remains in `LOBBY` with its playlist and pointer-zero
+deck intact.
 
 ## 17. Deck Semantics
 
@@ -550,7 +542,11 @@ Skipped entries are consumed permanently and do not return even if settings late
 Deck exhaustion and game finalization are separate authoritative facts. The
 server establishes exhaustion during `ROUND_COMPLETE` entry scanning, may wait
 there while final-round score correction remains available, and finalizes only
-when the connected Songmaster subsequently requests Play Song.
+when the connected Songmaster subsequently requests **Finish Game**.
+Saving a longer duration can also mark the remaining deck exhausted without
+consuming entries. Finish Game records those remaining duration skips before
+freezing the game. Shortening the duration before finishing can make an
+unconsumed entry playable again.
 
 ## 18. Game Settings
 
@@ -736,7 +732,10 @@ stateDiagram-v2
     FINISHED --> NO_GAME: L Close / Reset
 ```
 
-End Game and Songmaster disconnect/failover are global overlays and are intentionally omitted from this core diagram for clarity.
+End Game and Songmaster disconnect/failover are global overlays described
+below. Contestant playback-client loss can also return `PLAYING` to
+`ROUND_COMPLETE` outside this normal flow. The Mermaid diagram is the current
+reference. `docs/statemachine.svg` is the earlier A–L design sketch.
 
 ## 26. Transition Table A–L
 
@@ -771,7 +770,7 @@ Internal work:
 
 - establish/change local display identity;
 - restore browser token;
-- `/admin` remains independent.
+- present Create Game and the Scoring Guide to the connected player.
 
 Transition A actions:
 
@@ -826,9 +825,10 @@ Target: `ROUND_COMPLETE`.
 
 Meaning:
 
-> There is no active round. Everything about the previous round is final. On
-> state entry the system identifies the next playable entry or exhaustion; a
-> later settings change remains read-only until Play Song or Finish Game advances gameplay.
+> There is no active round. Previous awards are committed, and the latest
+> accepted buzz award can still be corrected while its window is open.
+> State entry finds the next playable entry or establishes exhaustion. Later
+> settings changes reassess eligibility without consuming entries.
 
 ### Entry actions
 
@@ -837,7 +837,8 @@ On every entry:
 1. Leave the player-facing previous-song display unchanged.
 2. Examine the deck entry under the current deck pointer.
 3. If pointer is past the deck end, set `deck_exhausted = true` and stop.
-4. If current candidate is too short for current playback duration:
+4. If the current candidate is too short for the playback duration or its
+   media is unavailable:
    - record it as skipped with reason;
    - increment deck pointer;
    - repeat.
@@ -847,8 +848,8 @@ On every entry:
    - stop.
 
 After entry completes, either the deck is exhausted or the pointer identifies
-the next known duration-eligible candidate. A settings change may invalidate
-that fact without consuming anything. Eligible decks project Play Song and
+the next known playable candidate. A settings or filesystem change may
+invalidate that fact without consuming anything. Eligible decks project Play Song and
 exhausted decks project Finish Game. The authorized request reruns the scan
 before committing any new skips.
 An exhausted result remains in `ROUND_COMPLETE`; state entry never finalizes the
@@ -910,6 +911,8 @@ AND requester is the current connected Songmaster
 
 Actions:
 
+- apply remaining duration skips if exhaustion was established by settings
+  assessment;
 - close any remaining score-correction window;
 - set `end_reason = deck_exhausted`;
 - do not validate audio targets or create audio preparation work.
@@ -917,9 +920,11 @@ Actions:
 Invalid, stale, unauthorized, or disconnected requests do not take K and do not
 close the score-correction window.
 
-Play Song returns the immutable pending preparation. Finish Game returns
-finalization facts after the synchronous archive write. Transition K creates
-no preparation UUID or timer.
+Play Song returns the immutable pending preparation when it finds a playable
+candidate. If the scan exhausts the deck, the game stays in `ROUND_COMPLETE`
+with Finish Game available and any score-correction window still open. Finish
+Game returns finalization facts after the synchronous archive write.
+Exhaustion and transition K create no preparation UUID or timer.
 
 Target: `FINISHED`.
 
@@ -956,11 +961,10 @@ preparation when every target has reached a terminal status or when the
 application-owned preparation timeout expires. The initial timeout is five
 seconds.
 
-At evaluation, take transition E immediately if one or more targets are READY;
-only those READY targets become `playback_clients`. If none are READY, record
-that failure acknowledgement is pending and remain in `AUDIO_PREPARING`. A late
-response cannot change a finalized outcome. In particular, a late READY cannot
-resurrect a failure awaiting acknowledgement.
+At evaluation, take transition E if at least one READY target is still on its
+original preparation connection. Only those targets become `playback_clients`.
+With no such target, remain in `AUDIO_PREPARING` with failure acknowledgement
+pending. Late responses cannot change the finalized outcome.
 
 If a contestant connection is lost during preparation, its target remains
 pending unless a valid terminal response was already recorded. No response is
@@ -1121,8 +1125,8 @@ If the lost playback client is also the Songmaster, process the Songmaster-disco
 Songmaster playback-client loss is handled by the reconnect-grace overlay. Its
 normalization owns the one void, one deck advance, playback-timer retirement,
 and recovery process; the ordinary contestant playback-loss path does not run
-in parallel. Future notification work should tell clients that Songmaster loss
-discarded the song; no notification framework is introduced in this phase.
+in parallel. Recovery projections carry the interruption and round-voided facts
+for the production room to display.
 
 Connection loss outside `PLAYING` does not retroactively void a round:
 `AUDIO_PREPARING` still resolves through preparation responses/timeout,
@@ -1397,10 +1401,11 @@ editors in the game or admin UI. The player-facing **Restore Factory Defaults**
 action applies only to playback preferences and preserves all four values.
 
 **Create Game** snapshots the immutable server-run scoring rules for the
-lobby and every round, including provisional awards, corrections, and final
-history. A database edit during a server run has no effect until the next
-restart. Completed history retains its recorded base scores, multipliers, and
-awards.
+lobby and every round, including provisional awards and corrections.
+A database edit during a server run takes
+effect at the next restart. The archive stores the applied base score,
+multiplier, and award for each adjudicated round. The four installation
+configuration fields belong to the live game snapshot.
 
 ## 35. State: `FINISHED`
 
@@ -1548,8 +1553,9 @@ preparation-discarded flag, and voided-round identity when applicable. The
 normal `GameState` remains the normalized stable state. A completed recovery is
 retained separately as `last_songmaster_recovery_outcome`, including whether the
 incumbent returned, automatic failover occurred, or an indefinite suspension
-was resumed and which member became Songmaster. These facts are domain/application
-inspection data for future notifications, not a transport payload.
+was resumed and which member became Songmaster. Public projections expose safe
+recovery facts and public participant IDs. Private membership tokens stay on the
+server.
 
 The application-owned grace period is:
 
@@ -1791,7 +1797,8 @@ retry for the same UUID is harmless because its canonical hash matches. A UUID
 with different content raises a conflict and is never overwritten. Database
 failure is returned as an explicit operational error while the live game stays
 in `FINISHED`; `RetryCompletedGamePersistenceRequest` retries the retained
-snapshot. Close Game uses the controller's known-success guard, retrying the
+snapshot through the WebSocket API. The production UI retries through Close
+Game, which uses the controller's known-success guard and retries the
 idempotent save before transition L whenever no successful commit was observed,
 so failed history cannot be silently lost.
 
@@ -1805,8 +1812,10 @@ retention or deletion.
 Exact Decimal inputs—track duration snapshots, effective offsets, plateau,
 buzz time, and scoring multiplier—are stored as decimal text; awarded points
 remain authoritative integers. Migration upgrades preserve existing catalog and
-playlist rows and work for both fresh databases and databases at revision
-`0002_create_playlists`. Downgrade removes only the completed-history tables.
+playlist rows. FastAPI startup upgrades fresh or existing installations to
+Alembic head. Revision `0007_scoring_configuration` adds and seeds the scoring
+singleton without rewriting completed history. See Section 57 for the retained
+legacy playlist column.
 
 V1 still does not checkpoint an active game. A process failure before the
 atomic FINISHED transaction commits loses that active/in-process game; a
@@ -1837,8 +1846,8 @@ Preparation collection waits until every targeted client reports READY/FAILED or
 the five-second preparation timeout expires. The first READY response does not
 start playback while another target remains pending. If several clients are
 enabled and evaluation finds at least one READY target, that is sufficient to
-begin a V1 round. Only targets that are READY at evaluation belong to that
-round's `playback_clients`; FAILED and still-PENDING targets do not.
+begin a V1 round. Only READY targets still on their original preparation
+connection at evaluation belong to that round's `playback_clients`.
 
 With zero READY targets, the outcome becomes final but remains in
 `AUDIO_PREPARING` until the connected Songmaster acknowledges the failure. The
@@ -1973,7 +1982,8 @@ game scoring snapshot
 11. Normal `ROUND_COMPLETE` entry identifies the next duration-eligible
     candidate or exhaustion. A settings change may make the current pointer
     ineligible without consuming it; Play Song then performs the candidate scan
-    before transition C/K.
+    before transition C. Finish Game takes transition K separately and records
+    remaining skips if exhaustion came from settings assessment.
 12. Transition B is independent of audio preferences and availability.
     Transition C requires at least one valid audio target. Transition K does
     not require an audio target.
@@ -2008,7 +2018,9 @@ game scoring snapshot
 36. Unexpected Songmaster loss may invoke automatic failover.
 37. Unresolved rounds are voided on Songmaster loss.
 38. Provisional scoring is discarded on Songmaster loss.
-39. If Songmaster grace expires with zero connected players, the game is suspended in memory rather than ended; the first subsequently connected/joining player becomes Songmaster and resumes it.
+39. If Songmaster grace expires with no eligible connected players, the game
+    stays suspended in memory. The first eligible connection resumes the game
+    and takes the Songmaster role.
 40. The Songmaster remains authoritative through `FINISHED`; only the connected
     Songmaster may close/reset the finished session through transition L.
 41. Discard Game is legal in `LOBBY` and `ROUND_COMPLETE`, returns directly to
@@ -2045,8 +2057,7 @@ game scoring snapshot
 60. Revealed previous-song display survives `ROUND_COMPLETE`, preparation, and
     deck exhaustion; transition E alone replaces its position and hides the
     answer for the next actual round.
-61. The internal Python controller/domain results are not transport payloads;
-    future player-facing serialization must project only state-appropriate data.
+61. Player-facing DTOs project state-appropriate data from the controller.
 62. J uses the recorded BUZZ winner, trusted elapsed time, and frozen round
     settings to award points, consumes the played entry once, and enters normal
     `ROUND_COMPLETE` scanning within the same request.
@@ -2201,8 +2212,7 @@ provision TLS, accounts, OAuth, or an internet-security boundary.
 
 ### QR invitations on the LAN
 
-Install the locked environment with `uv sync --locked`. The server uses
-Segno to render an SVG QR code locally with at least medium error correction
+The server uses Segno to render an SVG QR code locally with medium error correction
 and a four-module quiet zone. The QR and the displayed joining address use
 the same normalized `WST_PUBLIC_URL`.
 
@@ -2226,6 +2236,36 @@ rounds. The QR opens the normal WST entry page, where a contestant connects
 and enters their player name. The address is public installation information
 and contains no player credential.
 
+### Development and verification
+
+Run from the repository root with the locked application and development
+dependencies.
+
+```bash
+uv sync --locked
+uv run --locked pytest
+node --test tests/js/*.test.mjs
+uv run --locked ruff check .
+git diff --check
+```
+
+The Python suite includes WebSocket and HTTP tests on ephemeral loopback ports.
+The browser suites use optional Playwright and its matching Firefox. The live
+suite requires FFmpeg with MP3 encoding.
+
+```bash
+uv run --locked --with playwright python -m playwright install firefox
+uv run --locked --with playwright python tests/browser/run_production_ui_regressions.py
+uv run --locked --with playwright python tests/browser/run_live_lifecycle.py
+```
+
+The production fixture covers desktop (1280×800) and touch-sized mobile
+(360×640) viewports. The live suite starts FastAPI on loopback with
+`.venv/bin/python` from the initial sync, migrates and seeds temporary SQLite,
+generates MP3 fixtures, and uses three Firefox contexts across a server
+restart. These suites leave the development database and playlists alone.
+Physical speaker verification requires an audible check on the intended device.
+
 ### 51.2 Endpoint, identity, and membership
 
 The primary endpoint is `/ws`. On acceptance the server sends an unsolicited
@@ -2241,7 +2281,10 @@ token receives a new server-issued token without an associated name.
 Production sends `resume_player` only for a recognized identity. The controller
 serializes that request with game changes and resolves the current game,
 resuming the same member or joining a fresh one through the ordinary join
-rules. With no active game, it leaves the player at Create Game.
+rules. A duplicate name on resume or join sends the browser back to
+`identify_player` and explicit Join Game. Identification can associate a new
+name only for a browser with no current membership. With no active game,
+resume leaves the player at Create Game.
 
 `create_game` and explicit `join_game` use the confirmed name. The diagnostic
 page can still provide the initial name in those commands. Its game-ID-scoped
@@ -2253,9 +2296,10 @@ in one controller step.
 
 After identity establishment, nonmember sockets receive coalesced
 `game_discovery` records derived from authoritative projection revisions. They
-contain only active/joinable status, lifecycle state, and the Songmaster display
-name. They expose no game UUID, browser token, playlist, score, song, or media
-capability data.
+contain active/joinable status, lifecycle state, and the Songmaster display
+name. With no active game, discovery also supplies the server-run Scoring
+Guide curve and base awards at example timing. Discovery carries no game UUID,
+browser token, playlist, player totals, song, or media capability data.
 
 After successful create, join, or reconnect, the socket is bound to that one
 game-local member token. Controller registration/replacement remains the
@@ -2325,7 +2369,7 @@ listener setting. Binary messages are rejected as invalid commands.
 
 ### 51.4 Supported operations
 
-The explicit Phase A operation table is:
+The current operation table is:
 
 ```text
 establish_identity
@@ -2343,17 +2387,20 @@ set_audio_preference
 set_game_settings
 set_audio_capability
 play_song
+finish_game
 audio_preparation_ready
 audio_preparation_failed
 acknowledge_audio_preparation_failure
 buzz
 reveal
+select_score
 accept_score
 correct_score
 end_game
 cancel_game
 close_game
 retry_completed_game_persistence
+transfer_songmaster
 ```
 
 The original application API combines scoring selection and score commit, so
@@ -2362,8 +2409,7 @@ or `neither`) for compatibility. Phase B additionally exposes `select_score`,
 which replaces the current projected provisional choice without committing it.
 `correct_score` uses the same choice values after transition J.
 
-Manual Songmaster transfer was deliberately not a Phase A network operation.
-Phase B adds `transfer_songmaster` with a public participant UUID. The
+`transfer_songmaster` carries a public participant UUID. The
 controller resolves that UUID inside the active game and delegates to the
 existing token-based authorized domain operation; the recipient's browser token
 is never exposed and the public UUID provides no membership proof.
@@ -2379,20 +2425,14 @@ playback position, and speed claims are not accepted. `GameController` captures
 the monotonic timestamp synchronously in `submit_request` before the buzz waits
 in the one global FIFO. The WebSocket layer introduces no second command queue.
 
-### 51.5 Privacy and Phase A limits
+### 51.5 Command response privacy
 
 Transport responses are hand-built primitive DTOs. They never serialize a
 `GameSession`, deck entry, active round, track reference, connection registry,
 or SQLAlchemy object. Pre-reveal results contain no artist, title, future deck
 contents, local media path, another member's browser token, or internal timing
-facts. Authorized Reveal changes domain state but Phase A still returns only
-bounded acknowledgement/state facts; answer delivery belongs to per-player
-Phase B projection.
-
-Phase A did not originally provide state broadcasts, media delivery, or audio
-control. Phase B subsequently added projections and notifications, and Phase C1
-adds the server-side media/control facilities specified below. Browser audio
-execution remains deferred to C2.
+facts. Reveal returns a bounded acknowledgement. Per-player state projections
+deliver the revealed answer.
 
 ## 52. Phase B Authoritative State Projection and Notifications
 
@@ -2456,8 +2496,10 @@ finished
 selected_playlist_ids
 selected_playlists
 settings
+scoring
 displayed_song
 current_round
+playback_elapsed_seconds (PLAYING only)
 recovery
 last_recovery_outcome
 end_reason
@@ -2616,12 +2658,6 @@ controller resolves it against current membership, then invokes the existing
 authority, target connection, legal state, and recovery suspension checks are
 unchanged.
 
-### 52.10 Remaining UI limits
-
-Phase B does not provide HTML/CSS/JavaScript UI, actual browser playback,
-multi-location synchronization, `/admin`, or history browsing. Phase C1 adds
-the server-side facilities below; C2 remains responsible for consuming them.
-
 ## 53. Phase C1 Authorized HTTP Music and Audio Control
 
 ### 53.1 Media capabilities and endpoint
@@ -2661,6 +2697,13 @@ must be nonempty and relative under both POSIX and Windows path rules. Absolute
 paths, drive-qualified paths, `..`, non-files, missing/unreadable files, and
 resolved symlinks outside the configured music root are rejected without
 placing filesystem or catalog details in the response.
+
+Playlist preparation uses the same containment check before inspecting an MP3.
+Missing files and paths that escape the root are excluded. In-root symlinks
+to readable MP3s are eligible. During a started game, the deck scan records
+`media_unavailable` with the original position and continues before issuing
+any audio preparation. The HTTP route checks the path again for each
+authorized request.
 
 Successful responses use `audio/mpeg`, `Accept-Ranges: bytes`, exact
 `Content-Length`, and standard `Content-Range` behavior. Single and multipart
@@ -2753,11 +2796,6 @@ bytes. It can inspect embedded ID3 metadata or infer the answer from the audio;
 opaque URLs do not provide cryptographic secrecy or DRM. Metadata stripping,
 transcoding, watermarking, and adversarial redistribution controls remain out
 of scope for this trusted-LAN V1.
-
-Phase C2 must implement browser preload/readiness, autoplay unlocking, offset
-seeking, actual Play/Stop behavior, and UI error reporting. C1 deliberately
-does not fabricate READY, execute JavaScript audio, or resynchronize playback
-after reconnect.
 
 ## 54. Phase C2 Browser Audio and Diagnostic Harness
 
@@ -2909,53 +2947,35 @@ Then:
 5. Press **Start Game**. Music output may still be off on every device.
 6. On any connected player device, press **Enable audio on this device** and
    confirm that the tone is audible and both preference and connection
-   capability become `true`. As Songmaster, press **Play Next / Finish**.
+   capability become `true`. As Songmaster, press **Play Song**.
    Observe `preparing` and `ready`; transition E then supplies Play and the
    authorized MP3 should begin at the projected effective offset.
 7. Press **Buzz** while eligible to exercise authoritative Stop immediately, or
    let the configured interval expire to observe server Stop/local failsafe.
    Reveal and the basic score buttons can complete the round if desired.
 
-Automated tests use controllable media and socket fakes and require no sound
-hardware. They do not prove audible playback. Phase C2 was not manually verified
-against a physical audio device as part of automated implementation.
+### 54.7 Browser compatibility
 
-### 54.7 Compatibility and remaining UI work
-
-The implementation targets current Firefox and Chromium browsers with ES
-modules, `HTMLAudioElement`, Blob/Object URL support for the confirmation tone,
-Promises, and ordinary media events. Readiness event timing and buffering remain
-browser/network dependent, and LAN clients still have no sample-accurate shared
-start. Safari/iOS behavior and background-tab/device-route changes have not yet
-been physically verified. A successful confirmation tone cannot guarantee that
-a later MP3 or output-device change will work; every track still has to prepare.
-
-Phase C2 provided the diagnostic browser rather than the production game
-views. The production lobby, gameplay, and scoreboard are described in
-Sections 57 and 58. History browsing, additional Songmaster controls, and
-broader browser/device usability testing remain future work.
+The implementation uses ES modules, `HTMLAudioElement`, and ordinary media
+events. Readiness and buffering vary by browser and network. LAN playback
+has no sample-accurate shared start. The speaker check verifies the current
+output path. Every mystery track still has to prepare independently, and
+backgrounding a tab or changing the device route can affect playback.
 
 ## 55. Phase D2.1 Production Connection UI and Notification Foundation
 
 ### 55.1 Production route and visual foundation
 
-`GET /` now serves the first production, phone-first interface. It uses a warm
-dark palette, a narrow mobile composition, large touch targets, safe-area
-padding, and responsive behavior down through a 360×640 viewport. The shared
-design tokens use deep olive charcoal `#171812` for the background, warm
-charcoal `#202119` and `#292A20` for surfaces, cream `#F5F0DF` for primary text,
-muted warm gray `#B1AA98` for secondary text, amber-gold `#F3B84B` for actions
-and Songmaster identity, and bronze-gray `#4A4635` for borders. Semantic status
-colors are separate and exact: OK/Connected is green `#22C55E`, Warning is
-yellow `#FACC15`, and Error is red `#EF4444`. Status indicators receive no
-amber overlay, and every status retains a text label.
-The page is intentionally not a compressed desktop dashboard. The existing
-`GET /audio-test` developer harness and its mystery-song audio path remain
-unchanged.
+`GET /` serves the phone-first production interface with royal-blue surfaces,
+bright gold actions, large touch targets, and safe-area padding. The layout
+supports a 360×640 viewport. The shared design tokens live in
+`production.css`; semantic status colors are green for connected/ready,
+yellow for warning, and red for error. `GET /audio-test` serves the developer
+harness with the same mystery-song audio protocol.
 
-The initial production page in D2.1 exposed explicit server connection,
-Create or Join selection, and an initial participant lobby. Later increments
-extend those views. Dynamic content is assigned with `textContent`.
+Production uses projected state to render entry, lobby, gameplay, and final
+results. Dynamic participant names and song details are assigned with
+`textContent`.
 
 ### 55.2 Connection, discovery, and membership
 
@@ -2964,10 +2984,13 @@ a reload. The player explicitly clicks **Connect to Game**. An unexpected
 socket loss after connecting still uses the bounded automatic reconnect path.
 
 A recognized browser goes directly to **Create Game** if there is no active
-game, resumes its current membership if already in the game, or automatically
-joins a different active game as a new contestant. A retained finished game
-accepts its existing members only. Another player's reserved name is never
-merged into a recognized browser's membership.
+game, or resumes its current membership if already in the game. A browser
+that previously entered a game can automatically join a different active
+game as a new contestant if its current name is free. A retained finished
+game accepts only its existing members. If the current name is reserved by
+someone else in a later game, the ordinary name-entry screen opens with the
+remembered name prefilled. After confirming an available name, the player
+can use **Join Game**.
 
 An unrecognized browser must confirm its display name. The field is editable
 and prefilled with the last-used local name when available. Once confirmed,
@@ -3031,13 +3054,6 @@ inside the notification subsystem and cannot reject or roll back connection or
 membership work. The page shows a small **Try sound again** action which resumes
 audio in a fresh gesture and retries only the last requested notification.
 
-### 55.4 Deferred production work
-
-D2.1 deferred playlist selection, settings changes, music-output enablement,
-gameplay, and additional Songmaster controls to later increments. The
-diagnostic page was the integration surface for the Phase C2 mystery-song
-player until production took on Prepare/Play/Stop.
-
 ## 56. Phase D3c Prepared Deck and Eligibility Contract
 
 `set_game_settings` is a current-connection client request on the controller's
@@ -3054,12 +3070,11 @@ existing serialized FIFO. Its payload is:
 All three configured values are supplied together. Offset and duration are
 strict JSON integers; booleans, strings, fractional values, and undeclared
 fields are malformed. Offset must be non-negative, duration must be positive,
-and plateau must be a finite JSON number from 0 through 100 inclusive. The
-authoritative V1 specification does not define an additional numerical maximum
-for offset or duration, so D3a does not invent one and in particular does not
-adopt the previously discussed 600-second limit. The browser rejects whole
-seconds it cannot send exactly in JSON. The server validates remembered and
-factory playback preferences using the same domain rules. Offset never
+and plateau must be a finite JSON number from 0 through 100 inclusive. Whole
+seconds must fit in the finite double range used by browser projections and
+playback clocks. The production editor also requires integers within
+JavaScript's safe integer range. The server validates remembered and factory
+playback preferences using the same domain rules. Offset never
 determines duration eligibility and transition C retains the adaptive effective
 offset calculation.
 
@@ -3102,8 +3117,8 @@ Playlist selection follows the same assessment after it atomically prepares a
 new deck. Persistent resolution, structural media validation, deduplication,
 shuffle, and eligibility assessment all finish before the prior selection is
 replaced. A construction failure therefore leaves the prior selection and deck
-unchanged. Start Game uses this exact deck without another resolution or
-shuffle and is unavailable when the assessment reports zero eligible entries.
+unchanged. Start Game uses this exact deck without rebuilding or shuffling it.
+It requires a duration-eligible track whose media is still available.
 
 ## 57. Phase D3b Production Lobby and Game Setup
 
@@ -3173,8 +3188,7 @@ Songmaster assignment, manual transfer, and disconnect recovery leave audio
 preferences and target selection independent of the role. Target selection
 still requires a connected, enabled, capable membership.
 
-For D3b acceptance testing, the four packaged notification WAV files are
-temporary diagnostic tones with an intentionally countable mapping:
+The four packaged notification WAV files use countable tones:
 
 ```text
 connected.wav    1 beep
@@ -3185,23 +3199,17 @@ audio-ready.wav  4 beeps
 
 Each beep is approximately 200 milliseconds of a comfortable midrange tone,
 with gentle attack/release, and adjacent beeps are separated by approximately
-150 milliseconds of silence. The canonical filenames, notification-event
-assignments, WAV packaging, and separate playback architectures remain
-unchanged. These diagnostic assets will later be replaced by more pleasant
-notification sounds or spoken announcements.
+150 milliseconds of silence. The files ship with v0.1.0.
 
 Songmaster-only lobby actions include Start Game, confirmed Discard Game, and
 confirmed transfer to a connected participant through that participant's
 public game-local ID. The setup view uses projected allowed operations and
-still relies on server rejection as final authority. D3b originally also gated
-the lobby Start Game button on confirmation of the Songmaster's output.
-Sections 16.3 and 22 supersede that gate. Lobby readiness follows the prepared
-playlist's eligibility and the authorized Start Game operation. Audio
-readiness indicators describe output availability for playback.
+still relies on server rejection as final authority. Lobby readiness follows
+the prepared playlist's eligibility and the authorized Start Game operation.
+Audio readiness indicators describe output availability for playback.
 
-D3b used a temporary "Game started" view. The production D4 screen now enters
-`ROUND_COMPLETE` with **Ready for First Song** and the shared scoreboard. Any
-connected player can use **Controls** to enable and confirm music output
+Start Game enters `ROUND_COMPLETE` with **Ready for First Song** and the shared
+scoreboard. Any connected player can use **Controls** to enable and confirm music output
 there. The Songmaster can then use **Play Song** with their own output off.
 
 The **Discard This Game?** confirmation explains that the current game and
@@ -3227,10 +3235,6 @@ Disabled buttons keep their muted styling. The discard confirmation uses a
 royal-blue fill with a gold border and lettering for its destructive action.
 The passive music-output pill uses a warning triangle for **Check Needed**
 and a circle with a check mark for **Ready**.
-
-With Playwright and its Firefox browser installed, run
-`python tests/browser/run_production_ui_regressions.py` for the 1280×800
-and 360×640 browser checks.
 
 Informational and successful action notifications remain visible for ten
 seconds and then dismiss automatically. Error notifications remain persistent
@@ -3279,7 +3283,7 @@ zero points. The room shows the completed song at its original deck position
 with its outcome and the committed scoreboard. Candidate scanning follows
 normal `ROUND_COMPLETE` entry rules. The next playback or exhausted-deck
 finalization requires an explicit Songmaster action. Audio preparation
-failures remain skips under transition D.
+failures become skips when the Songmaster acknowledges them under transition D.
 
 Snapshots reconstruct the pending or completed display for reconnecting
 contestants. Songmaster controls reflect current recipient permissions.
@@ -3290,20 +3294,19 @@ Every player can open **Scoring Guide** from the information button beside
 **Players and Scores**. In the connected room before a game exists, the entry
 screen opens the same guide using the server-run scoring rules and example
 playback timing of 30 seconds and a 10% plateau. The read-only dialog lists
-the four base awards and illustrates the configured maximum plateau and linear
-ramp to 1×. In a game, it uses projected playback timing. For 37 seconds and
-a 10% plateau, the guide displays 3.70s of plateau and 33.30s of ramp. During
-playback the same rules describe the live curve, with an elapsed-time marker,
-current multiplier, and time remaining. The available points shown for
-Artist, Title, and Both use server-derived cutoffs from the authoritative
-Decimal calculation. Close, Escape, and tapping outside dismiss the guide
-and return focus to its opener while that control is visible.
+the four base awards and graphs the configured multiplier over the projected
+timing. At 100% plateau, the multiplier stays at its maximum for the entire
+interval. For 37 seconds and a 10% plateau, the guide displays 3.70s of plateau
+and 33.30s of ramp. Close, Escape, and tapping outside dismiss the guide and
+return focus to its opener while that control is visible.
 
-The Royal Blue and Bright Gold production stylesheet and JavaScript module
-graph originally used revision `v=19`. Production HTML is served with
-`Cache-Control: no-store`. The favicon and diagnostic WAV revision `v=1`
-retain their established asset URLs.
-
+The live graph accompanies **Buzz In!** for eligible players during
+`PLAYING`. It uses the snapshotted round timing and the server's elapsed
+sample at WebSocket delivery. The browser advances the marker, multiplier,
+and time remaining with its local monotonic clock. The Artist, Title, and Both
+point previews use server-derived cutoffs from the authoritative Decimal
+calculation. The displayed timing is advisory. The server's buzz receipt
+timestamp governs eligibility and the eventual award.
 
 ## 59. Phase D4e Game Completion and Final Standings
 
@@ -3334,7 +3337,5 @@ repeated projections, and all-zero finishes do not replay the celebration.
 `winner-cheer.wav` is an original 2.8-second synthetic crowd clip created
 for this project from generated noise, layered pitched crowd calls, and
 irregular clap transients. No source recordings or samples were used. The
-clip can be redistributed with the application. Production HTML retains
-`Cache-Control: no-store` and the production CSS and module graph use
-`v=22`. The favicon, four diagnostic WAV files at `v=1`, and Scoring Guide
-reference image are unchanged.
+clip can be redistributed with the application. Production HTML uses
+`Cache-Control: no-store`. See Section 55.2 for static asset versioning.

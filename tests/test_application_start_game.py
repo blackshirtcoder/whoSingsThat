@@ -231,6 +231,37 @@ def test_uses_current_inspected_duration_without_updating_stored_duration(
     assert get_playlist_tracks(database, playlist_id) == before_members
 
 
+def test_playlist_resolution_keeps_in_root_media_and_excludes_missing_or_escaped_media(
+    catalog_database: tuple[Engine, Path],
+) -> None:
+    database, music_root = catalog_database
+    regular = music_root / "Artist - Regular.mp3"
+    outside = music_root.parent / "Artist - Outside.mp3"
+    for track in (regular, outside):
+        write_test_mp3(track, frame_count=1_500)
+    (music_root / "Artist - Alias.mp3").symlink_to(regular)
+    (music_root / "Artist - Escape.mp3").symlink_to(outside)
+    regular_id, alias_id, escape_id, missing_id = [
+        import_track(database, f"Artist - {name}.mp3")
+        for name in ("Regular", "Alias", "Escape", "Missing")
+    ]
+    playlist_id = catalog_playlist(
+        database, "Mixed paths", [regular_id, alias_id, escape_id, missing_id]
+    )
+
+    resolution = resolve_selected_playlists(database, music_root, [playlist_id])
+
+    (playlist,) = resolution.resolved_playlists
+    assert {track.track_id for track in playlist.tracks} == {regular_id, alias_id}
+    assert {item.track_id: item.reason for item in resolution.exclusions} == {
+        escape_id: TrackExclusionReason.INVALID_RELATIVE_PATH,
+        missing_id: TrackExclusionReason.FILE_MISSING,
+    }
+    assert "leaves the configured root" in next(
+        item.detail for item in resolution.exclusions if item.track_id == escape_id
+    )
+
+
 @pytest.mark.parametrize("duration", [None, 0.0, float("nan")])
 def test_valid_media_without_usable_duration_is_excluded(
     catalog_database: tuple[Engine, Path],
@@ -456,6 +487,7 @@ async def test_retained_playlist_prepares_the_next_lobby_deck_and_ignores_legacy
 ) -> None:
     database, music_root = catalog_database
     path = "Rock/A - Song.mp3"
+    write_test_mp3(music_root / path, frame_count=10)
     playlist_id = catalog_playlist(database, "Classic Rock", [import_track(database, path)])
     durations = {path: 180}
     controller = GameController(database, music_root, inspect_media=inspector(durations))

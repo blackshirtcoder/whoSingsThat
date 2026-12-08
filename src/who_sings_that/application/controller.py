@@ -121,6 +121,7 @@ from .start_game import (
     MediaInspector,
     NoStructurallyEligibleTracksError,
     SelectedPlaylistNotFoundError,
+    is_track_available,
     resolve_selected_playlists,
     select_persistent_playlist,
     start_prepared_game,
@@ -303,7 +304,8 @@ class GameController:
             )
         if game_engine is None:
             game_engine = GameEngine(
-                scoring_configuration=load_scoring_configuration(database_engine)
+                scoring_configuration=load_scoring_configuration(database_engine),
+                track_is_available=partial(is_track_available, database_engine, music_root),
             )
         self._game_engine = game_engine
         self._database_engine = database_engine
@@ -784,16 +786,26 @@ class GameController:
             return game
         if isinstance(message, IdentifyPlayerRequest):
             existing = self._browser_players.get(message.browser_token)
-            player = self._player_for_entry(message.browser_token, message.display_name)
+            game = self._game_engine.active_game
+            if (
+                game is not None
+                and message.browser_token in game.active_membership_by_browser
+            ):
+                player = self._player_for_entry(message.browser_token, message.display_name)
+                return player.display_name
+
+            display_name = normalize_player_name(message.display_name)
+            if game is not None:
+                evaluation = self._game_engine.evaluate_player_name(
+                    message.browser_token, display_name
+                )
+                if evaluation.member_browser_token is not None:
+                    raise DuplicatePlayerNameError("display_name is already reserved")
             if existing is None:
-                if self._game_engine.active_game is not None:
-                    evaluation = self._game_engine.evaluate_player_name(
-                        message.browser_token, player.display_name
-                    )
-                    if evaluation.member_browser_token is not None:
-                        raise DuplicatePlayerNameError("display_name is already reserved")
-                self._browser_players[message.browser_token] = player
-            return player.display_name
+                self._browser_players[message.browser_token] = _BrowserPlayer(display_name)
+            else:
+                existing.display_name = display_name
+            return display_name
         if isinstance(message, EvaluatePlayerNameRequest):
             return self._game_engine.evaluate_player_name(
                 message.browser_token,
@@ -891,10 +903,11 @@ class GameController:
         if isinstance(message, PlaySongRequest):
             self._require_target_game(message.game_session_id)
             result = self._game_engine.play_song(message.requesting_browser_token)
-            self._schedule_preparation_timeout(
-                message.game_session_id,
-                result.preparation_id,
-            )
+            if result is not None:
+                self._schedule_preparation_timeout(
+                    message.game_session_id,
+                    result.preparation_id,
+                )
             return result
         if isinstance(message, FinishGameRequest):
             self._require_target_game(message.game_session_id)

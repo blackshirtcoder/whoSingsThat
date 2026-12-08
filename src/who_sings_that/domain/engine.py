@@ -9,6 +9,7 @@ from enum import Enum
 from math import isfinite
 from numbers import Real
 from random import shuffle as random_shuffle
+from sys import float_info
 from time import monotonic
 from uuid import UUID, uuid4
 
@@ -315,6 +316,7 @@ class GameEngine:
         recovery_id_factory: Callable[[], UUID] | None = None,
         participant_id_factory: Callable[[], UUID] | None = None,
         shuffle: Shuffle | None = None,
+        track_is_available: Callable[[int], bool] | None = None,
     ) -> None:
         self._scoring_configuration = scoring_configuration
         self._installation_defaults = self.validate_game_settings(
@@ -345,6 +347,7 @@ class GameEngine:
         )
         self._issued_public_participant_ids: set[UUID] = set()
         self._shuffle = shuffle if shuffle is not None else random_shuffle
+        self._track_is_available = track_is_available
         self._state = GameState.NO_GAME
         self._active_game: GameSession | None = None
         self._enter_state(GameState.NO_GAME)
@@ -581,14 +584,15 @@ class GameEngine:
             raise NoPlaylistSelectedError(
                 "a prepared playlist deck is required before Start Game"
             )
-        assessment = assess_remaining_deck_eligibility(
+        selection = select_deck_candidate(
             deck,
             game.deck_pointer,
             game.settings.playback_duration_seconds,
+            track_is_available=self._track_is_available,
         )
-        if assessment.eligible_entries == 0:
+        if selection.exhausted:
             raise StartGameNotAllowedError(
-                "Start Game requires at least one duration-eligible deck entry"
+                "Start Game requires at least one playable deck entry"
             )
         started_at = self._clock()
         self._validate_prepared_start(
@@ -793,6 +797,11 @@ class GameEngine:
             raise InvalidGameSettingsError(
                 "playback_duration_seconds must be a positive integer"
             )
+        # Browser projections and playback clocks represent seconds as doubles.
+        if max(offset, duration) > float_info.max:
+            raise InvalidGameSettingsError(
+                "playback offset and duration must be representable as finite numbers"
+            )
         if isinstance(plateau, bool) or not isinstance(plateau, (int, float, Decimal)):
             raise InvalidGameSettingsError(
                 "speed_bonus_plateau_percent must be numeric"
@@ -866,7 +875,7 @@ class GameEngine:
             raise
         return member
 
-    def play_song(self, requesting_browser_token: str) -> PendingAudioPreparation:
+    def play_song(self, requesting_browser_token: str) -> PendingAudioPreparation | None:
         """Apply transition C when a candidate is available."""
 
         self._reject_if_songmaster_recovery_active("Play Song")
@@ -893,11 +902,7 @@ class GameEngine:
         deck = game.deck
         if deck is None:
             raise DomainInvariantError("Play Song requires an established deck")
-        selection = select_deck_candidate(
-            deck, game.deck_pointer, game.settings.playback_duration_seconds
-        )
-        deck_entry = selection.candidate
-        if deck_entry is None:
+        if game.deck_exhausted:
             raise PlaySongNotAllowedError("Use Finish Game when the deck is exhausted")
         audio_targets = frozenset(
             member.browser_token
@@ -909,6 +914,19 @@ class GameEngine:
                 "Play Song requires at least one connected, enabled browser "
                 "with usable audio"
             )
+
+        selection = select_deck_candidate(
+            deck,
+            game.deck_pointer,
+            game.settings.playback_duration_seconds,
+            track_is_available=self._track_is_available,
+        )
+        deck_entry = selection.candidate
+        if deck_entry is None:
+            # Media can become unavailable while waiting in ROUND_COMPLETE.
+            # Keep this state and its score-correction window for Finish Game.
+            self._apply_deck_selection(game, selection)
+            return None
 
         try:
             effective_offset = calculate_effective_playback_offset(
@@ -2692,6 +2710,7 @@ class GameEngine:
             game.deck,
             game.deck_pointer,
             game.settings.playback_duration_seconds,
+            track_is_available=self._track_is_available,
         )
         self._apply_deck_selection(game, selection)
 
@@ -2703,7 +2722,11 @@ class GameEngine:
             SkippedDeckEntry(
                 original_position=entry.original_position,
                 track_id=entry.track.track_id,
-                reason=DeckSkipReason.DURATION_INELIGIBLE,
+                reason=(
+                    DeckSkipReason.MEDIA_UNAVAILABLE
+                    if entry.original_position in selection.unavailable_positions
+                    else DeckSkipReason.DURATION_INELIGIBLE
+                ),
                 configured_playback_offset_seconds=(
                     game.settings.playback_offset_seconds
                 ),
@@ -3500,6 +3523,7 @@ class GameEngine:
             if skipped.reason not in {
                 DeckSkipReason.DURATION_INELIGIBLE,
                 DeckSkipReason.AUDIO_PREPARATION_FAILED,
+                DeckSkipReason.MEDIA_UNAVAILABLE,
             }:
                 raise DomainInvariantError("skipped entry reason is not supported")
             skipped_positions.add(skipped.original_position)

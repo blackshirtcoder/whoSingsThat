@@ -307,8 +307,53 @@ def main() -> None:
             browser = playwright.firefox.launch()
             try:
                 run(browser, root, port)
+                with server(root, port) as url:
+                    check_cross_game_name_collision(browser, url)
             finally:
                 browser.close()
+
+
+def check_cross_game_name_collision(browser: Browser, url: str) -> None:
+    original = browser.new_page(viewport={"width": 360, "height": 640})
+    current = browser.new_page(viewport={"width": 1280, "height": 800})
+    try:
+        original.goto(url)
+        connect(original)
+        identify(original, "Alex")
+        button(original, "Create Game").click()
+        button(original, "End Game").click()
+        original.locator("#confirm-action").click()
+        button(original, "Close Game").click()
+        token = original.evaluate("localStorage.getItem('wst.browserToken.v1')")
+        original.reload()
+
+        current.goto(url)
+        connect(current)
+        identify(current, "Alex")
+        button(current, "Create Game").click()
+        connect(original)
+        expect(original.get_by_role("heading", name="Enter Your Player Name")).to_be_visible()
+        expect(original.locator("#display-name")).to_have_value("Alex")
+        expect(original.locator("#error")).to_have_text("That display name is already in use.")
+        button(original, "Continue").click()
+        expect(original.locator("#error")).to_be_visible()
+        identify(original, "Alecks")
+        button(original, "Join Game").click()
+        expect(original.get_by_role("heading", name="Game Lobby")).to_be_visible()
+        alecks = current.locator("#participant-list .participant").filter(has_text="Alecks")
+        expect(alecks.locator(".participant-score")).to_have_text("0 pts")
+        expect(button(current, "End Game")).to_be_visible()
+        expect(button(original, "End Game")).to_be_hidden()
+        assert original.evaluate("localStorage.getItem('wst.browserToken.v1')") == token
+        assert original.evaluate("localStorage.getItem('wst.lastPlayerName.v1')") == "Alecks"
+        original.reload()
+        connect(original)
+        expect(original.get_by_role("heading", name="Game Lobby")).to_be_visible()
+        expect(alecks).to_have_count(1)
+        print("PASS live Firefox cross-game name collision and rejoin")
+    finally:
+        original.close()
+        current.close()
 
 
 if __name__ == "__main__":

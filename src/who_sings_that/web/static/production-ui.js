@@ -1,9 +1,9 @@
-import { AudioCommandRouter } from "./audio-protocol.js?v=24";
-import { BrowserAudioPlayer } from "./audio-player.js?v=24";
-import { MusicOutputWorkflow } from "./music-output.js?v=24";
-import { NotificationSoundManager } from "./notification-sounds.js?v=24";
-import { drawScoringGraph, LiveScoring } from "./scoring-graph.js?v=24";
-import { CommandError, WstSocketClient } from "./socket-client.js?v=24";
+import { AudioCommandRouter } from "./audio-protocol.js?v=25";
+import { BrowserAudioPlayer } from "./audio-player.js?v=25";
+import { MusicOutputWorkflow } from "./music-output.js?v=25";
+import { NotificationSoundManager } from "./notification-sounds.js?v=25";
+import { drawScoringGraph, LiveScoring } from "./scoring-graph.js?v=25";
+import { CommandError, WstSocketClient } from "./socket-client.js?v=25";
 
 const ACTION_SOUNDS = Object.freeze({
   connect: "connected",

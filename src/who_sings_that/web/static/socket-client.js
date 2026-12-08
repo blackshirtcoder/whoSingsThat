@@ -213,6 +213,11 @@ export class WstSocketClient {
           message.error?.code ?? "command_failed",
           message.error?.message ?? "The server rejected the command.",
         );
+        if (this.resumeCurrentPlayer && error.code === "duplicate_player_name"
+          && ["join_game", "resume_player"].includes(pending.type)) {
+          // Use editable name entry while keeping the remembered name as its prefill.
+          this.playerName = null;
+        }
         pending.reject(error);
       }
       return;

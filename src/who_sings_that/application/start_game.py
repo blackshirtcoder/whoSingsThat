@@ -14,11 +14,16 @@ from stat import S_ISDIR
 from sqlalchemy import Engine
 
 from who_sings_that.catalog import MediaStatus, TrackMetadata, extract_track_metadata
+from who_sings_that.catalog.media_paths import (
+    resolve_music_path,
+    resolve_readable_music_file,
+)
 from who_sings_that.database import (
     PlaylistNotFoundError,
     StoredTrack,
     get_playlist_by_id,
     get_playlist_tracks,
+    get_track_by_id,
 )
 from who_sings_that.domain import (
     EligibilityWarning,
@@ -223,6 +228,23 @@ def start_prepared_game(
     return StartGameResult(game_engine.start_game(requesting_browser_token))
 
 
+def is_track_available(
+    database_engine: Engine,
+    music_root: str | PathLike[str],
+    track_id: int,
+) -> bool:
+    """Check current filesystem availability of a track in the locked deck."""
+
+    track = get_track_by_id(database_engine, track_id)
+    if track is None:
+        return False
+    try:
+        resolve_readable_music_file(music_root, track.relative_path)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 def _validated_music_root(music_root: str | PathLike[str]) -> Path:
     root = Path(music_root)
     if not root.is_absolute():
@@ -317,6 +339,8 @@ def _resolve_candidate(
         )
 
     try:
+        # The MP3 inspector reports missing files and other media diagnostics.
+        resolve_music_path(music_root, track.relative_path, strict=False)
         inspected = inspect_media(music_root, track.relative_path)
     except ValueError as error:
         return _CandidateResult(

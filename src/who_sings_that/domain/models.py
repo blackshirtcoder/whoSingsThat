@@ -34,6 +34,7 @@ class DeckSkipReason(Enum):
     """Permanent reasons that a structural deck entry was not played."""
 
     DURATION_INELIGIBLE = "duration_ineligible"
+    MEDIA_UNAVAILABLE = "media_unavailable"
     AUDIO_PREPARATION_FAILED = "audio_preparation_failed"
 
 

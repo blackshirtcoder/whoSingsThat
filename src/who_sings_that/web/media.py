@@ -1,9 +1,5 @@
 """Private HTTP delivery of catalog media authorized by opaque capabilities."""
 
-import os
-from pathlib import Path, PurePosixPath, PureWindowsPath
-from stat import S_ISREG
-
 from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
@@ -14,6 +10,7 @@ from starlette.responses import (
 )
 
 from who_sings_that.application import MediaCapabilityUnavailable
+from who_sings_that.catalog.media_paths import resolve_readable_music_file
 from who_sings_that.database import get_track_by_id
 
 _PROTECTED_HEADERS = {
@@ -43,7 +40,7 @@ async def media_response(request: Request, opaque_capability: str):
         return _unavailable_response()
     try:
         path, stat_result = await run_in_threadpool(
-            _resolve_protected_media,
+            resolve_readable_music_file,
             music_root,
             track.relative_path,
         )
@@ -76,44 +73,6 @@ async def media_response(request: Request, opaque_capability: str):
         headers=_PROTECTED_HEADERS,
         stat_result=stat_result,
     )
-
-
-def _resolve_protected_media(
-    music_root: str | os.PathLike[str],
-    relative_path: str,
-) -> tuple[Path, os.stat_result]:
-    """Resolve a catalog path without permitting traversal or symlink escape."""
-
-    if (
-        not isinstance(relative_path, str)
-        or not relative_path
-        or "\x00" in relative_path
-    ):
-        raise ValueError("invalid catalog media path")
-    posix = PurePosixPath(relative_path)
-    windows = PureWindowsPath(relative_path)
-    if (
-        posix.is_absolute()
-        or windows.is_absolute()
-        or windows.drive
-        or ".." in posix.parts
-        or ".." in windows.parts
-        or posix == PurePosixPath(".")
-    ):
-        raise ValueError("invalid catalog media path")
-
-    root = Path(music_root).resolve(strict=True)
-    candidate = (root / Path(*posix.parts)).resolve(strict=True)
-    try:
-        candidate.relative_to(root)
-    except ValueError as error:
-        raise ValueError("catalog media leaves the configured root") from error
-    stat_result = candidate.stat()
-    if not S_ISREG(stat_result.st_mode) or not os.access(candidate, os.R_OK):
-        raise OSError("catalog media is not a readable regular file")
-    with candidate.open("rb"):
-        pass
-    return candidate, stat_result
 
 
 def _unavailable_response() -> JSONResponse:

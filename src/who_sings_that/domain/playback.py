@@ -1,5 +1,6 @@
 """Pure playback eligibility and deck-candidate selection."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
@@ -13,10 +14,11 @@ class DeckCandidateSelection:
     deck_pointer: int
     skipped_entries: tuple[DeckEntry, ...]
     candidate: DeckEntry | None
+    unavailable_positions: frozenset[int] = frozenset()
 
     @property
     def exhausted(self) -> bool:
-        """Return whether no duration-eligible candidate remains."""
+        """Return whether no eligible candidate remains."""
 
         return self.candidate is None
 
@@ -90,8 +92,10 @@ def select_deck_candidate(
     deck: Deck,
     start_pointer: int,
     playback_duration_seconds: float | Decimal,
+    *,
+    track_is_available: Callable[[int], bool] | None = None,
 ) -> DeckCandidateSelection:
-    """Find the next duration-eligible entry without mutating authoritative state.
+    """Find the next eligible entry without mutating authoritative state.
 
     The returned pointer identifies the candidate when one is found, or equals
     ``len(deck)`` when the remaining deck is exhausted. Entries before
@@ -105,23 +109,23 @@ def select_deck_candidate(
 
     playback_duration = _playback_duration(playback_duration_seconds)
     skipped_entries: list[DeckEntry] = []
+    unavailable_positions: set[int] = set()
     pointer = start_pointer
 
     while pointer < len(deck):
         entry = deck[pointer]
         if _track_duration(entry.track) >= playback_duration:
-            return DeckCandidateSelection(
-                deck_pointer=pointer,
-                skipped_entries=tuple(skipped_entries),
-                candidate=entry,
-            )
+            if track_is_available is None or track_is_available(entry.track.track_id):
+                break
+            unavailable_positions.add(entry.original_position)
         skipped_entries.append(entry)
         pointer += 1
 
     return DeckCandidateSelection(
         deck_pointer=pointer,
         skipped_entries=tuple(skipped_entries),
-        candidate=None,
+        candidate=deck[pointer] if pointer < len(deck) else None,
+        unavailable_positions=frozenset(unavailable_positions),
     )
 
 

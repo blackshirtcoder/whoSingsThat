@@ -49,6 +49,7 @@ def test_migration_seeds_both_rows_and_preserves_custom_values(tmp_path: Path) -
 @pytest.mark.parametrize("corrupt", [
     "DELETE FROM playback_preferences",
     "UPDATE playback_preferences SET playback_duration_seconds = '0'",
+    "UPDATE playback_preferences SET playback_duration_seconds = '1' || printf('%0310d', 0)",
     "UPDATE playback_preferences SET speed_bonus_plateau_percent = 'NaN'",
     "UPDATE playback_preferences SET playback_offset_seconds = '3.5'",
 ])

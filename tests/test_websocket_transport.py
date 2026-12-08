@@ -31,6 +31,7 @@ from who_sings_that.database import (
     list_completed_games,
 )
 from who_sings_that.domain import (
+    DeckSkipReason,
     GameEndReason,
     GameState,
     HistoricalDeckOutcome,
@@ -275,6 +276,10 @@ def _add_secret_playlist(
                 media_status=MediaStatus.VALID,
             )
         )
+    for track in metadata:
+        path = server.app.state.settings.music_root / track.relative_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch(exist_ok=True)
     tracks = import_tracks(
         engine,
         metadata,
@@ -485,6 +490,18 @@ async def test_handshake_identity_and_protocol_rejections_keep_socket_usable(
         await websocket.send("{")
         malformed = json.loads(await websocket.recv())
         assert malformed["error"]["code"] == "invalid_command"
+        await websocket.send("[" * 1500 + "0" + "]" * 1500)
+        too_deep = json.loads(await websocket.recv())
+        assert too_deep["error"]["code"] == "invalid_command"
+        await websocket.send(json.dumps({
+            "version": 1,
+            "request_id": "\ud800",
+            "type": "establish_identity",
+            "payload": {},
+        }))
+        invalid_id = json.loads(await websocket.recv())
+        assert invalid_id["request_id"] is None
+        assert invalid_id["error"]["code"] == "invalid_command"
         token = await _identity(websocket)
         assert len(token) >= 16
 
@@ -513,6 +530,16 @@ async def test_authoritative_settings_protocol_permissions_warning_and_broadcast
     songmaster, contestant, *_ = await _create_two_player_game(running_server)
     try:
         initial = await _next_state_after(contestant, state="lobby")
+        unrepresentable = await _command(
+            songmaster,
+            "set_game_settings",
+            {
+                "playback_offset_seconds": 0,
+                "playback_duration_seconds": 10**310,
+                "speed_bonus_plateau_percent": 10,
+            },
+        )
+        assert unrepresentable["error"]["code"] == "invalid_command"
         unauthorized = await _command(
             contestant,
             "set_game_settings",
@@ -1148,6 +1175,13 @@ async def test_authorized_media_range_and_audio_control_lifecycle(
             unknown = await client.get("/media/not-a-capability")
             assert unknown.status_code == 404
 
+            media_path.unlink()
+            outside = media_path.parents[2] / "outside.mp3"
+            outside.write_bytes(b"outside content")
+            media_path.symlink_to(outside)
+            forbidden = await client.get(payload["media_url"])
+            assert forbidden.status_code == 404
+            assert forbidden.json() == {"detail": "Media is unavailable."}
             media_path.unlink()
             missing = await client.get(payload["media_url"])
             assert missing.status_code == 404
@@ -2673,3 +2707,167 @@ async def test_runtime_identity_routes_new_and_returning_players_across_games(
         await host.close()
         await walt.close()
         await windows.close()
+
+
+@pytest.mark.asyncio
+async def test_recognized_browser_can_choose_a_new_name_after_cross_game_collision(
+    running_server: RunningServer,
+) -> None:
+    original, _ = await _connect(running_server)
+    current, _ = await _connect(running_server)
+    engine = running_server.controllers[0].game_engine
+    try:
+        original_token = await _identity(original)
+        first = (await _command(original, "create_game", {"display_name": "Alex"}))["result"]
+        first_scope = {"game_session_id": first["game_session_id"]}
+        assert (await _command(original, "end_game", first_scope))["ok"]
+        assert (await _command(original, "close_game", first_scope))["ok"]
+        await original.close()
+
+        current_token = await _identity(current)
+        second = (await _command(current, "create_game", {"display_name": "Alex"}))["result"]
+        assert current_token != original_token
+        assert second["game_session_id"] != first["game_session_id"]
+        round_id, _ = await _start_playing_round(running_server, current)
+        assert (await _command(current, "buzz", {"round_id": round_id}))["ok"]
+        assert (await _command(current, "reveal", {"round_id": round_id}))["ok"]
+        assert (await _command(current, "accept_score", {
+            "round_id": round_id, "scoring_choice": "both",
+        }))["ok"]
+        game = engine.active_game
+        alex = game.songmaster
+        points = alex.committed_score
+        assert points > 0
+
+        await current.close()
+        current, _ = await _connect(running_server)
+        assert await _identity(current, current_token) == current_token
+        resumed = (await _command(current, "resume_player"))["result"]
+        assert resumed == {**second, "state": "round_complete"}
+        assert game.songmaster is alex
+        assert alex.committed_score == points
+
+        original, _ = await _connect(running_server)
+        assert await _identity(original, original_token) == original_token
+        assert (await _command(original, "resume_player"))["error"]["code"] == "duplicate_player_name"
+        assert (await _command(original, "reconnect", {
+            "game_session_id": second["game_session_id"],
+        }))["error"]["code"] == "invalid_membership"
+        assert (await _command(original, "change_player", {
+            "display_name": "Alecks",
+        }))["error"]["code"] == "membership_required"
+        assert (await _command(original, "identify_player", {
+            "display_name": "  aLEX  ",
+        }))["error"]["code"] == "duplicate_player_name"
+        assert (await _command(original, "identify_player", {
+            "display_name": "Alecks!",
+        }))["error"]["code"] == "invalid_command"
+        assert len(game.members) == 1
+
+        identified = await _command(original, "identify_player", {"display_name": " Alecks "})
+        assert identified["result"] == {"display_name": "Alecks"}
+        assert len(game.members) == 1
+        joined = (await _command(original, "join_game"))["result"]
+        alecks = game.members[original_token]
+        assert joined["public_participant_id"] == str(alecks.public_participant_id)
+        assert joined["public_participant_id"] not in {
+            first["public_participant_id"], second["public_participant_id"]
+        }
+        assert alecks.committed_score == 0
+        assert joined["is_songmaster"] is False
+        assert (await _command(original, "end_game", {
+            "game_session_id": second["game_session_id"],
+        }))["error"]["code"] == "not_songmaster"
+        assert (await _command(original, "identify_player", {
+            "display_name": "Another",
+        }))["error"]["code"] == "player_switch_not_allowed"
+        assert game.songmaster is game.members[current_token] is alex
+        assert alex.connected
+        assert alex.committed_score == points
+    finally:
+        await original.close()
+        await current.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("file_change", ["before_first_play", "during_round", "after_round"])
+async def test_play_song_rechecks_media_in_the_locked_deck(
+    running_server: RunningServer, file_change: str,
+) -> None:
+    host, guest, _, _, game_id = await _create_two_player_game(running_server)
+    controller = running_server.controllers[0]
+    root = running_server.app.state.settings.music_root
+    outside = root.parent / "outside.mp3"
+    outside.touch()
+    try:
+        playlist_id = _add_secret_playlist(running_server, include_second_track=True)
+        assert (await _command(host, "select_playlist", {"playlist_id": playlist_id}))["ok"]
+        game = controller.game_engine.active_game
+        deck = game.deck
+        paths = [
+            root / "private" / f"{entry.track.artist} - {entry.track.title}.mp3"
+            for entry in deck
+        ]
+        first, second = paths
+        first.unlink()
+        first.symlink_to(outside)
+        second.unlink()
+        assert not (await _command(host, "start_game"))["ok"]
+        assert controller.game_engine.state is GameState.LOBBY
+        assert game.deck is deck
+        assert game.deck_pointer == 0
+        assert game.skipped_deck_entries == ()
+
+        first.unlink()
+        first.touch()
+        second.touch()
+        assert (await _command(host, "start_game"))["ok"]
+        assert (await _command(host, "set_audio_preference", {"audio_enabled": True}))["ok"]
+        assert (await _command(host, "set_audio_capability", {"browser_audio_usable": True}))["ok"]
+        if file_change == "before_first_play":
+            first.unlink()
+            first.symlink_to(outside)
+
+        played = await _command(host, "play_song")
+        assert played["ok"]
+        played_position = 2 if file_change == "before_first_play" else 1
+        assert game.pending_audio_preparation.deck_entry is deck[played_position - 1]
+        prepare = (await _next_unsolicited(host, message_type="prepare_audio"))["payload"]
+        assert (await _command(host, "audio_preparation_ready", {
+            "preparation_id": prepare["preparation_id"],
+        }))["ok"]
+        round_id = (await _next_state_after(host, state="playing"))["payload"]["current_round"]["round_id"]
+        assert (await _command(guest, "buzz", {"round_id": round_id}))["ok"]
+        assert (await _command(host, "reveal", {"round_id": round_id}))["ok"]
+        if file_change == "during_round":
+            second.unlink()
+            second.symlink_to(outside)
+        assert (await _command(host, "accept_score", {
+            "round_id": round_id, "scoring_choice": "both",
+        }))["ok"]
+
+        if file_change == "after_round":
+            assert not game.deck_exhausted
+            second.unlink()
+            exhausted = await _command(host, "play_song")
+            assert exhausted["result"] == {"accepted": True, "state": "round_complete"}
+
+        assert game.deck is deck
+        assert game.deck_pointer == len(deck)
+        assert game.deck_exhausted
+        assert [skip.reason for skip in game.skipped_deck_entries] == [DeckSkipReason.MEDIA_UNAVAILABLE]
+        skipped_position = 1 if file_change == "before_first_play" else 2
+        assert game.skipped_deck_entries[0].original_position == skipped_position
+        assert game.pending_audio_preparation is None
+        assert not controller.preparation_timeout_active
+        assert controller.game_engine.state is GameState.ROUND_COMPLETE
+        assert (await _command(host, "correct_score", {
+            "round_id": round_id, "scoring_choice": "artist",
+        }))["ok"]
+        assert (await _command(host, "finish_game", {"game_session_id": game_id}))["ok"]
+        history = get_completed_game_history(running_server.app.state.database_engine, UUID(game_id))
+        assert history.end_reason is GameEndReason.DECK_EXHAUSTED
+        assert history.deck_entries[skipped_position - 1].skip_reason is DeckSkipReason.MEDIA_UNAVAILABLE
+    finally:
+        await host.close()
+        await guest.close()

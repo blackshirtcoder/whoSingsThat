@@ -1,8 +1,8 @@
-import { NOTIFICATION_SOUND_FILES } from "./sound-assets.js?v=24";
+import { NOTIFICATION_SOUND_FILES } from "./sound-assets.js?v=25";
 
 const SOUND_PREFERENCE_KEY = "wst.uiSoundsEnabled.v1";
 
-export { NOTIFICATION_SOUND_FILES } from "./sound-assets.js?v=24";
+export { NOTIFICATION_SOUND_FILES } from "./sound-assets.js?v=25";
 
 /** Interface chimes only. It never receives or controls the mystery-song element. */
 export class NotificationSoundManager {
