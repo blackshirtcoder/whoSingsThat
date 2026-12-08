@@ -29,6 +29,7 @@ from who_sings_that.database.playback_preferences import (
     load_playback_preferences,
     save_remembered_playback_preferences,
 )
+from who_sings_that.database.scoring_configuration import load_scoring_configuration
 from who_sings_that.domain import (
     ActiveGameExistsError,
     ActiveRound,
@@ -300,7 +301,11 @@ class GameController:
             raise ValueError(
                 "media_capability_lifetime_seconds must be a positive finite number"
             )
-        self._game_engine = game_engine if game_engine is not None else GameEngine()
+        if game_engine is None:
+            game_engine = GameEngine(
+                scoring_configuration=load_scoring_configuration(database_engine)
+            )
+        self._game_engine = game_engine
         self._database_engine = database_engine
         self._music_root = music_root
         self._inspect_media = inspect_media

@@ -67,9 +67,12 @@ export function drawScoringGraph(svg, rules, plateauPercent) {
   const nodes = [];
   for (const multiplier of yLevels) {
     const y = graphY(rules, multiplier);
+    const label = `${multiplier}×`;
     nodes.push(reference(plot.left, y, plot.right, y));
     nodes.push(element("text", { x: plot.left - 6, y, "text-anchor": "end",
-      "dominant-baseline": "central", class: "scoring-multiplier-label" }, `${multiplier}×`));
+      "dominant-baseline": "central", class: "scoring-multiplier-label",
+      ...(label.length > 3 ? { textLength: 29, lengthAdjust: "spacingAndGlyphs" } : {}),
+    }, label));
   }
   const xLevels = [...new Set([start.x, plateauX, end.x])];
   for (const x of xLevels) nodes.push(reference(x, plot.top, x, plot.bottom));

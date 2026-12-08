@@ -747,6 +747,14 @@ async def test_public_discovery_tracks_game_role_play_and_closure(
             "joinable": False,
             "state": "no_game",
             "songmaster_display_name": None,
+            "scoring": {
+                "duration_seconds": 30,
+                "plateau_end_seconds": 3,
+                "minimum_multiplier": 1,
+                "maximum_multiplier": 3,
+                "timeout_multiplier": 1,
+                "base_points": {"artist": 20, "title": 20, "both": 60, "neither": 0},
+            },
         }
 
         created = await _command(alice, "create_game", {"display_name": "Alice"})

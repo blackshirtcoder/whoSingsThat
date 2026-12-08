@@ -236,7 +236,7 @@ def test_production_assets_share_a_version_throughout_the_module_graph(
     entrypoint = re.search(r'<script type="module" src="([^"]+)"', page.text)
     assert stylesheet and entrypoint
     version = urlsplit(stylesheet[1]).query
-    assert version == "v=23"
+    assert version == "v=24"
     assert client.get(stylesheet[1]).status_code == 200
 
     modules = [entrypoint[1]]

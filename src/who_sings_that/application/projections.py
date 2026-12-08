@@ -255,6 +255,7 @@ def build_authoritative_projection(
                 active_round.playback_duration_seconds,
                 active_round.speed_bonus_plateau_percent / 100,
                 termination.buzz_elapsed_seconds,
+                game.scoring_configuration,
             )
 
     participants = tuple(
@@ -341,10 +342,10 @@ def build_authoritative_projection(
     playback = active_playback if active_playback is not None else game.settings
     duration = playback.playback_duration_seconds
     plateau_fraction = playback.speed_bonus_plateau_percent / 100
-    scoring = scoring_curve(duration, plateau_fraction)
+    scoring = scoring_curve(duration, plateau_fraction, game.scoring_configuration)
     # Warm the preview cache during preparation so calculation does not delay Play.
     if state in {GameState.AUDIO_PREPARING, GameState.PLAYING}:
-        point_drops = scoring_point_drops(duration, plateau_fraction)
+        point_drops = scoring_point_drops(duration, plateau_fraction, game.scoring_configuration)
         if active_playback is not None:
             round_status["point_drops"] = point_drops
     standings = tuple(

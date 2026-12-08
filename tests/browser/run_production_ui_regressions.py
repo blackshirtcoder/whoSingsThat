@@ -2,13 +2,20 @@
 
 import json
 import re
+from decimal import Decimal
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from math import inf, nextafter
 from pathlib import Path
 from threading import Thread
 
 from playwright.sync_api import Browser, Page, WebSocketRoute, expect, sync_playwright
+
+from who_sings_that.domain.scoring import (
+    DEFAULT_SCORING_CONFIGURATION,
+    ScoringConfiguration,
+    scoring_curve,
+    scoring_point_drops,
+)
 
 
 class FixtureHandler(SimpleHTTPRequestHandler):
@@ -100,7 +107,9 @@ def check_invitation(page: Page, url: str) -> None:
     expect(results).to_have_class("pass")
 
 
-def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> None:
+def check_gameplay(
+    browser: Browser, origin: str, width: int, height: int, configuration: ScoringConfiguration
+) -> None:
     page = browser.new_page(
         viewport={"width": width, "height": height}, has_touch=width == 360
     )
@@ -126,20 +135,14 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     long_name = "W" * 23 + "w"
     socket: WebSocketRoute
 
+    maximum = configuration.maximum_score_multiplier
+    bases = [configuration.artist_base_score, configuration.title_base_score, configuration.both_base_score]
+
     def project(message_type: str) -> None:
-        plateau_end = duration * plateau / 100
-        base_points = {"artist": 20, "title": 20, "both": 60, "neither": 0}
-        point_drops = {
-            choice: {
-                "initial_points": 3 * base,
-                "drop_times": [
-                    nextafter(plateau_end + (duration - plateau_end) * step / (2 * base), inf)
-                    for step in range(2 * base)
-                ] if plateau < 100 else [],
-            }
-            for choice, base in base_points.items()
-            if base
-        }
+        fraction = Decimal(str(plateau)) / 100
+        point_drops = (
+            scoring_point_drops(duration, fraction, configuration) if phase == "playing" else None
+        )
         socket.send(
             json.dumps(
                 {
@@ -157,14 +160,7 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
                             "playback_duration_seconds": duration,
                             "speed_bonus_plateau_percent": str(plateau),
                         },
-                        "scoring": {
-                            "duration_seconds": duration,
-                            "plateau_end_seconds": plateau_end,
-                            "minimum_multiplier": 1,
-                            "maximum_multiplier": 3,
-                            "timeout_multiplier": 3 if plateau == 100 else 1,
-                            "base_points": base_points,
-                        },
+                        "scoring": scoring_curve(duration, fraction, configuration),
                         "playback_elapsed_seconds": playback_elapsed,
                         "scoreboard_order": ["host"]
                         if solo
@@ -201,7 +197,7 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
                             "has_played_song": displayed_song is not None,
                             "preparation_id": "sample-preparation",
                             "round_id": "actual-round",
-                            "point_drops": point_drops if phase == "playing" else None,
+                            "point_drops": point_drops,
                             "termination_reason": termination_reason,
                             "buzzer_public_participant_id": "host"
                             if termination_reason == "buzz"
@@ -309,6 +305,14 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
                     "request_id": None,
                     "payload": {"active": False, "state": "no_game", "game_session_id": "game"},
                 }))
+                route.send(json.dumps({
+                    "version": 1, "type": "game_discovery", "request_id": None,
+                    "payload": {
+                        "active_game_exists": False,
+                        "state": "no_game",
+                        "scoring": scoring_curve(30, Decimal("0.1"), configuration),
+                    },
+                }))
             elif operation == "reveal":
                 assert request["payload"] == {"round_id": "actual-round"}
                 response.update(ok=True, result={})
@@ -407,7 +411,7 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     expect(guide).to_be_visible()
     expect(close_guide).to_be_focused()
     expect(guide.locator("dt")).to_have_text(["Artist", "Title", "Both", "Neither"])
-    expect(guide.locator("dd")).to_have_text(["20", "20", "60", "0"])
+    expect(guide.locator("dd")).to_have_text([str(base) for base in [*bases, 0]])
     expect(guide.get_by_text("Score = Base × Multiplier", exact=True)).to_be_visible()
     check_durations("3.00s", "27.00s")
     duration = 37
@@ -417,7 +421,7 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     expect(diagram).to_be_visible()
     assert diagram.bounding_box()["width"] >= 250
     multiplier_labels = diagram.locator(".scoring-multiplier-label")
-    expect(multiplier_labels).to_have_text(["3×", "1×"])
+    expect(multiplier_labels).to_have_text([f"{maximum.normalize()}×", "1×"])
     assert multiplier_labels.first.bounding_box()["height"] >= 16
     time_labels = diagram.locator(".scoring-time-label")
     guide_curve = diagram.locator(".scoring-curve-line")
@@ -644,7 +648,11 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     project("state_update")
     expect(buzzer).to_be_enabled()
     expect(live).to_be_visible()
-    expect(preview_values).to_have_text(["60", "60", "180", "3.00×", re.compile(r"\d+\.\ds")])
+    expect(preview_values).to_have_text([
+        *(str(int(base * maximum)) for base in bases),
+        f"{maximum:.2f}×",
+        re.compile(r"\d+\.\ds"),
+    ])
     expect(marker).to_be_visible()
     assert marker.evaluate("""async marker => {
         const x = Number(marker.getAttribute("cx"));
@@ -1014,6 +1022,13 @@ def check_gameplay(browser: Browser, origin: str, width: int, height: int) -> No
     assert commands == [*before_discard, "cancel_game"]
     expect(page.locator("#finished-view")).to_be_hidden()
     expect(page.locator(".confetti")).to_have_count(0)
+    idle_guide_button = page.get_by_role("button", name="Scoring Guide")
+    idle_guide_button.click()
+    expect(guide.locator("dd")).to_have_text([str(base) for base in [*bases, 0]])
+    expect(multiplier_labels).to_have_text([f"{maximum.normalize()}×", "1×"])
+    check_durations("3.00s", "27.00s")
+    close_guide.click()
+    expect(idle_guide_button).to_be_focused()
     page.close()
 
 
@@ -1229,10 +1244,17 @@ def main() -> None:
             with sync_playwright() as playwright:
                 browser = playwright.firefox.launch()
                 for width, height in [(1280, 800), (360, 640)]:
-                    check_gameplay(
-                        browser, f"http://127.0.0.1:{server.server_port}", width, height
-                    )
-                    print(f"PASS {width}×{height} Firefox (lobby and gameplay)")
+                    for configuration in (
+                        DEFAULT_SCORING_CONFIGURATION,
+                        ScoringConfiguration(11, 17, 43, Decimal("2.25")),
+                    ):
+                        check_gameplay(
+                            browser, f"http://127.0.0.1:{server.server_port}", width, height, configuration
+                        )
+                        print(
+                            f"PASS {width}×{height} Firefox "
+                            f"(lobby and gameplay, {configuration.maximum_score_multiplier}×)"
+                        )
                     check_final_results(
                         browser, f"http://127.0.0.1:{server.server_port}", width, height
                     )

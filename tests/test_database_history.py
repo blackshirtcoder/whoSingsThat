@@ -33,10 +33,16 @@ from who_sings_that.database import (
 from who_sings_that.database import migration as migration_module
 from who_sings_that.database.engine import sqlite_url
 from who_sings_that.database.models import CompletedGameRow, PlaylistRow, TrackRow
+from who_sings_that.database.playback_preferences import (
+    load_playback_preferences,
+    save_remembered_playback_preferences,
+)
+from who_sings_that.database.scoring_configuration import load_scoring_configuration
 from who_sings_that.domain import (
     CompletedGameHistory,
     DeckSkipReason,
     GameEndReason,
+    GameSettings,
     HistoricalDeckEntry,
     HistoricalDeckOutcome,
     HistoricalParticipant,
@@ -47,6 +53,7 @@ from who_sings_that.domain import (
     SelectedPlaylistSnapshot,
     SongmasterEventReason,
 )
+from who_sings_that.domain.scoring import DEFAULT_SCORING_CONFIGURATION
 
 GAME_ID = UUID("10000000-0000-4000-8000-000000000001")
 CREATED = datetime(2026, 11, 11, 10, 0, tzinfo=UTC)
@@ -372,6 +379,43 @@ def test_upgrade_from_previous_head_preserves_catalog_and_playlists(
     assert "completed_games" in inspect(upgraded).get_table_names()
     assert list_completed_games(upgraded) == ()
     upgraded.dispose()
+
+
+def test_scoring_migration_preserves_existing_installation(tmp_path: Path) -> None:
+    database_path = tmp_path / "from-0006.sqlite3"
+    upgrade_to_revision(database_path, "0006_remembered_playlist")
+    engine = create_sqlite_engine(database_path)
+    existing = history_snapshot()
+    playback = GameSettings(40, 35, Decimal("12.25"))
+    try:
+        tracks = import_tracks(engine, [
+            TrackMetadata(
+                relative_path=Path("Artist - Title.mp3"),
+                artist="Artist",
+                title="Title",
+                duration_seconds=180,
+                file_size_bytes=123,
+                metadata_source=MetadataSource.FILENAME,
+                metadata_status=MetadataStatus.COMPLETE,
+                media_status=MediaStatus.VALID,
+            )
+        ])
+        playlist = create_playlist(engine, "Existing Playlist")
+        add_tracks_to_playlist(engine, playlist.playlist_id, [tracks[0].track_id])
+        save_remembered_playback_preferences(engine, playback)
+        factory = load_playback_preferences(engine, "factory")
+        save_completed_game_history(engine, existing)
+
+        upgrade_database(database_path)
+
+        assert load_scoring_configuration(engine) == DEFAULT_SCORING_CONFIGURATION
+        assert load_playback_preferences(engine, "remembered") == playback
+        assert load_playback_preferences(engine, "factory") == factory
+        assert list_tracks(engine) == tracks
+        assert list_playlists(engine) == (replace(playlist, song_count=1),)
+        assert get_completed_game_history(engine, existing.game_session_id) == existing
+    finally:
+        engine.dispose()
 
 
 def test_history_migration_downgrade_removes_only_history_tables(

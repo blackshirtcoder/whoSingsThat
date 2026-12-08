@@ -11,7 +11,7 @@ from unicodedata import category, normalize
 from uuid import UUID, uuid4
 
 from .deck import Deck, DeckEntry, TrackReference
-from .scoring import ScoringChoice
+from .scoring import ScoringChoice, ScoringConfiguration
 
 MAX_PLAYER_NAME_LENGTH: Final = 24
 _ALLOWED_PLAYER_NAME_PUNCTUATION: Final = frozenset(" -_'.")
@@ -521,6 +521,7 @@ class GameSession:
     members: dict[str, GameMember]
     active_membership_by_browser: dict[str, str]
     songmaster_browser_token: str
+    scoring_configuration: ScoringConfiguration
     songmaster_recovery: SongmasterRecovery | None = None
     last_songmaster_recovery_outcome: SongmasterRecoveryOutcome | None = None
     songmaster_events: tuple[SongmasterEvent, ...] = ()

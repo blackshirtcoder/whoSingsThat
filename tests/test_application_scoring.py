@@ -1,4 +1,5 @@
 import asyncio
+from bisect import bisect_right
 from collections.abc import Iterator
 from dataclasses import fields
 from datetime import UTC, datetime, timedelta
@@ -7,20 +8,28 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
 from who_sings_that.application import (
     AcceptScoreRequest,
     AudioPreparationReadyEvent,
     BuzzRequest,
+    CloseGameRequest,
     CorrectScoreRequest,
+    CreateGameRequest,
     FinishGameRequest,
     GameController,
     PlaySongRequest,
     RevealRequest,
+    SelectProvisionalScoreRequest,
     StaleGameSessionError,
 )
-from who_sings_that.database import create_sqlite_engine, upgrade_database
+from who_sings_that.database import (
+    create_sqlite_engine,
+    get_completed_game_history,
+    upgrade_database,
+)
+from who_sings_that.database.scoring_configuration import load_scoring_configuration
 from who_sings_that.domain import (
     GameEngine,
     GameFinalizationResult,
@@ -39,6 +48,7 @@ from who_sings_that.domain.engine import (
     PlaySongNotAllowedError,
     UnauthorizedEndGameError,
 )
+from who_sings_that.domain.scoring import ScoringConfiguration
 
 GAME_ID = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 PLAYLIST_CREATED_AT = datetime(2025, 1, 2, 3, 4, tzinfo=UTC)
@@ -328,15 +338,26 @@ async def test_fifo_play_before_correction_makes_correction_stale(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("custom_scoring", [False, True])
 async def test_one_song_controller_cycle_corrects_then_explicitly_finalizes(
     controller_storage: tuple[Engine, Path],
+    custom_scoring: bool,
 ) -> None:
+    database, music_root = controller_storage
+    if custom_scoring:
+        with database.begin() as connection:
+            connection.execute(text("""
+                UPDATE scoring_configuration SET artist_base_score = '11',
+                    title_base_score = '17', both_base_score = '43', maximum_score_multiplier = '2'
+            """))
+    rules = load_scoring_configuration(database)
     monotonic_clock = MutableMonotonicClock()
     engine = GameEngine(
         GameSettings(
             playback_duration_seconds=30,
             speed_bonus_plateau_percent=Decimal(10),
         ),
+        scoring_configuration=rules,
         clock=AdvancingClock(),
         monotonic_clock=monotonic_clock,
         game_id_factory=lambda: GAME_ID,
@@ -371,6 +392,22 @@ async def test_one_song_controller_cycle_corrects_then_explicitly_finalizes(
     assert controller.preparation_timeout_active is False
     assert controller.playback_timeout_active is True
 
+    if custom_scoring:
+        playing = controller.latest_projection.public
+        assert playing.scoring["base_points"] == {"artist": 11, "title": 17, "both": 43, "neither": 0}
+        assert playing.scoring["maximum_multiplier"] == 2
+        assert playing.scoring["plateau_end_seconds"] == 3
+        artist_preview = playing.round_status["point_drops"]["artist"]
+        assert artist_preview["initial_points"] == 22
+        assert 22 - bisect_right(artist_preview["drop_times"], 8) == 19
+
+        # An out-of-band edit while playing must have no effect in this server run.
+        with database.begin() as connection:
+            connection.execute(text("""
+                UPDATE scoring_configuration SET artist_base_score = '7',
+                    title_base_score = '13', both_base_score = '65', maximum_score_multiplier = '4.25'
+            """))
+
     monotonic_clock.value = active_round.playback_started_monotonic + 8
     await controller.submit_request(
         BuzzRequest(
@@ -383,6 +420,13 @@ async def test_one_song_controller_cycle_corrects_then_explicitly_finalizes(
     await controller.submit_request(
         RevealRequest(GAME_ID, active_round.round_id, "songmaster-token")
     )
+    if custom_scoring:
+        await controller.submit_request(
+            SelectProvisionalScoreRequest(
+                GAME_ID, active_round.round_id, "songmaster-token", ScoringChoice.TITLE
+            )
+        )
+        assert controller.latest_projection.public.round_status["provisional_points"] == 30
     initial = await controller.submit_request(
         AcceptScoreRequest(
             GAME_ID,
@@ -397,6 +441,14 @@ async def test_one_song_controller_cycle_corrects_then_explicitly_finalizes(
     assert game.final_standings == ()
     assert game.scoring_correction_round_id == active_round.round_id
     assert controller.playback_timeout_active is False
+    if custom_scoring:
+        assert initial.awarded_points == 19
+        for choice, award in [(ScoringChoice.TITLE, 30), (ScoringChoice.NEITHER, 0)]:
+            changed = await controller.submit_request(
+                CorrectScoreRequest(GAME_ID, active_round.round_id, "songmaster-token", choice)
+            )
+            assert changed.awarded_points == award
+            assert game.members["winner-token"].committed_score == award
 
     with pytest.raises(StaleGameSessionError):
         await controller.submit_request(
@@ -444,7 +496,32 @@ async def test_one_song_controller_cycle_corrects_then_explicitly_finalizes(
             PlaySongRequest(GAME_ID, "songmaster-token")
         )
     assert controller.is_running is True
+    if custom_scoring:
+        assert corrected.awarded_points == 78
+        archive = get_completed_game_history(database, GAME_ID)
+        assert archive.deck_entries[0].scoring_multiplier == Decimal(2) - Decimal(5) / 27
+        assert archive.deck_entries[0].base_score == 43
+        assert archive.deck_entries[0].awarded_points == 78
+        await controller.submit_request(CloseGameRequest(GAME_ID, "songmaster-token"))
+        later_game = await controller.submit_request(
+            CreateGameRequest("later-token", "Later", "later-connection")
+        )
+        assert later_game.scoring_configuration == rules
     await controller.stop()
+
+    if custom_scoring:
+        restarted = GameController(database, music_root)
+        await restarted.start()
+        try:
+            restarted_game = await restarted.submit_request(
+                CreateGameRequest("restart-token", "Restarted", "restart-connection")
+            )
+            assert restarted_game.scoring_configuration == ScoringConfiguration(
+                7, 13, 65, Decimal("4.25")
+            )
+            assert get_completed_game_history(database, GAME_ID) == archive
+        finally:
+            await restarted.stop()
 
 
 @pytest.mark.asyncio

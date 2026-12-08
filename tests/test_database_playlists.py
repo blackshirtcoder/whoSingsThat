@@ -128,6 +128,7 @@ def test_playlist_migration_schema_constraints_and_indexes(tmp_path: Path) -> No
         "playback_preferences",
         "playlist_tracks",
         "playlists",
+        "scoring_configuration",
         "tracks",
     }
     assert {column["name"] for column in database_inspector.get_columns("playlists")} == {
@@ -186,7 +187,7 @@ def test_upgrade_from_track_only_schema_preserves_tracks_exactly(tmp_path: Path)
             text("SELECT * FROM tracks ORDER BY track_id")
         ).mappings().all()
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-            "0006_remembered_playlist"
+            "0007_scoring_configuration"
         )
     assert upgraded_rows == original_rows
     assert list_playlists(upgraded_engine) == ()

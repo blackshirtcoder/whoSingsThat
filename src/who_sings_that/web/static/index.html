@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#142B59">
     <title>Who Sings That?</title>
     <link rel="icon" href="/favicon.ico" type="image/vnd.microsoft.icon">
-    <link rel="stylesheet" href="/static/production.css?v=23">
+    <link rel="stylesheet" href="/static/production.css?v=24">
   </head>
   <body>
     <main class="app-shell">
@@ -33,6 +33,7 @@
           <p id="entry-eyebrow" class="eyebrow">Server Connected</p>
           <h1 id="entry-title">Finding the Room…</h1>
           <p id="entry-detail" class="lede">Checking the server’s current game.</p>
+          <button id="entry-scoring-guide-button" class="secondary-button compact-button" type="button" aria-haspopup="dialog" aria-controls="scoring-guide" hidden>Scoring Guide</button>
         </div>
         <form id="membership-form" class="action-card" hidden>
           <label id="display-name-label" for="display-name">Your Display Name</label>
@@ -343,6 +344,6 @@
 
     <audio id="mystery-audio" preload="auto" hidden></audio>
     <audio id="output-check-audio" preload="auto" hidden></audio>
-    <script type="module" src="/static/production.js?v=23"></script>
+    <script type="module" src="/static/production.js?v=24"></script>
   </body>
 </html>

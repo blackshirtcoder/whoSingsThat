@@ -63,8 +63,9 @@ from .playback import (
     select_deck_candidate,
 )
 from .scoring import (
-    BASE_SCORES,
+    DEFAULT_SCORING_CONFIGURATION,
     ScoringChoice,
+    ScoringConfiguration,
     calculate_points,
     exact_speed_multiplier,
 )
@@ -305,6 +306,7 @@ class GameEngine:
         self,
         installation_defaults: GameSettings | None = None,
         *,
+        scoring_configuration: ScoringConfiguration = DEFAULT_SCORING_CONFIGURATION,
         clock: Callable[[], datetime] | None = None,
         monotonic_clock: Callable[[], float] | None = None,
         game_id_factory: Callable[[], UUID] | None = None,
@@ -314,6 +316,7 @@ class GameEngine:
         participant_id_factory: Callable[[], UUID] | None = None,
         shuffle: Shuffle | None = None,
     ) -> None:
+        self._scoring_configuration = scoring_configuration
         self._installation_defaults = self.validate_game_settings(
             deepcopy(
                 installation_defaults
@@ -358,6 +361,12 @@ class GameEngine:
         """Return the active game, if one exists."""
 
         return self._active_game
+
+    @property
+    def scoring_configuration(self) -> ScoringConfiguration:
+        """Return the scoring rules loaded for this server run."""
+
+        return self._scoring_configuration
 
     def monotonic_time(self) -> float:
         """Return a validated timestamp from the authoritative timing clock.
@@ -406,6 +415,7 @@ class GameEngine:
         game = GameSession(
             game_session_id=self._game_id_factory(),
             created_at=created_at,
+            scoring_configuration=self.scoring_configuration,
             settings=(
                 deepcopy(self._installation_defaults)
                 if initial_settings is None
@@ -1422,6 +1432,7 @@ class GameEngine:
             active_round,
             elapsed,
             scoring_choice,
+            game.scoring_configuration,
         )
         completed = CompletedRound(
             active_round=active_round,
@@ -1482,7 +1493,9 @@ class GameEngine:
         if elapsed is None:  # pragma: no cover
             raise DomainInvariantError("SCORING requires trusted buzz timing")
         self._validate_state_invariants(GameState.SCORING)
-        points = self._calculate_round_points(active_round, elapsed, scoring_choice)
+        points = self._calculate_round_points(
+            active_round, elapsed, scoring_choice, game.scoring_configuration
+        )
         game.provisional_scoring_choice = scoring_choice
         self._validate_state_invariants(GameState.SCORING)
         return points
@@ -1542,6 +1555,7 @@ class GameEngine:
             completed.active_round,
             elapsed,
             scoring_choice,
+            game.scoring_configuration,
         )
         if (
             scoring_choice is completed.scoring_choice
@@ -1580,6 +1594,7 @@ class GameEngine:
         active_round: ActiveRound,
         elapsed_seconds: float,
         scoring_choice: ScoringChoice,
+        configuration: ScoringConfiguration,
     ) -> int:
         """Delegate award arithmetic to the pure scoring module."""
 
@@ -1589,6 +1604,7 @@ class GameEngine:
                 active_round.playback_duration_seconds,
                 active_round.speed_bonus_plateau_percent / 100,
                 elapsed_seconds,
+                configuration,
             )
         except (TypeError, ValueError) as error:  # immutable facts are invalid
             raise DomainInvariantError(
@@ -2921,6 +2937,7 @@ class GameEngine:
                         active.playback_duration_seconds,
                         active.speed_bonus_plateau_percent / 100,
                         elapsed,
+                        game.scoring_configuration,
                     )
                 )
                 deck_entries.append(
@@ -2948,7 +2965,9 @@ class GameEngine:
                         ),
                         scoring_multiplier=multiplier,
                         scoring_choice=choice,
-                        base_score=None if choice is None else BASE_SCORES[choice],
+                        base_score=(
+                            None if choice is None else game.scoring_configuration.base_score(choice)
+                        ),
                         awarded_points=completed.awarded_points,
                         answer_revealed=True,
                     )
@@ -3583,6 +3602,7 @@ class GameEngine:
                 active_round,
                 elapsed,
                 completed.scoring_choice,
+                game.scoring_configuration,
             )
             if completed.awarded_points != expected_points:
                 raise DomainInvariantError(

@@ -40,6 +40,21 @@ class PlaybackPreferenceRow(Base):
     playlist_id: Mapped[str | None] = mapped_column(Text, deferred=True)
 
 
+class ScoringConfigurationRow(Base):
+    """The installation's developer-managed scoring rules."""
+
+    __tablename__ = "scoring_configuration"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="ck_scoring_configuration_singleton"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    artist_base_score: Mapped[str] = mapped_column(Text)
+    title_base_score: Mapped[str] = mapped_column(Text)
+    both_base_score: Mapped[str] = mapped_column(Text)
+    maximum_score_multiplier: Mapped[str] = mapped_column(Text)
+
+
 class TrackRow(Base):
     """One persistent track and its last imported inspection results."""
 

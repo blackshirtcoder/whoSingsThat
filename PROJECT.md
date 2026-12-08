@@ -480,7 +480,8 @@ Scores, deck, and player identity are unaffected.
 
 Creating a game creates a game session, adds the creator as a game member, makes
 that player Songmaster, copies remembered playback preferences into game
-settings, and initializes scores. If the last playlist from this server run
+settings, captures the server-run scoring rules, and initializes scores. If
+the last playlist from this server run
 is usable, the lobby starts with that playlist selected and a prepared deck.
 Otherwise the selection is empty. The game enters `LOBBY` and waits for an
 explicit Start Game to lock the selection.
@@ -584,6 +585,11 @@ Settings may be changed in:
 They may not change during preparation, playback, reveal, or scoring.
 
 Each round snapshots the effective settings used for that round.
+
+**Restore Factory Defaults** reads only the factory playback row. Saving
+the restored values updates only the game's playback settings and the
+remembered playback row. Developer scoring configuration is stored separately
+and is excluded from both operations.
 
 ## 19. Remaining-Deck Eligibility Information
 
@@ -1313,20 +1319,9 @@ Target: `ROUND_COMPLETE`.
 
 ## 34. Scoring Rules
 
-Fixed V1 base scores:
-
-```text
-Artist only = 20
-Title only  = 20
-Both        = 60
-Neither     = 0
-```
-
-No negative scoring.
-
-Speed multiplier ranges from 3.0x to 1.0x.
-
-For duration `D`, plateau fraction `P`, and buzz elapsed time `t`:
+Artist, Title, and Both have independent developer-configured base scores.
+Neither always awards zero. For duration `D`, plateau fraction `P`, trusted
+buzz elapsed time `t`, and the game's configured maximum multiplier `M`:
 
 ```text
 plateau_end = P * D
@@ -1335,18 +1330,18 @@ plateau_end = P * D
 If `t <= plateau_end`:
 
 ```text
-multiplier = 3.0
+multiplier = M
 ```
 
 Otherwise:
 
 ```text
-multiplier = 3.0 - 2.0 * (t - plateau_end) / (D - plateau_end)
+multiplier = M - (M - 1) * (t - plateau_end) / (D - plateau_end)
 ```
 
-Clamp to `[1.0, 3.0]`.
+Clamp to `[1, M]`.
 
-If plateau is 100%, multiplier remains 3.0 for the entire interval.
+If plateau is 100%, the multiplier remains `M` for the entire interval.
 
 Final points:
 
@@ -1355,6 +1350,57 @@ points = truncate(base_score * multiplier)
 ```
 
 The software does not judge fuzzy correctness; the Songmaster/humans do.
+
+### 34.1 Developer scoring configuration
+
+Alembic revision `0007_scoring_configuration` creates the SQLite table
+`scoring_configuration` and seeds its single row, `id = 1`, on both clean
+installs and upgrades. Each of the four columns is required SQLite `TEXT`.
+
+| Column | Initial value | Accepted text |
+| --- | --- | --- |
+| `artist_base_score` | `'20'` | One to three ASCII digits representing an integer from 0 through 250 |
+| `title_base_score` | `'20'` | One to three ASCII digits representing an integer from 0 through 250 |
+| `both_base_score` | `'60'` | One to three ASCII digits representing an integer from 0 through 250 |
+| `maximum_score_multiplier` | `'3'` | One ASCII digit, optionally followed by a decimal point and one or two digits, with a value from 1 through 5 |
+
+Write plain text without signs, whitespace, scientific notation, or a
+multiplication symbol. WST parses the base scores as integers and the maximum
+as a `Decimal`. The upper bounds limit the number of exact cutoffs sent to
+browsers during playback. Malformed values or a missing row stop startup with
+a configuration error. The migration supplies initial values once.
+
+Stop WST, back up the SQLite database, then open the file configured by
+`WST_DATABASE_PATH`. Run WST once to apply the migration before editing a database
+that has yet to be upgraded. For the development database, for example, run
+`sqlite3 wst-development.sqlite3` from the project directory and enter:
+
+```sql
+.headers on
+.mode column
+SELECT * FROM scoring_configuration WHERE id = 1;
+
+BEGIN;
+UPDATE scoring_configuration
+SET artist_base_score = '11',
+    title_base_score = '17',
+    both_base_score = '43',
+    maximum_score_multiplier = '2'
+WHERE id = 1;
+SELECT * FROM scoring_configuration WHERE id = 1;
+COMMIT;
+```
+
+Use `ROLLBACK;` in place of `COMMIT;` if the inspected values are wrong.
+Restart WST to load and validate the edited values. There are no scoring
+editors in the game or admin UI. The player-facing **Restore Factory Defaults**
+action applies only to playback preferences and preserves all four values.
+
+**Create Game** snapshots the immutable server-run scoring rules for the
+lobby and every round, including provisional awards, corrections, and final
+history. A database edit during a server run has no effect until the next
+restart. Completed history retains its recorded base scores, multipliers, and
+awards.
 
 ## 35. State: `FINISHED`
 
@@ -1900,16 +1946,14 @@ Songmaster selects **Restore Factory Defaults**. Both rows initially use
 30 seconds, 30 seconds, and 10%. Songmaster reconnect grace defaults to 10
 seconds and the application-level audio preparation timeout to 5 seconds.
 
-Scoring constants:
+Developer scoring follows a separate lifetime (see Section 34.1).
 
 ```text
-Artist:  20
-Title:   20
-Both:    60
-Neither:  0
-
-max multiplier: 3.0x
-min multiplier: 1.0x
+SQLite scoring configuration
+        ↓ server startup
+immutable server-run scoring rules
+        ↓ Create Game
+game scoring snapshot
 ```
 
 ## 48. Important V1 Invariants
@@ -3243,13 +3287,17 @@ Songmaster interruption during an unresolved round still follows Section 37
 and can void that round, including discarding any provisional award.
 
 Every player can open **Scoring Guide** from the information button beside
-**Players and Scores**. The read-only dialog lists the four base awards and
-illustrates the 3× plateau and linear ramp to 1× with a schematic SVG. Its
-two-decimal duration labels use the accepted game settings in the state
-projection. For 37 seconds and a 10% plateau, the guide displays 3.70s of
-plateau and 33.30s of ramp. The server still truncates fractional points after
-applying the multiplier. Close, Escape, and tapping outside the dialog dismiss
-it and return focus to the information button while the scoreboard is visible.
+**Players and Scores**. In the connected room before a game exists, the entry
+screen opens the same guide using the server-run scoring rules and example
+playback timing of 30 seconds and a 10% plateau. The read-only dialog lists
+the four base awards and illustrates the configured maximum plateau and linear
+ramp to 1×. In a game, it uses projected playback timing. For 37 seconds and
+a 10% plateau, the guide displays 3.70s of plateau and 33.30s of ramp. During
+playback the same rules describe the live curve, with an elapsed-time marker,
+current multiplier, and time remaining. The available points shown for
+Artist, Title, and Both use server-derived cutoffs from the authoritative
+Decimal calculation. Close, Escape, and tapping outside dismiss the guide
+and return focus to its opener while that control is visible.
 
 The Royal Blue and Bright Gold production stylesheet and JavaScript module
 graph originally used revision `v=19`. Production HTML is served with

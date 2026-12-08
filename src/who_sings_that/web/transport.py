@@ -64,6 +64,7 @@ from who_sings_that.domain import (
     PendingAudioPreparation,
     ScoringChoice,
 )
+from who_sings_that.domain.scoring import scoring_curve
 
 from .protocol import (
     PAYLOAD_MODELS,
@@ -145,12 +146,12 @@ class _OutboundMailbox:
             self._state = record
         self._wake.set()
 
-    def put_discovery(self, update: AuthoritativeProjectionUpdate | None) -> None:
+    def put_discovery(self, message: dict[str, Any]) -> None:
         if self._closed:
             return
         self._discovery = _OutboundRecord(
             game_session_id=None,
-            message=_game_discovery_message(update),
+            message=message,
         )
         self._wake.set()
 
@@ -249,8 +250,9 @@ class TransportSession:
 class TransportConnections:
     """Minimal physical-socket map; gameplay membership stays in the controller."""
 
-    def __init__(self) -> None:
+    def __init__(self, idle_scoring: dict[str, Any]) -> None:
         self._lock = asyncio.Lock()
+        self._idle_scoring = idle_scoring
         self._sessions: dict[str, TransportSession] = {}
         self._current_memberships: dict[tuple[UUID, str], str] = {}
         self._current_browsers: dict[tuple[UUID, str], str] = {}
@@ -348,9 +350,10 @@ class TransportConnections:
 
         if not self._accepting:
             return
+        message = _game_discovery_message(update, self._idle_scoring)
         for session in self._sessions.values():
             if session.browser_token is not None and session.game_session_id is None:
-                session.mailbox.put_discovery(update)
+                session.mailbox.put_discovery(message)
 
     def publish_discovery_to(
         self,
@@ -362,7 +365,7 @@ class TransportConnections:
             and session.browser_token is not None
             and session.game_session_id is None
         ):
-            session.mailbox.put_discovery(update)
+            session.mailbox.put_discovery(_game_discovery_message(update, self._idle_scoring))
 
     def publish_audio(
         self,
@@ -461,7 +464,13 @@ class WebSocketTransport:
     def __init__(self, controller: GameController, max_message_bytes: int) -> None:
         self._controller = controller
         self._max_message_bytes = max_message_bytes
-        self.connections = TransportConnections()
+        playback = GameSettings()
+        idle_scoring = scoring_curve(
+            playback.playback_duration_seconds,
+            playback.speed_bonus_plateau_percent / 100,
+            controller.game_engine.scoring_configuration,
+        )
+        self.connections = TransportConnections(idle_scoring)
         self._controller.add_projection_listener(self._publish_projection_update)
         self._controller.add_audio_control_listener(self._publish_audio_control)
 
@@ -991,6 +1000,7 @@ def _membership_result(
 
 def _game_discovery_message(
     update: AuthoritativeProjectionUpdate | None,
+    idle_scoring: dict[str, Any],
 ) -> dict[str, Any]:
     public = None if update is None else update.public
     songmaster_name = None
@@ -1006,7 +1016,7 @@ def _game_discovery_message(
         )
         if songmaster is not None:
             songmaster_name = songmaster.display_name
-    payload = {
+    payload: dict[str, Any] = {
         "schema_version": 1,
         "revision": 0 if update is None else update.revision,
         "active_game_exists": public is not None,
@@ -1014,6 +1024,8 @@ def _game_discovery_message(
         "state": "no_game" if public is None else public.state.value,
         "songmaster_display_name": songmaster_name,
     }
+    if public is None:
+        payload["scoring"] = idle_scoring
     return {
         "version": PROTOCOL_VERSION,
         "request_id": None,

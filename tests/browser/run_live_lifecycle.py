@@ -121,8 +121,13 @@ def score_round(songmaster: Page, player: Page) -> None:
     button(player, "Buzz In!").click()
     expect(preview).to_be_hidden()
     button(songmaster, "Reveal Answer").click()
-    songmaster.get_by_role("radio", name="Both").check()
-    button(songmaster, "Accept Score").click()
+    both = songmaster.get_by_role("radio", name="Both")
+    both.click()
+    # The UI restores the previous choice while it waits for the server.
+    accept = button(songmaster, "Accept Score")
+    expect(accept).to_be_enabled()
+    expect(both).to_be_checked()
+    accept.click()
     expect(button(songmaster, "Play Song")).to_be_visible()
 
 

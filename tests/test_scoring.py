@@ -5,8 +5,9 @@ from math import inf, nextafter
 import pytest
 
 from who_sings_that.domain.scoring import (
-    BASE_SCORES,
+    DEFAULT_SCORING_CONFIGURATION,
     ScoringChoice,
+    ScoringConfiguration,
     calculate_points,
     scoring_curve,
     scoring_point_drops,
@@ -60,7 +61,39 @@ def test_scoring_preview_matches_every_authoritative_point_boundary(
     ],
 )
 def test_v1_base_scores(choice: ScoringChoice, base_score: int) -> None:
-    assert BASE_SCORES[choice] == base_score
+    assert DEFAULT_SCORING_CONFIGURATION.base_score(choice) == base_score
+
+
+@pytest.mark.parametrize("maximum", [Decimal(1), Decimal(2), Decimal("2.25")])
+@pytest.mark.parametrize("plateau", [Decimal(0), Decimal("0.2"), Decimal(1)])
+def test_configured_curve_and_cutoffs(maximum: Decimal, plateau: Decimal) -> None:
+    config = ScoringConfiguration(0, 13, 41, maximum)
+    duration = 20
+    end = maximum if plateau == 1 else Decimal(1)
+    assert scoring_curve(duration, plateau, config) == {
+        "duration_seconds": duration,
+        "plateau_end_seconds": float(duration * plateau),
+        "minimum_multiplier": 1,
+        "maximum_multiplier": float(maximum),
+        "timeout_multiplier": float(end),
+        "base_points": {"artist": 0, "title": 13, "both": 41, "neither": 0},
+    }
+    midpoint = (duration * plateau + duration) / 2
+    assert calculate_points(ScoringChoice.TITLE, duration, plateau, midpoint, config) == int(
+        13 * (maximum + end) / 2
+    )
+    assert calculate_points(ScoringChoice.BOTH, duration, plateau, midpoint, config) == int(
+        41 * (maximum + end) / 2
+    )
+    preview = scoring_point_drops(duration, plateau, config)
+    for choice, base in [(ScoringChoice.ARTIST, 0), (ScoringChoice.TITLE, 13), (ScoringChoice.BOTH, 41)]:
+        initial = preview[choice.value]["initial_points"]
+        drops = preview[choice.value]["drop_times"]
+        assert initial == int(base * maximum)
+        assert len(drops) == initial - int(base * end)
+        for index, drop in enumerate(drops):
+            assert calculate_points(choice, duration, plateau, nextafter(drop, -inf), config) == initial - index
+            assert calculate_points(choice, duration, plateau, drop, config) == initial - index - 1
 
 
 def test_multiplier_stays_at_maximum_through_plateau_boundary() -> None:

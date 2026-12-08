@@ -1,9 +1,9 @@
-import { AudioCommandRouter } from "./audio-protocol.js?v=23";
-import { BrowserAudioPlayer } from "./audio-player.js?v=23";
-import { MusicOutputWorkflow } from "./music-output.js?v=23";
-import { NotificationSoundManager } from "./notification-sounds.js?v=23";
-import { drawScoringGraph, LiveScoring } from "./scoring-graph.js?v=23";
-import { CommandError, WstSocketClient } from "./socket-client.js?v=23";
+import { AudioCommandRouter } from "./audio-protocol.js?v=24";
+import { BrowserAudioPlayer } from "./audio-player.js?v=24";
+import { MusicOutputWorkflow } from "./music-output.js?v=24";
+import { NotificationSoundManager } from "./notification-sounds.js?v=24";
+import { drawScoringGraph, LiveScoring } from "./scoring-graph.js?v=24";
+import { CommandError, WstSocketClient } from "./socket-client.js?v=24";
 
 const ACTION_SOUNDS = Object.freeze({
   connect: "connected",
@@ -563,10 +563,15 @@ export class ProductionApp {
     this.elements.inviteDialog.addEventListener("keydown", (event) => {
       if (event.key === "Tab") event.preventDefault();
     });
-    const { scoringGuideButton, scoringGuide } = this.elements;
-    scoringGuideButton.addEventListener("click", () => scoringGuide.showModal());
+    const { scoringGuideButton, entryScoringGuideButton, scoringGuide } = this.elements;
+    for (const button of [scoringGuideButton, entryScoringGuideButton]) {
+      button.addEventListener("click", () => {
+        this.guideOpener = button;
+        scoringGuide.showModal();
+      });
+    }
     scoringGuide.addEventListener("close", () => {
-      if (!scoringGuide.open && !this.elements.lobbyView.hidden) scoringGuideButton.focus();
+      if (!scoringGuide.open && this.guideOpener?.getClientRects().length) this.guideOpener.focus();
     });
     scoringGuide.addEventListener("keydown", (event) => {
       // Close is the dialog's only interactive control.
@@ -720,6 +725,9 @@ export class ProductionApp {
     const showingFinished = connected && !showingEntry && this.projection?.state === "finished";
     this.elements.finishedView.hidden = !showingFinished;
     this.elements.lobbyView.hidden = !connected || showingEntry || showingControls || showingFinished;
+    const idleScoring = showingEntry && !this.projection && this.discovery?.scoring;
+    this.elements.entryScoringGuideButton.hidden = !idleScoring;
+    if (idleScoring) this.renderScoringGuide(idleScoring);
     if (this.elements.lobbyView.hidden) {
       this.elements.buzz.disabled = true;
       this.liveScoring.render(false);
@@ -733,7 +741,7 @@ export class ProductionApp {
     else if (this.projection) this.renderRoom();
     this.renderOutputSheet();
     this.renderEligibilityWarning();
-    if (this.elements.scoringGuide.open && this.elements.lobbyView.hidden) {
+    if (this.elements.scoringGuide.open && !this.guideOpener?.getClientRects().length) {
       this.elements.scoringGuide.close();
     }
     if (this.elements.inviteDialog.open && (
@@ -987,7 +995,7 @@ export class ProductionApp {
     for (const value of scoringGuide.querySelectorAll("[data-guide-base]")) {
       value.textContent = rules.base_points[value.dataset.guideBase];
     }
-    drawScoringGraph(guideCurve, rules, plateauPercent);
+    drawScoringGraph(guideCurve, rules, plateauPercent ?? (plateau / duration) * 100);
   }
 
   renderScoring(gameplay) {
@@ -1808,6 +1816,7 @@ function collectElements(documentImpl) {
     lobbyToolbar: get("lobby-toolbar"), openControls: get("open-controls"),
     controlsView: get("controls-view"), backToGame: get("back-to-game"), songmasterControls: get("songmaster-controls"),
     scoringGuideButton: get("scoring-guide-button"), scoringGuide: get("scoring-guide"),
+    entryScoringGuideButton: get("entry-scoring-guide-button"),
     guideMultiplier: get("guide-multiplier"), guidePlateauDuration: get("guide-plateau-duration"),
     guideRampDuration: get("guide-ramp-duration"), guideCurve: get("guide-curve"),
     invitePlayers: get("invite-players"), inviteDialog: get("invite-dialog"),

@@ -59,24 +59,23 @@ def create_app(
     async def lifespan(application: FastAPI):
         upgrade_database(configured.database_path)
         database_engine = create_sqlite_engine(configured.database_path)
-        controller = build_controller(database_engine, configured)
-        transport = WebSocketTransport(
-            controller,
-            configured.max_websocket_message_bytes,
-        )
-        application.state.settings = configured
-        application.state.database_engine = database_engine
-        application.state.game_controller = controller
-        application.state.websocket_transport = transport
         try:
-            await controller.start()
-            yield
-        finally:
-            await transport.shutdown()
+            controller = build_controller(database_engine, configured)
+            transport = WebSocketTransport(controller, configured.max_websocket_message_bytes)
+            application.state.settings = configured
+            application.state.database_engine = database_engine
+            application.state.game_controller = controller
+            application.state.websocket_transport = transport
             try:
-                await controller.stop()
+                await controller.start()
+                yield
             finally:
-                database_engine.dispose()
+                try:
+                    await transport.shutdown()
+                finally:
+                    await controller.stop()
+        finally:
+            database_engine.dispose()
 
     application = FastAPI(title="Who Sings That?", lifespan=lifespan)
 
