@@ -288,11 +288,11 @@ Curated playlists should not be casually destroyed merely because directories we
 
 ## 10. Playlists
 
-In v0.1.0 a playlist is a named persistent set of direct catalog track
-references. A track may belong to any number of playlists. Playlist
-membership does not copy music files. The current database also supports
-storing direct references between playlists. Section 60 distinguishes the
-implemented persistence from planned composite editing and gameplay support.
+A playlist is a named persistent composition of direct catalog track references
+and live child playlist references. A track or child playlist may belong to any
+number of playlists. Playlist membership does not copy music files. Section 60
+describes composite resolution and editing in the Python database API and the
+planned gameplay integration.
 
 SQLite tables:
 
@@ -3362,22 +3362,21 @@ clip can be redistributed with the application. Production HTML uses
 
 ## 60. Administrative Playlist Design
 
-The persistence foundation and immediate reads are implemented as described in
-Section 60.1. Recursive resolution, full cycle prevention, composite editing,
-deletion-impact confirmation, gameplay integration, and the administrative API
-and UI remain planned. Existing gameplay contracts, including Sections 16–20,
-23, 42, and 48, continue to apply.
+The Python database API supports immediate reads, recursive resolution, draft
+inspection, and atomic composite editing with cycle prevention and optimistic
+concurrency. Gameplay integration, deletion-impact confirmation, administrative
+HTTP endpoints, and the editor UI remain planned. Existing gameplay contracts,
+including Sections 16–20, 23, 42, and 48, continue to apply.
 
 ### 60.1 Composite membership and persistence
 
 A playlist contains an unordered set of direct catalog track references and
 live references to other playlists. Multiple parents may include the same child.
-The planned composite editor will enforce an acyclic inclusion graph, with no
-arbitrary user-facing nesting depth limit. Planned resolved membership is the
-recursive union of direct and inherited tracks,
-deduplicated by stable track ID. A track may intentionally be both direct
-and inherited. Constituent edits affect every containing playlist on
-subsequent resolution. Inherited-track exclusions are outside scope.
+The database editing API enforces acyclic inclusions. Resolved membership is the
+union of direct and inherited tracks, deduplicated by stable track ID. A track
+may intentionally be both direct and inherited. Constituent edits affect every
+containing playlist on subsequent resolution. Inherited-track exclusions are
+outside scope.
 
 Empty playlists are valid and cannot supply a playable deck. Preserve
 existing name normalization and validation, case-insensitive uniqueness,
@@ -3397,25 +3396,37 @@ removes all playlist inclusion relationships.
 summaries ordered by normalized name key and then playlist ID. Their
 `song_count` counts direct tracks. All three return detached tuples, return an
 empty tuple for an existing playlist with no matches, and raise
-`PlaylistNotFoundError` for an unknown ID. Indirect cycles remain possible
-through low-level database writes. Authoritative inclusion writes await
-cycle validation and atomic editing.
+`PlaylistNotFoundError` for an unknown ID. Low-level database writes can
+still introduce indirect cycles.
 
 ### 60.2 Shared resolution and count semantics
 
-Use one shared membership mechanism for administrative inspection, gameplay
-selection, discovery counts, and deletion-impact analysis. It must support
-immediate-member inspection and unique recursive resolution, with
-request-local memoization where appropriate. Resolve a draft by overlaying
-its proposed direct track and playlist memberships on a consistent stored
-graph. For each track, the interface must be able to identify direct
-membership and each immediate child playlist that contributes the track.
+`resolve_playlist()` returns a detached `ResolvedPlaylist` containing the
+root summary, direct track IDs, immediate child summaries, and unique resolved
+catalog tracks and IDs. Track IDs and provenance are ordered by stable track ID.
+Child summaries retain normalized-name order with playlist ID as a tiebreaker.
+Each `TrackMembershipProvenance` has an independent direct-membership flag and
+a tuple of contributing immediate child IDs in ID order. A child contributes
+even when the track is also direct or reachable through another child.
 
-Detect cycles defensively during resolution and report explicit integrity
-errors for corrupt components. Unrelated healthy playlists remain usable.
-Automatic graph repair is outside scope. Derive resolved membership, counts,
-and provenance on demand. Persist these or presentation colors only if a
-later demonstrated need justifies it.
+`resolve_playlist_draft()` overlays the full proposed direct track and child
+sets on the stored graph. An existing draft carries the saved root metadata and
+the proposed direct track count. A new draft has no root summary or persistent
+identity. Both operations return the same membership and provenance fields.
+Drafts validate referenced IDs and raise `PlaylistCycleError` if a proposed
+path returns to the edited root. Inspection performs no writes.
+
+Resolution finds the reachable graph and traverses it iteratively without a
+nesting-depth cap. Request-local traversal distinguishes shared descendants
+from active paths. A stored cycle or dangling membership raises
+`PlaylistGraphIntegrityError` for affected roots. Unrelated healthy playlists
+remain usable. Membership, counts, and provenance are derived on demand.
+
+Each resolution uses an explicit SQLite `BEGIN` before its first read. The
+driver's legacy transaction control does not open a database transaction on
+`SELECT` even when SQLAlchemy tracks a logical transaction. The read snapshot
+covers root metadata, membership edges, child summaries, and catalog records.
+The transaction closes before the caller receives the detached result.
 
 Keep these counts distinct:
 
@@ -3427,12 +3438,19 @@ Keep these counts distinct:
 | Structurally usable deck entries | Entries prepared after gameplay structural validation and media inspection |
 | Duration-eligible deck entries | Prepared entries meeting the configured playback duration |
 
+The composite result exposes `direct_track_count`, `direct_child_playlist_count`,
+and `resolved_track_count`. The root and child summaries' existing `song_count`
+field continues to count direct tracks.
+
 With planned gameplay integration, the discovery API's `song_count` will be the
 unique resolved stored count.
-Administrative inspection includes all stored catalog members and relevant
-stored diagnostic status without needing a live media check for each song.
+Resolution includes disabled and catalog-ineligible tracks and their stored
+diagnostic status. It performs no filesystem inspection or media validation.
 
 ### 60.3 Gameplay integration
+
+This integration is planned. Current gameplay selection and discovery use
+direct track membership.
 
 The Songmaster selects exactly one root playlist. Read playlist metadata and
 resolved stored membership from a consistent database snapshot, then apply
@@ -3531,13 +3549,36 @@ supports it.
 
 ### 60.5 Concurrent editing and atomic validation
 
-Use optimistic concurrency without persistent editing locks. On open,
-capture a fingerprint or equivalent version for the saved name, description,
-direct tracks, and direct playlist references. Edits to a constituent
-playlist alone do not conflict with the parent draft. Compare the expected
-and current saved states inside the authoritative write transaction.
+`get_playlist_edit_state()` reads saved metadata and both direct ID sets
+in one explicit SQLite read snapshot. Its `PlaylistEditState.fingerprint`
+is an order-independent hash of the saved name, description, direct track IDs,
+and direct child IDs. Edits to a constituent playlist's own state do not change
+the parent fingerprint.
 
-On conflict, preserve the draft and explain the conflict. **Cancel** dismisses
+`create_playlist_with_composition()` creates a UUID and UTC creation timestamp
+and writes all metadata and direct membership together. Save As uses this
+operation with the supplied working composition and a unique name. Its child
+references remain live. `save_playlist_composition()` conditionally replaces
+name, description, and both direct ID sets while preserving identity and
+creation time. Both operations allow empty sets, deduplicate repeated IDs, and
+return the committed direct edit state.
+
+The write transaction starts with SQLite `BEGIN IMMEDIATE`, acquiring writer
+intent before comparing fingerprints or validating the proposed replacement
+graph. A simultaneous reciprocal edit must wait for writer intent or encounter
+SQLite contention. Once it acquires writer intent, it validates against current
+committed edges. Existing name normalization and uniqueness, referenced-entity
+existence, and proposed acyclicity apply on every write. Any failure rolls back
+the operation. These transactions perform no filesystem or live game work.
+
+A mismatched fingerprint raises `PlaylistEditConflictError` with the current
+saved edit state and its fingerprint. The same conditional Save accepts that
+fingerprint on a confirmed overwrite. A further saved-state change yields a
+fresh conflict. A missing destination raises
+`PlaylistSaveDestinationNotFoundError`, leaving Save As available with a new
+identity. No transaction spans an editor interaction.
+
+In the planned UI, preserve the draft and explain the conflict. **Cancel** dismisses
 the dialog and returns to the unchanged draft. **Overwrite Saved Playlist**
 authorizes replacing the saved composition and must warn that changes saved
 elsewhere may be lost. Tie that authorization to the saved state observed
@@ -3545,12 +3586,8 @@ when reporting the conflict. If the state changes again before commit,
 require a fresh confirmation and explicitly explain that another edit was
 saved while the previous warning was being reviewed. Repeat as necessary.
 
-An overwrite still validates name uniqueness, referenced-entity existence,
-and acyclicity. If the playlist was deleted elsewhere, report the deletion
-and preserve the draft for **Save As** without recreating the deleted identity.
-Automatic merging is outside scope. Keep graph validation and mutation under
-a SQLite transaction boundary that prevents simultaneous reciprocal
-inclusion attempts from both succeeding.
+If the playlist was deleted elsewhere, report the deletion and preserve the
+draft for **Save As**. Automatic merging is outside scope.
 
 ### 60.6 Playlist deletion
 
@@ -3589,12 +3626,13 @@ attributed to D in E's viewer. Only immediate child playlists appear in the
 legend. The resolution interface must supply that provenance even though the
 visualization comes later.
 
-### 60.8 Planned delivery and verification
+### 60.8 Delivery and verification
 
 1. Establish the documentation baseline (complete).
 2. Add the playlist-inclusion migration and immediate-member persistence (complete).
 3. Implement shared recursive resolution and atomic create/edit, including
-   cycle prevention, draft resolution, provenance, and concurrency safeguards.
+   cycle prevention, draft resolution, provenance, and concurrency safeguards
+   (complete).
 4. Integrate composite resolution with gameplay discovery and selection.
 5. Implement transactional deletion-impact analysis and confirmation.
 6. Expose administrative HTTP APIs.
@@ -3602,15 +3640,20 @@ visualization comes later.
 8. Implement resolved-song inspection.
 9. Add membership provenance visualization.
 
-Persistence tests cover upgrade and downgrade, existing data preservation,
-association integrity, and immediate-member reads. Planned verification covers:
+Persistence tests use isolated temporary databases. They cover upgrade and
+downgrade, existing data preservation, association integrity, and immediate
+reads. Composite tests cover deep nesting, diamonds, overlapping membership,
+disabled and catalog-ineligible tracks, draft overlays, immediate-child
+provenance, and isolation from unrelated corruption. Atomic editing tests cover
+validation and late-write rollback, repeated overwrite conflicts, deleted
+destinations and Save As recovery, and concurrent-access checks. Separate
+SQLite connections verify writer contention and rejection of a reciprocal
+inclusion after the winning commit. WAL tests interleave a reader with
+independent commits and verify that saved resolution, draft resolution, and
+edit-state reads each return one consistent snapshot.
 
-- Deep nesting, shared children, overlapping membership, unsaved overlays, and
-  provenance via each immediate child. Detect cycles, including corrupt stored
-  components, while leaving unrelated healthy playlists usable.
-- Atomic rollback on validation or write failures, concurrent edits and
-  reciprocal inclusions, repeat conflicts after stale overwrite confirmation,
-  and draft preservation when a destination has been deleted.
+Planned verification covers:
+
 - Deletion impact with overlapping paths and zero-loss ancestors, stale
   confirmations with changed identities, names or relationships, and changed
   lost-track sets with unchanged counts.

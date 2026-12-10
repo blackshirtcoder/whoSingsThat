@@ -3,6 +3,8 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from itertools import batched
+from sqlite3 import SQLITE_CONSTRAINT_UNIQUE
 from typing import Final
 from unicodedata import category, normalize
 from uuid import uuid4
@@ -128,7 +130,9 @@ def create_playlist(
             session.flush()
             stored = _stored_playlist_from_row(row, song_count=0)
     except IntegrityError as error:
-        raise DuplicatePlaylistNameError(normalized_name) from error
+        if _is_duplicate_playlist_name(error):
+            raise DuplicatePlaylistNameError(normalized_name) from error
+        raise
     return stored
 
 
@@ -229,13 +233,7 @@ def update_playlist(
                 raise PlaylistNotFoundError(playlist_id)
 
             if name_key is not _NOT_PROVIDED:
-                conflicting_id = session.scalar(
-                    select(PlaylistRow.playlist_id).where(
-                        PlaylistRow.name_key == name_key,
-                        PlaylistRow.playlist_id != playlist_id,
-                    )
-                )
-                if conflicting_id is not None:
+                if _playlist_with_name_key_exists(session, name_key, excluding=playlist_id):
                     raise DuplicatePlaylistNameError(normalized_name)
                 row.name = normalized_name
                 row.name_key = name_key
@@ -248,8 +246,9 @@ def update_playlist(
                 _playlist_song_count(session, playlist_id),
             )
     except IntegrityError as error:
-        duplicate_name = normalized_name if isinstance(normalized_name, str) else name
-        raise DuplicatePlaylistNameError(str(duplicate_name)) from error
+        if isinstance(normalized_name, str) and _is_duplicate_playlist_name(error):
+            raise DuplicatePlaylistNameError(normalized_name) from error
+        raise
     return stored
 
 
@@ -343,10 +342,20 @@ def _validate_description(description: str | None | _NotProvided) -> None:
         raise TypeError("description must be a string or None")
 
 
-def _playlist_with_name_key_exists(session: Session, name_key: str) -> bool:
-    return session.scalar(
-        select(PlaylistRow.playlist_id).where(PlaylistRow.name_key == name_key)
-    ) is not None
+def _playlist_with_name_key_exists(
+    session: Session, name_key: str, *, excluding: str | None = None
+) -> bool:
+    query = select(PlaylistRow.playlist_id).where(PlaylistRow.name_key == name_key)
+    if excluding is not None:
+        query = query.where(PlaylistRow.playlist_id != excluding)
+    return session.scalar(query) is not None
+
+
+def _is_duplicate_playlist_name(error: IntegrityError) -> bool:
+    return (
+        getattr(error.orig, "sqlite_errorcode", None) == SQLITE_CONSTRAINT_UNIQUE
+        and str(error.orig) == "UNIQUE constraint failed: playlists.name_key"
+    )
 
 
 def _playlist_song_count(session: Session, playlist_id: str) -> int:
@@ -371,18 +380,20 @@ def _validated_track_ids(track_ids: Iterable[int]) -> tuple[int, ...]:
             raise TypeError("track IDs must be integers")
         if track_id <= 0:
             raise ValueError("track IDs must be positive integers")
+        if track_id > 2**63 - 1:
+            raise ValueError("track IDs must fit in a SQLite integer")
         unique_ids[track_id] = None
     return tuple(unique_ids)
 
 
 def _require_tracks(session: Session, track_ids: tuple[int, ...]) -> None:
-    if not track_ids:
-        return
-    stored_ids = set(
-        session.scalars(
-            select(TrackRow.track_id).where(TrackRow.track_id.in_(track_ids))
+    stored_ids = {
+        track_id
+        for batch in batched(track_ids, 500)
+        for track_id in session.scalars(
+            select(TrackRow.track_id).where(TrackRow.track_id.in_(batch))
         ).all()
-    )
+    }
     missing_ids = tuple(track_id for track_id in track_ids if track_id not in stored_ids)
     if missing_ids:
         raise TrackNotFoundError(missing_ids)

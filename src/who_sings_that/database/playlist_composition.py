@@ -1,0 +1,483 @@
+"""Resolve and atomically edit composite playlist membership in SQLite."""
+
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from hashlib import sha256
+from itertools import batched
+from json import dumps
+from uuid import uuid4
+
+from sqlalchemy import Engine, and_, delete, func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+from sqlalchemy.sql.selectable import CTE
+
+from .catalog import StoredTrack, _stored_track_from_row
+from .models import PlaylistInclusionRow, PlaylistRow, PlaylistTrackRow, TrackRow
+from .playlists import (
+    DuplicatePlaylistNameError,
+    PlaylistNotFoundError,
+    StoredPlaylist,
+    TrackNotFoundError,
+    _is_duplicate_playlist_name,
+    _playlist_summary_query,
+    _playlist_with_name_key_exists,
+    _read_playlists,
+    _require_playlist,
+    _require_tracks,
+    _stored_playlist_from_row,
+    _validate_description,
+    _validated_track_ids,
+    normalize_playlist_name,
+    playlist_name_uniqueness_key,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class PlaylistEditState:
+    """Saved metadata and direct composition from one database snapshot."""
+
+    playlist: StoredPlaylist
+    direct_track_ids: tuple[int, ...]
+    direct_child_playlist_ids: tuple[str, ...]
+
+    @property
+    def fingerprint(self) -> str:
+        payload = dumps(
+            (
+                self.playlist.name,
+                self.playlist.description,
+                sorted(self.direct_track_ids),
+                sorted(self.direct_child_playlist_ids),
+            ),
+            separators=(",", ":"),
+        )
+        return sha256(payload.encode("ascii")).hexdigest()
+
+
+class PlaylistEditConflictError(ValueError):
+    """The saved composition differs from what the editor authorized replacing."""
+
+    def __init__(self, expected_fingerprint: str, current_state: PlaylistEditState):
+        super().__init__(
+            f"playlist changed since it was read: {current_state.playlist.playlist_id}"
+        )
+        self.expected_fingerprint = expected_fingerprint
+        self.current_state = current_state
+
+
+class PlaylistSaveDestinationNotFoundError(PlaylistNotFoundError):
+    """The destination of a conditional save no longer exists."""
+
+
+class PlaylistCycleError(ValueError):
+    """The proposed composition would create a cycle through the edited root."""
+
+    def __init__(self, cycle: tuple[str, ...]):
+        super().__init__(
+            f"playlist inclusion would create a cycle: {' -> '.join(cycle)}"
+        )
+        self.cycle = cycle
+
+
+class PlaylistGraphIntegrityError(RuntimeError):
+    """The root depends on a corrupt stored inclusion or membership."""
+
+    def __init__(self, playlist_id: str | None, detail: str):
+        root = playlist_id if playlist_id is not None else "unsaved playlist"
+        super().__init__(f"cannot resolve {root}: {detail}")
+        self.playlist_id = playlist_id
+
+
+@dataclass(frozen=True, slots=True)
+class TrackMembershipProvenance:
+    """Independent direct membership and all contributing immediate children."""
+
+    track_id: int
+    is_direct: bool
+    inherited_from_child_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedPlaylist:
+    """Detached composition ordered by stable IDs, with children in summary order."""
+
+    playlist: StoredPlaylist | None
+    direct_track_ids: tuple[int, ...]
+    direct_children: tuple[StoredPlaylist, ...]
+    tracks: tuple[StoredTrack, ...]
+    provenance: tuple[TrackMembershipProvenance, ...]
+
+    @property
+    def direct_track_count(self) -> int:
+        return len(self.direct_track_ids)
+
+    @property
+    def direct_child_playlist_count(self) -> int:
+        return len(self.direct_children)
+
+    @property
+    def resolved_track_ids(self) -> tuple[int, ...]:
+        return tuple(track.track_id for track in self.tracks)
+
+    @property
+    def resolved_track_count(self) -> int:
+        return len(self.tracks)
+
+
+def get_playlist_edit_state(engine: Engine, playlist_id: str) -> PlaylistEditState:
+    """Read saved metadata, direct membership and its fingerprint, even for a cyclic graph."""
+
+    with Session(engine) as session, session.begin():
+        # sqlite3 legacy transaction control does not begin on SELECT.
+        session.connection().exec_driver_sql("BEGIN")
+        return _read_edit_state(session, _require_playlist(session, playlist_id))
+
+
+def resolve_playlist(engine: Engine, playlist_id: str) -> ResolvedPlaylist:
+    """Resolve saved membership from one explicit SQLite read snapshot."""
+
+    with Session(engine) as session, session.begin():
+        session.connection().exec_driver_sql("BEGIN")
+        return _resolve(session, _require_playlist(session, playlist_id))
+
+
+def resolve_playlist_draft(
+    engine: Engine,
+    *,
+    playlist_id: str | None = None,
+    track_ids: Iterable[int] = (),
+    child_playlist_ids: Iterable[str] = (),
+) -> ResolvedPlaylist:
+    """Overlay complete proposed membership; None identifies a new, unsaved root."""
+
+    if playlist_id is not None and not isinstance(playlist_id, str):
+        raise TypeError("playlist ID must be a string or None")
+    direct_tracks = tuple(sorted(_validated_track_ids(track_ids)))
+    children = _validated_child_ids(child_playlist_ids)
+    with Session(engine) as session, session.begin():
+        session.connection().exec_driver_sql("BEGIN")
+        root = (
+            _require_playlist(session, playlist_id) if playlist_id is not None else None
+        )
+        return _resolve(session, root, direct_tracks, children)
+
+
+def create_playlist_with_composition(
+    engine: Engine,
+    name: str,
+    description: str | None = None,
+    *,
+    track_ids: Iterable[int] = (),
+    child_playlist_ids: Iterable[str] = (),
+) -> PlaylistEditState:
+    """Create a playlist with complete composition, including for Save As."""
+
+    return _write_composition(
+        engine, None, None, name, description, track_ids, child_playlist_ids
+    )
+
+
+def save_playlist_composition(
+    engine: Engine,
+    playlist_id: str,
+    *,
+    expected_fingerprint: str,
+    name: str,
+    description: str | None,
+    track_ids: Iterable[int],
+    child_playlist_ids: Iterable[str],
+) -> PlaylistEditState:
+    """Replace the complete composition if the expected saved state still matches.
+
+    A confirmed overwrite uses the fingerprint of the state shown in the conflict.
+    """
+
+    if not isinstance(playlist_id, str):
+        raise TypeError("playlist ID must be a string")
+    if not isinstance(expected_fingerprint, str):
+        raise TypeError("expected fingerprint must be a string")
+    return _write_composition(
+        engine,
+        playlist_id,
+        expected_fingerprint,
+        name,
+        description,
+        track_ids,
+        child_playlist_ids,
+    )
+
+
+def _read_edit_state(session: Session, row: PlaylistRow) -> PlaylistEditState:
+    tracks = tuple(
+        session.scalars(
+            select(PlaylistTrackRow.track_id)
+            .where(PlaylistTrackRow.playlist_id == row.playlist_id)
+            .order_by(PlaylistTrackRow.track_id)
+        )
+    )
+    children = tuple(
+        session.scalars(
+            select(PlaylistInclusionRow.child_playlist_id)
+            .where(PlaylistInclusionRow.parent_playlist_id == row.playlist_id)
+            .order_by(PlaylistInclusionRow.child_playlist_id)
+        )
+    )
+    return PlaylistEditState(
+        _stored_playlist_from_row(row, len(tracks)), tracks, children
+    )
+
+
+def _validated_child_ids(playlist_ids: Iterable[str]) -> tuple[str, ...]:
+    if isinstance(playlist_ids, str):
+        raise TypeError("child playlist IDs must be an iterable of strings")
+    unique_ids: set[str] = set()
+    for playlist_id in playlist_ids:
+        if not isinstance(playlist_id, str):
+            raise TypeError("child playlist IDs must be strings")
+        if not playlist_id:
+            raise ValueError("child playlist IDs must not be empty")
+        unique_ids.add(playlist_id)
+    return tuple(sorted(unique_ids))
+
+
+def _reachable_graph(
+    session: Session, root_id: str | None, proposed_children: tuple[str, ...] | None
+) -> tuple[CTE, dict[str | None, list[str]]]:
+    seed = select(PlaylistRow.playlist_id)
+    if proposed_children is None:
+        seed = seed.where(PlaylistRow.playlist_id == root_id)
+    else:
+        # Bind the proposed set as a single parameter, even for large playlists.
+        proposed_ids = func.json_each(dumps(proposed_children)).table_valued("value")
+        seed = seed.where(PlaylistRow.playlist_id.in_(select(proposed_ids.c.value)))
+
+    reachable = seed.cte("reachable_playlists", recursive=True)
+    edge = reachable.c.playlist_id == PlaylistInclusionRow.parent_playlist_id
+    if proposed_children is not None and root_id is not None:
+        edge = and_(edge, PlaylistInclusionRow.parent_playlist_id != root_id)
+    # UNION visits each identity once and terminates even with a corrupt cycle.
+    # The traversal below distinguishes cycles from valid shared descendants.
+    reachable = reachable.union(
+        select(PlaylistInclusionRow.child_playlist_id).join(reachable, edge)
+    )
+
+    query = (
+        select(
+            reachable.c.playlist_id,
+            PlaylistRow.playlist_id,
+            PlaylistInclusionRow.child_playlist_id,
+        )
+        .select_from(reachable)
+        .outerjoin(PlaylistRow, PlaylistRow.playlist_id == reachable.c.playlist_id)
+        .outerjoin(PlaylistInclusionRow, edge)
+        .order_by(reachable.c.playlist_id, PlaylistInclusionRow.child_playlist_id)
+    )
+    graph: dict[str | None, list[str]] = {}
+    for playlist_id, stored_id, child_id in session.execute(query):
+        if stored_id is None:
+            raise PlaylistGraphIntegrityError(
+                root_id, f"missing included playlist {playlist_id}"
+            )
+        children = graph.setdefault(playlist_id, [])
+        if child_id is not None:
+            children.append(child_id)
+    if proposed_children is not None:
+        for child in proposed_children:
+            if child not in graph:
+                raise PlaylistNotFoundError(child)
+        graph[root_id] = list(proposed_children)
+    return reachable, graph
+
+
+def _children_first(
+    graph: dict[str | None, list[str]],
+    root_id: str | None,
+    *,
+    proposed: bool,
+) -> list[str | None]:
+    completed: set[str | None] = set()
+    order: list[str | None] = []
+    active = {root_id}
+    stack: list[tuple[str | None, Iterator[str]]] = [(root_id, iter(graph[root_id]))]
+    while stack:
+        node, children = stack[-1]
+        child = next(children, None)
+        if child is None:
+            stack.pop()
+            active.remove(node)
+            completed.add(node)
+            order.append(node)
+        elif child in active:
+            path = [playlist_id for playlist_id, _ in stack]
+            cycle = tuple(
+                playlist_id
+                for playlist_id in path[path.index(child) :]
+                if playlist_id is not None
+            ) + (child,)
+            if proposed and child == root_id:
+                raise PlaylistCycleError(cycle)
+            raise PlaylistGraphIntegrityError(
+                root_id, f"stored inclusion cycle: {' -> '.join(cycle)}"
+            )
+        elif child not in completed:
+            active.add(child)
+            stack.append((child, iter(graph[child])))
+    return order
+
+
+def _resolve(
+    session: Session,
+    root: PlaylistRow | None,
+    proposed_tracks: tuple[int, ...] | None = None,
+    proposed_children: tuple[str, ...] | None = None,
+) -> ResolvedPlaylist:
+    root_id = root.playlist_id if root is not None else None
+    reachable, graph = _reachable_graph(session, root_id, proposed_children)
+    order = _children_first(graph, root_id, proposed=proposed_children is not None)
+    child_ids = graph[root_id]
+
+    # Propagate immediate-child sources in topological order. This avoids
+    # materializing a full resolved track set at every node in a deep chain.
+    playlist_sources: dict[str, set[str]] = {child: {child} for child in child_ids}
+    for playlist_id in reversed(order):
+        if playlist_id == root_id:
+            continue
+        for child in graph[playlist_id]:
+            playlist_sources.setdefault(child, set()).update(
+                playlist_sources[playlist_id]
+            )
+
+    direct_tracks = set(proposed_tracks or ())
+    track_sources: dict[int, set[str]] = {track_id: set() for track_id in direct_tracks}
+    membership = select(PlaylistTrackRow.playlist_id, PlaylistTrackRow.track_id).join(
+        reachable, reachable.c.playlist_id == PlaylistTrackRow.playlist_id
+    )
+    for playlist_id, track_id in session.execute(membership):
+        if playlist_id != root_id:
+            track_sources.setdefault(track_id, set()).update(
+                playlist_sources[playlist_id]
+            )
+        elif proposed_tracks is None:
+            direct_tracks.add(track_id)
+            track_sources.setdefault(track_id, set())
+
+    tracks = tuple(
+        _stored_track_from_row(row)
+        for batch in batched(sorted(track_sources), 500)
+        for row in session.scalars(
+            select(TrackRow)
+            .where(TrackRow.track_id.in_(batch))
+            .order_by(TrackRow.track_id)
+        )
+    )
+    missing = track_sources.keys() - {track.track_id for track in tracks}
+    if proposed_tracks is not None and (missing_proposed := missing & direct_tracks):
+        raise TrackNotFoundError(sorted(missing_proposed))
+    if missing:
+        raise PlaylistGraphIntegrityError(
+            root_id, f"missing catalog tracks {sorted(missing)}"
+        )
+
+    child_summaries = _read_playlists(
+        session,
+        _playlist_summary_query().where(
+            PlaylistRow.playlist_id.in_(
+                select(func.json_each(dumps(child_ids)).table_valued("value").c.value)
+            )
+        ),
+    )
+    return ResolvedPlaylist(
+        _stored_playlist_from_row(root, len(direct_tracks))
+        if root is not None
+        else None,
+        tuple(sorted(direct_tracks)),
+        child_summaries,
+        tracks,
+        tuple(
+            TrackMembershipProvenance(
+                track_id, track_id in direct_tracks, tuple(sorted(sources))
+            )
+            for track_id, sources in sorted(track_sources.items())
+        ),
+    )
+
+
+def _write_composition(
+    engine: Engine,
+    playlist_id: str | None,
+    expected_fingerprint: str | None,
+    name: str,
+    description: str | None,
+    track_ids: Iterable[int],
+    child_playlist_ids: Iterable[str],
+) -> PlaylistEditState:
+    # Consume caller iterables before acquiring the SQLite writer reservation.
+    track_ids = tuple(track_ids)
+    if not isinstance(child_playlist_ids, str):
+        child_playlist_ids = tuple(child_playlist_ids)
+    normalized_name = None
+    try:
+        with Session(engine) as session, session.begin():
+            # Serialize validation with other writers before observing any saved state.
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            row = None
+            if playlist_id is not None:
+                assert expected_fingerprint is not None
+                row = session.get(PlaylistRow, playlist_id)
+                if row is None:
+                    raise PlaylistSaveDestinationNotFoundError(playlist_id)
+                current_state = _read_edit_state(session, row)
+                if expected_fingerprint != current_state.fingerprint:
+                    raise PlaylistEditConflictError(expected_fingerprint, current_state)
+
+            normalized_name = normalize_playlist_name(name)
+            name_key = playlist_name_uniqueness_key(normalized_name)
+            _validate_description(description)
+            if _playlist_with_name_key_exists(session, name_key, excluding=playlist_id):
+                raise DuplicatePlaylistNameError(normalized_name)
+            tracks = tuple(sorted(_validated_track_ids(track_ids)))
+            children = _validated_child_ids(child_playlist_ids)
+            _require_tracks(session, tracks)
+            _, graph = _reachable_graph(session, playlist_id, children)
+            _children_first(graph, playlist_id, proposed=True)
+
+            if row is None:
+                row = PlaylistRow(
+                    playlist_id=str(uuid4()), created_at=datetime.now(UTC)
+                )
+                session.add(row)
+            else:
+                session.execute(
+                    delete(PlaylistTrackRow).where(
+                        PlaylistTrackRow.playlist_id == playlist_id
+                    )
+                )
+                session.execute(
+                    delete(PlaylistInclusionRow).where(
+                        PlaylistInclusionRow.parent_playlist_id == playlist_id
+                    )
+                )
+            row.name = normalized_name
+            row.name_key = name_key
+            row.description = description
+            session.flush()
+            session.add_all(
+                PlaylistTrackRow(playlist_id=row.playlist_id, track_id=track_id)
+                for track_id in tracks
+            )
+            session.add_all(
+                PlaylistInclusionRow(
+                    parent_playlist_id=row.playlist_id, child_playlist_id=child
+                )
+                for child in children
+            )
+            session.flush()
+            return PlaylistEditState(
+                _stored_playlist_from_row(row, len(tracks)), tracks, children
+            )
+    except IntegrityError as error:
+        if normalized_name is not None and _is_duplicate_playlist_name(error):
+            raise DuplicatePlaylistNameError(normalized_name) from error
+        raise
