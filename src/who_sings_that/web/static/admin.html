@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Who Sings That? — Administration</title>
     <link rel="icon" href="/favicon.ico">
-    <link rel="stylesheet" href="/static/admin.css?v=3">
-    <script type="module" src="/static/admin.js?v=3"></script>
+    <link rel="stylesheet" href="/static/admin.css?v=6">
+    <script type="module" src="/static/admin.js?v=6"></script>
   </head>
   <body>
     <header class="admin-header">
@@ -17,11 +17,12 @@
     </header>
 
     <main>
-      <section aria-labelledby="playlist-heading">
+      <section id="playlist-management" aria-labelledby="playlist-heading">
         <div class="toolbar">
           <h2 id="playlist-heading">Playlists</h2>
           <div class="actions">
             <button id="new-playlist" type="button">New Playlist</button>
+            <button id="edit-playlist" type="button" disabled>Edit</button>
             <button id="delete-playlist" type="button" disabled>Delete…</button>
             <button id="refresh" type="button">Refresh</button>
           </div>
@@ -29,7 +30,7 @@
         <p id="feedback" class="admin-message" role="status"></p>
         <p id="listing-status" class="admin-message" role="status"></p>
         <div id="listing" class="table-scroll" hidden>
-          <table class="playlist-table" role="grid" aria-label="Saved playlists">
+          <table class="playlist-table selectable-table" role="grid" aria-label="Saved playlists">
             <thead>
               <tr>
                 <th scope="col">Playlist</th>
@@ -43,27 +44,118 @@
           </table>
         </div>
       </section>
+      <section id="playlist-editor" aria-labelledby="editor-heading" hidden>
+        <div class="toolbar">
+          <h2 id="editor-heading" tabindex="-1"></h2>
+          <div class="actions">
+            <div class="actions membership-history" role="group" aria-label="Membership history">
+              <button id="undo-membership" type="button" aria-keyshortcuts="Control+Z" disabled>Undo (0)</button>
+              <button id="redo-membership" type="button" aria-keyshortcuts="Control+Y Control+Shift+Z" disabled>Redo (0)</button>
+            </div>
+            <button id="save-playlist" type="button" disabled>Save</button>
+            <button id="save-as-playlist" type="button" disabled>Save As…</button>
+            <button id="cancel-editor" type="button">Cancel</button>
+          </div>
+        </div>
+        <p id="editor-status" class="admin-message" role="status"></p>
+        <div class="actions editor-recovery">
+          <button id="retry-editor" type="button" hidden>Retry loading</button>
+          <button id="inspect-save" type="button" hidden>Check saved state…</button>
+        </div>
+        <div id="editor-workspace" hidden>
+          <div class="editor-metadata">
+            <div>
+              <label for="playlist-name">Playlist name</label>
+              <input id="playlist-name" aria-describedby="name-help editor-status">
+              <p id="name-help" class="muted">Up to 32 characters.</p>
+            </div>
+            <div>
+              <label for="playlist-description">Description <span class="muted">(optional)</span></label>
+              <textarea id="playlist-description" rows="2"></textarea>
+            </div>
+          </div>
+          <div class="editor-panels">
+            <section class="editor-panel" aria-labelledby="source-heading">
+              <h3 id="source-heading">Source</h3>
+              <div class="panel-toolbar">
+                <h4 id="source-songs-heading">Songs</h4>
+                <button id="add-song" type="button" disabled>Add Song</button>
+              </div>
+              <div class="table-scroll member-scroll" id="source-songs"></div>
+            </section>
+            <section class="editor-panel" aria-labelledby="destination-heading">
+              <h3 id="destination-heading">Destination</h3>
+              <p id="draft-counts" class="draft-counts" role="status"></p>
+              <p id="resolution-status" class="admin-message" role="status"></p>
+              <button id="retry-resolution" type="button" hidden>Retry count</button>
+              <div class="destination-groups">
+                <section class="destination-group">
+                  <div class="panel-toolbar">
+                    <h4 id="direct-playlists-heading">Included playlists</h4>
+                    <button id="remove-playlist-member" type="button" disabled>Remove Playlist</button>
+                  </div>
+                  <div class="table-scroll member-scroll" id="direct-playlists"></div>
+                </section>
+                <section class="destination-group">
+                  <div class="panel-toolbar">
+                    <h4 id="direct-songs-heading">Direct songs</h4>
+                    <button id="remove-song" type="button" disabled>Remove Song</button>
+                  </div>
+                  <div class="table-scroll member-scroll" id="direct-songs"></div>
+                </section>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
     </main>
 
-    <dialog id="create-dialog" aria-labelledby="create-title">
-      <form id="create-form" novalidate>
-        <header class="dialog-heading">
-          <h2 id="create-title">New Playlist</h2>
-        </header>
+    <dialog id="leave-editor-dialog" aria-labelledby="leave-editor-title">
+      <header class="dialog-heading"><h2 id="leave-editor-title">Unsaved Playlist Changes</h2></header>
+      <div class="dialog-body"><p>Discard your unsaved changes and return to Playlists?</p></div>
+      <footer class="dialog-actions">
+        <button id="stay-in-editor" type="button" autofocus>Cancel</button>
+        <button id="discard-draft" class="danger" type="button">Discard Changes</button>
+      </footer>
+    </dialog>
+
+    <dialog id="save-as-dialog" aria-labelledby="save-as-title">
+      <form id="save-as-form" novalidate>
+        <header class="dialog-heading"><h2 id="save-as-title">Save Playlist As</h2></header>
         <div class="dialog-body">
-          <label for="playlist-name">Playlist name</label>
-          <input id="playlist-name" name="playlist-name" required autofocus
-                 aria-describedby="name-help create-error">
-          <p id="name-help" class="muted">Up to 32 characters.</p>
-          <label for="playlist-description">Description <span class="muted">(optional)</span></label>
-          <textarea id="playlist-description" name="playlist-description" rows="3"></textarea>
-          <p id="create-error" class="admin-message" role="alert"></p>
+          <label for="save-as-name">New playlist name</label>
+          <input id="save-as-name" autofocus aria-describedby="save-as-status">
+          <p id="save-as-status" class="admin-message" role="status"></p>
         </div>
         <footer class="dialog-actions">
-          <button id="cancel-create" type="button">Cancel</button>
-          <button id="submit-create" type="submit">Create Playlist</button>
+          <button id="cancel-save-as" type="button">Cancel</button>
+          <button id="submit-save-as" type="submit">Save As</button>
         </footer>
       </form>
+    </dialog>
+
+    <dialog id="overwrite-dialog" aria-labelledby="overwrite-title">
+      <header class="dialog-heading"><h2 id="overwrite-title"></h2></header>
+      <div class="dialog-body">
+        <p id="overwrite-warning" class="admin-message" role="status"></p>
+        <p>Overwriting will replace the currently saved name, description, and direct membership with your working composition.</p>
+        <div id="overwrite-current" class="saved-summary"></div>
+      </div>
+      <footer class="dialog-actions">
+        <button id="cancel-overwrite" type="button" autofocus>Cancel</button>
+        <button id="confirm-overwrite" class="danger" type="button">Overwrite Saved Playlist</button>
+      </footer>
+    </dialog>
+
+    <dialog id="inspect-save-dialog" aria-labelledby="inspect-save-title">
+      <header class="dialog-heading"><h2 id="inspect-save-title">Current Saved State</h2></header>
+      <div class="dialog-body">
+        <p id="inspect-save-status" class="admin-message" role="status"></p>
+        <div id="inspect-save-result" class="saved-summary"></div>
+      </div>
+      <footer class="dialog-actions">
+        <button id="close-save-inspection" type="button" autofocus>Close</button>
+      </footer>
     </dialog>
 
     <dialog id="delete-dialog" aria-labelledby="delete-title">

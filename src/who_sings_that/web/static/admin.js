@@ -1,25 +1,10 @@
-import { adminRequest, AdminApiError } from "./admin-api.js?v=3";
-import { showMessage } from "./admin-messages.js?v=3";
+import { adminRequest } from "./admin-api.js?v=6";
+import { showMessage } from "./admin-messages.js?v=6";
 
-const byId = (id) => document.getElementById(id);
-const count = (value) => Number.isInteger(value) && value >= 0;
-const validPlaylist = (playlist) => typeof playlist?.playlist_id === "string"
-  && playlist.playlist_id.length > 0 && typeof playlist.name === "string";
-
-function requireResponse(valid) {
-  if (!valid) {
-    throw new AdminApiError("Unexpected data in the server response.", { kind: "response" });
-  }
-}
-
-function cell(row, value, { heading = false, numeric = false } = {}) {
-  const element = document.createElement(heading ? "th" : "td");
-  if (heading) element.scope = "row";
-  if (numeric) element.className = "number";
-  element.textContent = value;
-  row.append(element);
-  return element;
-}
+import { installPlaylistEditor } from "./admin-editor.js?v=6";
+import {
+  bindRowSelection, byId, cell, count, playlistPath, readPlaylists, requireResponse, validPlaylist,
+} from "./admin-ui.js?v=6";
 
 const listing = byId("listing");
 const rows = byId("playlist-rows");
@@ -27,6 +12,7 @@ const listingStatus = byId("listing-status");
 const feedback = byId("feedback");
 const refresh = byId("refresh");
 const newPlaylist = byId("new-playlist");
+const editPlaylist = byId("edit-playlist");
 const deletePlaylist = byId("delete-playlist");
 
 let playlists = new Map();
@@ -35,6 +21,7 @@ let listingReady = false;
 let listingRequest = 0;
 
 function updateActions() {
+  editPlaylist.disabled = !listingReady || !playlists.has(selectedId);
   deletePlaylist.disabled = !listingReady || playlists.get(selectedId)?.integrity_status !== "ok";
 }
 
@@ -80,26 +67,7 @@ function selectRow(row) {
   updateActions();
 }
 
-rows.addEventListener("click", (event) => {
-  const row = event.target.closest("tr");
-  if (row) selectRow(row);
-});
-
-rows.addEventListener("keydown", (event) => {
-  const row = event.target;
-  let next;
-  switch (event.key) {
-    case "ArrowUp": next = row.previousElementSibling; break;
-    case "ArrowDown": next = row.nextElementSibling; break;
-    case "Home": next = rows.firstElementChild; break;
-    case "End": next = rows.lastElementChild; break;
-    case "Enter":
-    case " ": next = row; break;
-    default: return;
-  }
-  event.preventDefault();
-  if (next) selectRow(next);
-});
+bindRowSelection(rows, selectRow);
 
 async function refreshPlaylists() {
   const request = ++listingRequest;
@@ -107,16 +75,9 @@ async function refreshPlaylists() {
   updateActions();
   showMessage(listingStatus, playlists.size ? "Refreshing playlists…" : "Loading playlists…");
   try {
-    const result = await adminRequest("/playlists");
+    const result = await readPlaylists();
     if (request !== listingRequest) return;
-    requireResponse(Array.isArray(result.playlists) && result.playlists.every((entry) =>
-      validPlaylist(entry?.playlist)
-      && (entry.playlist.description === null || typeof entry.playlist.description === "string")
-      && count(entry.direct_track_count) && count(entry.direct_child_playlist_count)
-      && (entry.integrity_status === "ok" && count(entry.resolved_track_count)
-        || entry.integrity_status === "playlist_integrity_error" && entry.resolved_track_count === null)
-    ));
-    playlists = new Map(result.playlists.map((entry) => [entry.playlist.playlist_id, entry]));
+    playlists = result;
     if (!playlists.has(selectedId)) selectedId = null;
     listingReady = true;
     renderListing();
@@ -135,65 +96,29 @@ refresh.addEventListener("click", () => {
   void refreshPlaylists();
 });
 
-const createDialog = byId("create-dialog");
-const createForm = byId("create-form");
-const nameField = byId("playlist-name");
-const description = byId("playlist-description");
-const createError = byId("create-error");
-const cancelCreate = byId("cancel-create");
-const submitCreate = byId("submit-create");
-let creating = false;
-
-function setCreating(pending) {
-  creating = pending;
-  nameField.readOnly = description.readOnly = pending;
-  cancelCreate.disabled = submitCreate.disabled = pending;
-  submitCreate.textContent = pending ? "Creating…" : "Create Playlist";
-}
+const editor = installPlaylistEditor(({ result, id, refreshListing }) => {
+  if (result) {
+    selectedId = result.playlist.playlist_id;
+    showMessage(feedback, `Saved “${result.playlist.name}”.`, "success");
+  }
+  if (refreshListing) void refreshPlaylists();
+  const returnedRow = Array.from(rows.children).find((row) => row.dataset.playlistId === id);
+  (result ? refresh : returnedRow ?? newPlaylist).focus();
+});
 
 newPlaylist.addEventListener("click", () => {
   showMessage(feedback);
-  createForm.reset();
-  showMessage(createError, "", "error");
-  nameField.removeAttribute("aria-invalid");
-  createDialog.showModal();
+  editor.open(null);
 });
-cancelCreate.addEventListener("click", () => {
-  if (!creating) createDialog.close();
-});
-createDialog.addEventListener("cancel", (event) => {
-  if (creating) event.preventDefault();
-});
-createForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  if (creating || !createDialog.open) return;
-  showMessage(createError, "", "error");
-  nameField.removeAttribute("aria-invalid");
-  setCreating(true);
-  try {
-    const result = await adminRequest("/playlists", {
-      method: "POST",
-      json: {
-        name: nameField.value,
-        description: description.value || null,
-        direct_track_ids: [],
-        direct_child_playlist_ids: [],
-      },
-    });
-    requireResponse(validPlaylist(result.playlist));
-    selectedId = result.playlist.playlist_id;
-    createDialog.close();
-    showMessage(feedback, `Created “${result.playlist.name}”.`, "success");
-    void refreshPlaylists();
-  } catch (error) {
-    showMessage(createError, error.message, "error");
-    if (["invalid_playlist_name", "duplicate_playlist_name"].includes(error.code)) {
-      nameField.setAttribute("aria-invalid", "true");
-      nameField.focus();
-    }
-  } finally {
-    setCreating(false);
-  }
+function editSelection() {
+  if (editPlaylist.disabled) return;
+  showMessage(feedback);
+  editor.open(selectedId);
+}
+editPlaylist.addEventListener("click", editSelection);
+rows.addEventListener("dblclick", (event) => {
+  const row = event.target.closest("tr");
+  if (row?.parentElement === rows && row.dataset.playlistId === selectedId) editSelection();
 });
 
 const deleteDialog = byId("delete-dialog");
@@ -202,7 +127,6 @@ const confirmDelete = byId("confirm-delete");
 const deleteStatus = byId("delete-status");
 const impactPanel = byId("delete-impact");
 const missingDestination = "playlist_deletion_destination_not_found";
-const playlistPath = (id) => `/playlists/${encodeURIComponent(id)}`;
 
 let deletion = null;
 

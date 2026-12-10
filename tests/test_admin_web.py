@@ -33,11 +33,22 @@ def test_admin_page_and_assets_work_without_game_membership(tmp_path: Path) -> N
         assert css.status_code == 200 and css.headers["content-type"].startswith("text/css")
         module = client.get(entrypoint)
         assert module.status_code == 200 and "javascript" in module.headers["content-type"]
-        for name in ("admin-api", "admin-messages"):
-            dependency = re.search(rf'from "(\./{name}\.js[^"]+)"', module.text)
-            assert dependency and urlsplit(dependency[1]).query == version
-            asset = client.get(urljoin(entrypoint, dependency[1]))
-            assert asset.status_code == 200 and "javascript" in asset.headers["content-type"]
+        pending = [(entrypoint, module.text)]
+        dependencies = set()
+        while pending:
+            parent_url, source = pending.pop()
+            for dependency in re.findall(r'from "(\./admin-[^"]+\.js[^"]+)"', source):
+                assert urlsplit(dependency).query == version
+                url = urljoin(parent_url, dependency)
+                if url in dependencies:
+                    continue
+                asset = client.get(url)
+                assert asset.status_code == 200 and "javascript" in asset.headers["content-type"]
+                dependencies.add(url)
+                pending.append((url, asset.text))
+        assert {urlsplit(url).path for url in dependencies} == {
+            f"/static/admin-{name}.js" for name in ("api", "messages", "editor", "draft", "ui")
+        }
 
         assert client.get("/api/admin/playlists").json() == {"playlists": []}
         for path in ("/", "/audio-test"):

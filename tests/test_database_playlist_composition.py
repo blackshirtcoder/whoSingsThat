@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from itertools import pairwise
 from pathlib import Path
 from sqlite3 import SQLITE_BUSY
+from sqlite3 import connect as sqlite_connect
 from threading import Event
 from uuid import UUID
 
@@ -325,6 +326,55 @@ def test_dangling_membership_is_reported_as_corrupt_stored_data(
         resolve_playlist(database, healthy.playlist.playlist_id).resolved_track_count
         == 0
     )
+
+
+def test_composition_writes_require_resolvable_inherited_tracks(database: Engine) -> None:
+    first, second, _ = import_three_tracks(database)
+    leaf = create_playlist_with_composition(database, "Leaf", track_ids=(first,))
+    leaf_id = leaf.playlist.playlist_id
+    branch = create_playlist_with_composition(database, "Branch", child_playlist_ids=(leaf_id,))
+    children = (branch.playlist.playlist_id,)
+    root = create_playlist_with_composition(
+        database, "Root", "Saved", track_ids=(first,), child_playlist_ids=children,
+    )
+    root_id = root.playlist.playlist_id
+    assert resolve_playlist_draft(
+        database, playlist_id=root_id, track_ids=(second,), child_playlist_ids=children,
+    ).resolved_track_ids == (first, second)
+
+    # A prior successful draft resolution says nothing about a later write.
+    missing = 1000
+    with sqlite_connect(database.url.database) as connection:
+        connection.execute("INSERT INTO playlist_tracks VALUES (?, ?)", (leaf_id, missing))
+
+    before = list_playlists(database)
+    with pytest.raises(PlaylistGraphIntegrityError, match=f"missing catalog tracks \\[{missing}\\]") as creation:
+        create_playlist_with_composition(
+            database, "Uncommitted", "Draft", track_ids=(second,), child_playlist_ids=children,
+        )
+    assert creation.value.playlist_id is None
+
+    with pytest.raises(PlaylistGraphIntegrityError, match="missing catalog tracks") as edit:
+        save(database, root, name="Changed", description="Draft", tracks=(second,), children=children)
+    assert edit.value.playlist_id == root_id
+    # An explicitly proposed missing track still has the direct-reference error.
+    with pytest.raises(TrackNotFoundError) as direct:
+        save(database, root, tracks=(missing,), children=children)
+    assert direct.value.track_ids == (missing,)
+    assert list_playlists(database) == before
+    assert get_playlist_edit_state(database, root_id) == root
+
+    repaired = save(database, root, description="Corrected", tracks=(second,))
+    assert repaired.direct_child_playlist_ids == ()
+    assert resolve_playlist(database, root_id).resolved_track_ids == (second,)
+    # The offending member remains corrupt, but unrelated healthy writes succeed.
+    healthy = create_playlist_with_composition(
+        database, "Healthy", child_playlist_ids=(root_id,),
+    )
+    healthy = save(database, healthy, tracks=(first,), children=(root_id,))
+    assert resolve_playlist(database, healthy.playlist.playlist_id).resolved_track_ids == (first, second)
+    with pytest.raises(PlaylistGraphIntegrityError, match="missing catalog tracks"):
+        resolve_playlist(database, children[0])
 
 
 def test_drafts_overlay_saved_composition_without_writing(database: Engine) -> None:

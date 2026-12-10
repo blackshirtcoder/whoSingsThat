@@ -581,9 +581,10 @@ def _write_composition(
                 raise DuplicatePlaylistNameError(normalized_name)
             tracks = tuple(sorted(_validated_track_ids(track_ids)))
             children = _validated_child_ids(child_playlist_ids)
+            # Keep the direct-track check first, then resolve the proposed
+            # overlay in this write transaction, including inherited tracks.
             _require_tracks(session, tracks)
-            _, graph = _reachable_graph(session, playlist_id, children)
-            _children_first(graph, playlist_id, proposed=True)
+            _resolve(session, row, tracks, children)
 
             if row is None:
                 row = PlaylistRow(

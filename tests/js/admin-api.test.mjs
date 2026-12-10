@@ -71,3 +71,17 @@ test("network errors differ from malformed or unexpected responses", async (t) =
   fetch.mock.mockImplementation(async () => Response.json([]));
   await assert.rejects(adminRequest("/playlists"), { kind: "response", status: 200, body: [] });
 });
+
+test("composition requests preserve adjacent SQLite track IDs outside the safe Number range", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(
+    '{"direct_track_ids":[9007199254740992,9007199254740993],"tracks":[{"track_id":9223372036854775807}]}'
+  ));
+  const { direct_track_ids, tracks } = await adminRequest("/playlists/opaque", { exactTrackIds: true });
+  assert.deepEqual(direct_track_ids, [9007199254740992n, 9007199254740993n]);
+  assert.equal(tracks[0].track_id, 9223372036854775807n);
+  await adminRequest("/playlists", {
+    method: "POST", json: { direct_track_ids: [...direct_track_ids, tracks[0].track_id] },
+  });
+  assert.equal(fetch.mock.calls[1].arguments[1].body,
+    '{"direct_track_ids":[9007199254740992,9007199254740993,9223372036854775807]}');
+});

@@ -11,11 +11,12 @@ export class AdminApiError extends Error {
   }
 }
 
-export async function adminRequest(path, { method = "GET", json } = {}) {
+export async function adminRequest(path, { method = "GET", json, exactTrackIds = false } = {}) {
   const options = { method, cache: "no-store", headers: { Accept: "application/json" } };
   if (json !== undefined) {
     options.headers["Content-Type"] = "application/json";
-    options.body = JSON.stringify(json);
+    options.body = JSON.stringify(json, (_key, value) =>
+      typeof value === "bigint" ? JSON.rawJSON(value.toString()) : value);
   }
 
   let response;
@@ -27,7 +28,11 @@ export async function adminRequest(path, { method = "GET", json } = {}) {
 
   let body;
   try {
-    body = await response.json();
+    // SQLite track IDs are signed 64-bit integers. Keep larger identities exact
+    // while leaving ordinary administrative numbers and strings untouched.
+    body = exactTrackIds
+      ? JSON.parse(await response.text(), preserveTrackId)
+      : await response.json();
   } catch (cause) {
     throw new AdminApiError(`Unexpected server response (HTTP ${response.status}).`, {
       status: response.status, kind: "response", cause,
@@ -48,4 +53,13 @@ export async function adminRequest(path, { method = "GET", json } = {}) {
     });
   }
   return body;
+}
+
+
+function preserveTrackId(key, value, context) {
+  if ((key === "track_id" || /^\d+$/.test(key)) && Number.isInteger(value)
+      && !Number.isSafeInteger(value)) {
+    return BigInt(context.source);
+  }
+  return value;
 }

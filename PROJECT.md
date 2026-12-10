@@ -3499,13 +3499,16 @@ polling nor administrative push notifications.
 
 ### 60.4 Playlist management and editor
 
-Increment 6A provides empty-playlist creation and conditional deletion from
-the management table. The planned editor adds open, inspect, rename,
-describe, and copy operations.
+Increment 6A established playlist management and conditional deletion.
+Increment 6B moves creation into the two-panel editor and adds editing and
+Save As. Section 60.11 describes what is implemented. The subsections below
+also describe planned capabilities for subsequent increments.
+
 Use a desktop two-panel editor with the source on the left and destination on
-the right. Preserve each source view's browsing position and applicable
-filter settings when switching views. Playlist operations change references
-and metadata only. They never copy or delete physical music files.
+the right. Once additional source views exist, preserve each view's browsing
+position and applicable filters when switching views. Playlist operations
+change references and metadata only. They never copy or delete physical
+music files.
 
 #### Source Songs view
 
@@ -3569,10 +3572,9 @@ Keep edits in an unsaved working composition with explicit **Save** and
 **Cancel**. Save commits name, description, direct tracks, and direct playlist
 references atomically. **Save As** copies the working metadata and direct
 membership to a new identity after the operator supplies a unique name.
-Nested references remain live. When switching destination playlists, creating
-another playlist, or leaving the editor with unsaved changes, provide the
-conventional **Save / Discard / Cancel** choice where the navigation mechanism
-supports it.
+Nested references remain live. Leaving a dirty editor asks for confirmation
+before discarding the working composition and its membership history. Save
+and Save As remain in the editor toolbar.
 
 ### 60.5 Concurrent editing and atomic validation
 
@@ -3591,12 +3593,19 @@ creation time. Both operations allow empty sets, deduplicate repeated IDs, and
 return the committed direct edit state.
 
 The write transaction starts with SQLite `BEGIN IMMEDIATE`, acquiring writer
-intent before comparing fingerprints or validating the proposed replacement
-graph. A simultaneous reciprocal edit must wait for writer intent or encounter
-SQLite contention. Once it acquires writer intent, it validates against current
-committed edges. Existing name normalization and uniqueness, referenced-entity
-existence, and proposed acyclicity apply on every write. Any failure rolls back
-the operation. These transactions perform no filesystem or live game work.
+intent before comparing fingerprints or validating proposed membership. A
+simultaneous reciprocal edit must wait for writer intent or encounter SQLite
+contention. After the fingerprint check for an existing playlist, the write
+validates the name, description, and proposed direct references and runs the
+shared membership resolver against the proposed composition before applying
+any mutation. This applies to creation, conditional Save, confirmed overwrite,
+and Save As. The resolver checks current committed descendants for cycles and
+missing stored references, including dangling inherited tracks. Missing proposed
+references, prospective cycles, and inherited stored corruption retain their
+distinct domain errors. The resolver visits only the proposed reachable graph,
+so unrelated corruption is isolated and a replacement that removes the
+offending membership can succeed. Any failure rolls back the operation.
+These transactions perform no filesystem or live game work.
 
 A mismatched fingerprint raises `PlaylistEditConflictError` with the current
 saved edit state and its fingerprint. The same conditional Save accepts that
@@ -3605,13 +3614,12 @@ fresh conflict. A missing destination raises
 `PlaylistSaveDestinationNotFoundError`, leaving Save As available with a new
 identity. No transaction spans an editor interaction.
 
-In the planned UI, preserve the draft and explain the conflict. **Cancel** dismisses
+The editor preserves the draft and explains the conflict. **Cancel** dismisses
 the dialog and returns to the unchanged draft. **Overwrite Saved Playlist**
-authorizes replacing the saved composition and must warn that changes saved
-elsewhere may be lost. Tie that authorization to the saved state observed
-when reporting the conflict. If the state changes again before commit,
-require a fresh confirmation and explicitly explain that another edit was
-saved while the previous warning was being reviewed. Repeat as necessary.
+authorizes replacing the saved name, description, and direct membership.
+That authorization applies to the saved fingerprint shown in the conflict
+dialog. Each intervening change brings a new warning and requires another
+explicit confirmation.
 
 If the playlist was deleted elsewhere, report the deletion and preserve the
 draft for **Save As**. Automatic merging is outside scope.
@@ -3704,7 +3712,7 @@ visualization comes later.
 5. Implement transactional deletion-impact analysis and confirmation (complete).
 6. Expose administrative HTTP APIs (complete).
 7. Build playlist management (Increment 6A, implemented) and the two-panel
-   composition editor (Increment 6B, planned).
+   composition editor foundation (Increment 6B, implemented).
 8. Implement resolved-song inspection.
 9. Add membership provenance visualization.
 
@@ -3957,7 +3965,8 @@ states are gold with dark blue text at rest, lighter gold on hover, darker
 gold while pressed, light gray with muted gray text when disabled, and gold
 with a visible blue outline for keyboard focus. The toolbar Delete button
 opens the impact dialog and uses the ordinary gold style. Red button styling
-is reserved for the enabled final deletion confirmation.
+is reserved for enabled final destructive confirmations, including deletion
+and the editor's confirmed overwrite or discard of unsaved changes.
 
 Operational messages use the shared `admin-messages.js` renderer and
 `admin.css` styles. Each begins with a bold uppercase severity and a colon.
@@ -3988,12 +3997,9 @@ selection by playlist ID when present and ignores obsolete responses. A failed
 refresh identifies any retained listing as stale and disables deletion until
 a refresh succeeds. Listing requests retrieve playlist summaries only.
 
-**New Playlist** submits a name, an optional description, and two empty
-membership arrays through the atomic creation endpoint. The server applies
-the saved naming rules. A rejected submission retains the form values and
-displays the error. During submission the form prevents duplicate requests.
-A successful creation selects the new ID and refreshes the table with its
-zero counts.
+Increment 6A originally used an empty-playlist creation dialog. Increment 6B
+replaces it with **New Playlist** navigation to the composition editor.
+Creation in the editor uses the same atomic endpoint and saved naming rules.
 
 **Delete** fetches authoritative impact before enabling confirmation. The
 dialog names the target, gives its resolved song count, and explains that
@@ -4025,3 +4031,134 @@ errors retain the HTTP status, parsed response body and detail, and
 code-specific payloads. Network and unexpected-response errors are
 distinguishable from structured HTTP rejections. The playlist module owns
 listing and dialog state and renders user and server strings as text.
+
+
+### 60.11 Two-panel playlist editor foundation (Increment 6B)
+
+**New Playlist** opens an empty editor without a persistent identity.
+**Edit** and double-clicking a selected row load the current saved edit
+state and its server-issued fingerprint. Single-click and keyboard row
+selection retain their management behavior. The Playlists navigation stays
+visible and returns to the management view through the same leave workflow
+as **Cancel**. Returning from an existing editor refreshes the listing and
+retains selection by ID when that playlist still exists. A successful
+write refreshes the listing, selects the saved ID, and reports SUCCESS.
+Administrative assets use query version 6.
+
+The editor retains the accepted colors, typography, button and row states,
+and compact shared INFO, SUCCESS, WARNING, and ERROR messages. Playlist
+metadata and Save, Save As, and Cancel sit above the panels. Song and
+playlist tables scroll within their working areas at desktop sizes, with
+column headers visible while scrolling. Narrow windows stack the panels.
+
+The working composition holds the destination ID and expected fingerprint
+when applicable, the proposed name and nullable description, and two sets
+of direct member IDs. A frozen snapshot of the original values determines
+whether the draft is dirty. Set ordering and row selection are irrelevant
+to this comparison. Reversing edits restores the original clean state.
+Opening the editor, modifying the draft, and discarding it perform no
+writes. The browser leaves playlist name normalization and validation to
+the server and keeps fingerprints opaque.
+
+The editor loads the catalog and playlist summaries on entry, independently
+of the top-level listing. Loading failures offer a retry. Both song tables
+use regular weight for Artist and Title and retain bold column headings.
+The nonwrapping Length heading and minute-and-second values are right
+aligned. The column reserves room for values such as 123:45 and a future
+sort indicator. Missing metadata, disabled tracks, and problematic tracks
+remain available, with stored problem information shown when present.
+**Add Song** adds one selected catalog track by ID, including a track
+already inherited through a child playlist. Direct membership is
+deduplicated. The Destination shows direct songs and **Included playlists**
+separately. Included playlists use the management table's normalized
+alphabetical name order and stable ID tie-breaker. Missing display records
+retain their original IDs in labeled placeholder rows, with unavailable
+playlist records following named playlists in ID order. Child playlists
+remain live references.
+
+Member removal immediately updates the working draft. The same policy applies
+to future multiple-selection removal and Remove All Matching. Membership
+Undo and Redo provide recovery. Persistent playlist deletion and overwrite
+of a conflicting saved playlist still require their explicit confirmations.
+
+Membership history holds only snapshots of the direct track and child-playlist
+ID sets. One logical edit records one entry, including edits that affect
+multiple IDs. The editor retains the newest 50 operations. A new membership
+change after Undo clears Redo, while a no-op leaves both histories alone.
+**Undo (n)** and **Redo (n)** show the available operation counts above the
+panels, and the buttons retain their widths as the counts change. Ctrl+Z
+undoes membership changes. Ctrl+Y and Ctrl+Shift+Z both redo membership
+changes outside text controls.
+Name and description fields retain native text editing history. Membership
+history actions are blocked during modal dialogs and in-flight writes.
+
+Each editor opens with empty membership history, which ends with the session
+after a successful write or explicit discard. Rejected writes, overwrite
+dialog cancellation and repeated conflicts, destination deletion and
+uncertain outcomes retain the current editor history. Undo and Redo restore
+membership without changing metadata or the expected saved fingerprint.
+Returning to the original membership and metadata makes the draft clean,
+even when Redo is available.
+
+The Destination summary uses **Direct songs**, **Included playlists**, and
+**Resolved songs**. Direct counts come from the draft sets. Unique resolved
+songs come from
+`POST /api/admin/playlists/resolve-draft`, using the proposed sets and the
+root ID for an existing destination. After a confirmed destination deletion,
+draft resolution evaluates the proposed composition as a new root for
+Save As. Membership changes, including Undo and Redo, update direct counts
+and request a fresh resolution. Metadata edits avoid that request. Outdated
+and closed-editor responses are ignored. Pending and
+unavailable counts have distinct labels. Errors report failed resolution
+and provide a retry. The client retains the current resolution response,
+including its membership and provenance, for future functionality. Each Save
+resolves the proposed composition independently inside its write transaction
+against current committed data. A successful draft count may predate a
+constituent change.
+
+**Save** sends the entire draft as one atomic POST for creation or one
+conditional PUT for changes. Writes run one at a time. Rejected writes
+preserve the draft. On conflict, the dialog shows the current saved
+composition and asks whether to replace it. Confirmed overwrite submits the
+same payload with the fingerprint from that specific conflict. Repeated
+conflicts require fresh decisions. A deleted destination disables ordinary
+Save and leaves **Save As** available. Save As prompts for a new name and
+creates a new identity with the working description and direct membership.
+A canceled or rejected Save As retains the draft.
+
+Leaving a dirty editor shows **Unsaved Playlist Changes** with
+**Cancel** and **Discard Changes**. Cancel keeps the draft and its history.
+The red Discard Changes button abandons both and returns to Playlists.
+Both actions perform no writes. A clean editor returns directly to the
+listing. The browser's standard `beforeunload` protection applies to dirty
+drafts and pending or
+unconfirmed writes where the browser supports it. Drafts live in memory.
+
+A lost or invalid mutation response or a server failure that leaves the
+outcome uncertain keeps the draft open. **Check saved state…** retrieves
+the saved composition by ID for edits or the current listing for creation
+and Save As. The check is read-only, preserves the draft and original
+fingerprint, and must succeed before an operator can submit again. A
+matching name in the listing does not confirm the earlier creation. No
+mutation is retried automatically.
+
+JavaScript tests cover dirty comparison, exact track IDs, grouped history
+entries, no-op and branching behavior, the 50-operation limit, and stale
+resolution. The live administrative Firefox suite exercises
+editor launch and retry, working membership and counts, validation, save
+and discard, conflict reconfirmation, copy and deletion recovery, and
+committed writes with intentionally lost responses. It also checks button
+counts and widths, keyboard and text-field undo, modal isolation, the discard
+dialog, long song lengths, playlist order, and scrolling long overwrite
+summaries with both confirmation controls accessible. All six initial
+physical functional acceptance phases passed. The operator also accepted
+the editor refinements and membership Undo and Redo. Final physical
+acceptance completed successfully on 2026-12-10. Ctrl+Y did not reach
+the page-level keyboard event handler in the operator's Firefox/Linux
+environment. The alternative Ctrl+Shift+Z shortcut was implemented and
+physically verified, along with Ctrl+Z. Both Redo bindings remain supported.
+The temporary acceptance database was removed, and the regular development
+database remained untouched.
+Advanced Source filters and selection, hierarchical Source
+Playlists, child addition, advanced Destination controls, resolved-song
+inspection, and provenance visualization remain planned.

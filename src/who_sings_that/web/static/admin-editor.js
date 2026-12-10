@@ -1,0 +1,556 @@
+import { adminRequest } from "./admin-api.js?v=6";
+import { DraftResolution, PlaylistDraft } from "./admin-draft.js?v=6";
+import { showMessage } from "./admin-messages.js?v=6";
+import {
+  bindRowSelection, byId, cell, count, playlistPath, readPlaylists, requireResponse, validPlaylist,
+} from "./admin-ui.js?v=6";
+
+const compositionRequest = (path, options) => adminRequest(path, { ...options, exactTrackIds: true });
+const trackId = (id) => (typeof id === "bigint" || Number.isSafeInteger(id)) && id > 0;
+const childId = (id) => typeof id === "string" && id.length > 0;
+const trackColumns = ["Artist", "Title", "Length"];
+
+function validateEditState(state, id) {
+  const playlist = state?.playlist;
+  requireResponse(validPlaylist(playlist)
+    && (id === null || playlist.playlist_id === id)
+    && (playlist.description === null || typeof playlist.description === "string")
+    && typeof playlist.created_at === "string"
+    && typeof state.fingerprint === "string" && state.fingerprint.length > 0
+    && Array.isArray(state.direct_track_ids) && state.direct_track_ids.every(trackId)
+    && Array.isArray(state.direct_child_playlist_ids) && state.direct_child_playlist_ids.every(childId));
+  return state;
+}
+
+async function readCatalog() {
+  const { tracks } = await compositionRequest("/catalog");
+  requireResponse(Array.isArray(tracks) && tracks.every((track) => trackId(track?.track_id)
+    && typeof track.relative_path === "string"
+    && (track.artist === null || typeof track.artist === "string")
+    && (track.title === null || typeof track.title === "string")
+    && (track.duration_seconds === null || Number.isFinite(track.duration_seconds))
+    && typeof track.enabled === "boolean" && Array.isArray(track.problems)));
+  return new Map(tracks.map((track) => [track.track_id, track]));
+}
+
+function trackCells(row, id, track) {
+  cell(row, track?.artist || "—");
+  const title = cell(row, track ? track.title || track.relative_path : `Unavailable track (ID ${id})`, { heading: true });
+  title.classList.add("song-title");
+  if (track) title.title = track.relative_path;
+  if (track && (!track.enabled || track.problems.length)) {
+    const note = document.createElement("small");
+    note.className = "track-status muted";
+    note.textContent = [track.enabled ? "" : "Disabled", ...track.problems.map(({ message }) => message)]
+      .filter(Boolean).join(" · ");
+    title.append(note);
+  }
+  const seconds = track?.duration_seconds;
+  const rounded = Math.round(seconds);
+  const length = seconds == null ? "—"
+    : `${Math.floor(rounded / 60)}:${String(rounded % 60).padStart(2, "0")}`;
+  cell(row, length, { numeric: true }).classList.add("song-length");
+}
+
+function memberTable(id, columns, emptyText, renderCells, updateActions) {
+  const container = byId(id);
+  const table = document.createElement("table");
+  table.className = "selectable-table";
+  table.setAttribute("role", "grid");
+  table.setAttribute("aria-labelledby", `${id}-heading`);
+  const headings = table.createTHead().insertRow();
+  for (const column of columns) {
+    const length = column === "Length";
+    const header = cell(headings, column, { heading: true, numeric: length });
+    header.scope = "col";
+    if (length) header.classList.add("song-length");
+  }
+  const body = table.createTBody();
+  const empty = document.createElement("p");
+  empty.className = "muted";
+  empty.textContent = emptyText;
+  let selection = null;
+  let selectedRow = null;
+  const byRow = new Map();
+
+  bindRowSelection(body, (row) => {
+    selectedRow?.setAttribute("aria-selected", "false");
+    body.querySelector('[tabindex="0"]')?.setAttribute("tabindex", "-1");
+    selection = byRow.get(row);
+    selectedRow = row;
+    row.setAttribute("aria-selected", "true");
+    row.tabIndex = 0;
+    row.focus();
+    updateActions();
+  });
+
+  return {
+    get selected() { return selection; },
+    render(ids, records, reset = false) {
+      const fragment = document.createDocumentFragment();
+      const focusedId = byRow.get(document.activeElement);
+      let focusedRow;
+      byRow.clear();
+      if (reset || !ids.includes(selection)) selection = null;
+      selectedRow = null;
+      for (const key of ids) {
+        const row = document.createElement("tr");
+        byRow.set(row, key);
+        row.dataset.memberId = key;
+        const selected = key === selection;
+        row.tabIndex = selected || (selection === null && !fragment.firstChild) ? 0 : -1;
+        row.setAttribute("aria-selected", String(selected));
+        renderCells(row, key, records.get(key));
+        fragment.append(row);
+        if (key === focusedId) focusedRow = row;
+        if (selected) selectedRow = row;
+      }
+      body.replaceChildren(fragment);
+      if (container.firstChild !== (ids.length ? table : empty)) {
+        container.replaceChildren(ids.length ? table : empty);
+      }
+      if (reset) container.scrollTop = 0;
+      if (focusedId !== undefined) {
+        (focusedRow ?? body.querySelector('[tabindex="0"]'))?.focus({ preventScroll: true });
+      }
+    },
+    focusFirst() {
+      const row = body.querySelector('[tabindex="0"]');
+      row?.focus();
+      return Boolean(row);
+    },
+  };
+}
+
+function describeError(error, playlists) {
+  if (error.code === "playlist_reference_not_found" && childId(error.detail.playlist_id)) {
+    const id = error.detail.playlist_id;
+    return `${error.message} ${playlists.get(id)?.playlist.name ?? id}`;
+  }
+  if (error.code === "playlist_cycle" && Array.isArray(error.detail.cycle)) {
+    const path = error.detail.cycle.map((id) => playlists.get(id)?.playlist.name ?? id).join(" → ");
+    return `${error.message} ${path}`;
+  }
+  return error.message;
+}
+
+function summaryLine(container, text) {
+  const line = document.createElement("p");
+  line.textContent = text;
+  container.append(line);
+}
+
+function showSavedComposition(container, state, workflow) {
+  container.replaceChildren();
+  summaryLine(container, `Saved playlist: ${state.playlist.name}`);
+  summaryLine(container, `Description: ${state.playlist.description || "—"}`);
+  for (const [label, ids, describe] of [
+    ["Direct playlists", state.direct_child_playlist_ids, (id) => workflow.playlists.get(id)?.playlist.name ?? id],
+    ["Direct songs", state.direct_track_ids, (id) => {
+      const track = workflow.catalog.get(id);
+      return track ? [track.artist, track.title || track.relative_path].filter(Boolean).join(" — ") : `Track ID ${id}`;
+    }],
+  ]) {
+    summaryLine(container, `${label}: ${ids.length}`);
+    if (!ids.length) continue;
+    const list = document.createElement("ul");
+    for (const id of ids) {
+      const item = document.createElement("li");
+      item.textContent = describe(id);
+      list.append(item);
+    }
+    container.append(list);
+  }
+}
+
+const nameErrors = new Set(["invalid_playlist_name", "duplicate_playlist_name"]);
+
+export function installPlaylistEditor(onReturn) {
+  const view = byId("playlist-editor");
+  const management = byId("playlist-management");
+  const heading = byId("editor-heading");
+  const workspace = byId("editor-workspace");
+  const status = byId("editor-status");
+  const counts = byId("draft-counts");
+  const resolutionStatus = byId("resolution-status");
+  const retryResolution = byId("retry-resolution");
+  const retry = byId("retry-editor");
+  const inspect = byId("inspect-save");
+  const name = byId("playlist-name");
+  const description = byId("playlist-description");
+  const save = byId("save-playlist");
+  const saveAs = byId("save-as-playlist");
+  const cancel = byId("cancel-editor");
+  const add = byId("add-song");
+  const removeSong = byId("remove-song");
+  const removeChild = byId("remove-playlist-member");
+  const undo = byId("undo-membership");
+  const redo = byId("redo-membership");
+  const leaveDialog = byId("leave-editor-dialog");
+  const asDialog = byId("save-as-dialog");
+  const asName = byId("save-as-name");
+  const asStatus = byId("save-as-status");
+  const asSubmit = byId("submit-save-as");
+  const asCancel = byId("cancel-save-as");
+  const overwriteDialog = byId("overwrite-dialog");
+  const inspection = byId("inspect-save-dialog");
+
+  let current = null;
+  let overwrite = null;
+
+  const source = memberTable("source-songs", trackColumns, "No catalog songs.", trackCells, updateActions);
+  const songs = memberTable("direct-songs", trackColumns, "No direct songs.", trackCells, updateActions);
+  const children = memberTable("direct-playlists", ["Playlist", "Description"], "No included playlists.",
+    (row, id, entry) => {
+      cell(row, entry?.playlist.name ?? `Unavailable playlist (ID ${id})`, { heading: true });
+      cell(row, entry?.playlist.description || "—");
+    }, updateActions);
+
+  function beforeUnload(event) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+
+  function updateActions() {
+    const draft = current?.draft;
+    const pending = current?.pending;
+    const blocked = !draft || pending || current?.uncertain?.needsCheck;
+    save.disabled = blocked || current?.deleted;
+    saveAs.disabled = blocked || !draft?.id;
+    cancel.disabled = name.readOnly = description.readOnly = Boolean(pending);
+    save.textContent = pending && !asDialog.open ? "Saving…" : "Save";
+    asName.readOnly = asCancel.disabled = asSubmit.disabled = Boolean(pending);
+    inspect.hidden = !current?.uncertain;
+    inspect.disabled = Boolean(pending);
+    add.disabled = !draft || pending || source.selected === null || draft.hasTrack(source.selected);
+    removeSong.disabled = !draft || pending || songs.selected === null;
+    removeChild.disabled = !draft || pending || children.selected === null;
+    undo.textContent = `Undo (${draft?.undoCount ?? 0})`;
+    redo.textContent = `Redo (${draft?.redoCount ?? 0})`;
+    undo.disabled = !draft?.undoCount || Boolean(pending);
+    redo.disabled = !draft?.redoCount || Boolean(pending);
+    if (draft?.dirty || pending || current?.uncertain) {
+      window.addEventListener("beforeunload", beforeUnload);
+    } else {
+      window.removeEventListener("beforeunload", beforeUnload);
+    }
+  }
+
+  function finish(result = null) {
+    const workflow = current;
+    current = overwrite = null;
+    workflow.resolution.invalidate();
+    updateActions();
+    view.hidden = true;
+    management.hidden = false;
+    onReturn({ result, id: workflow.id, refreshListing: Boolean(result || workflow.id || workflow.uncertain) });
+  }
+
+  function leave() {
+    if (!current || current.pending) return;
+    if (current.draft?.dirty) {
+      leaveDialog.showModal();
+    } else {
+      finish();
+    }
+  }
+
+  function drawResolution(workflow) {
+    const { draft, resolution } = workflow;
+    const resolved = resolution.status === "ready" ? resolution.result.resolved_track_count
+      : resolution.status === "pending" ? "Calculating…" : "Unavailable";
+    counts.textContent = `Direct songs: ${draft.trackCount} · Included playlists: ${draft.childCount} · Resolved songs: ${resolved}`;
+    retryResolution.hidden = !resolution.error;
+    showMessage(resolutionStatus, resolution.error
+      ? `Could not resolve the draft. ${describeError(resolution.error, workflow.playlists)}` : "", "error");
+  }
+
+  function resolve(workflow) {
+    const json = { playlist_id: workflow.deleted ? null : workflow.id, ...workflow.draft.members() };
+    return workflow.resolution.read(async () => {
+      const result = await compositionRequest("/playlists/resolve-draft", { method: "POST", json });
+      requireResponse(count(result.resolved_track_count) && Array.isArray(result.tracks)
+        && result.tracks.length === result.resolved_track_count);
+      return result;
+    }, () => drawResolution(workflow));
+  }
+
+  function renderDestination(workflow, reset = false) {
+    const { draft, catalog, playlists } = workflow;
+    const { direct_track_ids: tracks, direct_child_playlist_ids: childIds } = draft.members();
+    const included = new Set(childIds);
+    // The listing already uses the server's normalized name order and ID tie-breaker.
+    const named = [...playlists.keys()].filter((id) => included.has(id));
+    const missing = childIds.filter((id) => !playlists.has(id)).sort();
+    songs.render(tracks, catalog, reset);
+    children.render([...named, ...missing], playlists, reset);
+  }
+
+  async function load(workflow) {
+    retry.hidden = true;
+    showMessage(status, "Loading playlist editor…");
+    try {
+      const [saved, catalog, playlists] = await Promise.all([
+        workflow.id ? compositionRequest(playlistPath(workflow.id)).then((state) => validateEditState(state, workflow.id)) : null,
+        readCatalog(),
+        readPlaylists(),
+      ]);
+      if (current !== workflow) return;
+      const draft = new PlaylistDraft(saved);
+      Object.assign(workflow, { draft, catalog, playlists });
+      name.value = draft.name;
+      description.value = draft.description ?? "";
+      workflow.originalDescriptionField = description.value;
+      name.removeAttribute("aria-invalid");
+      heading.textContent = workflow.id ? `Edit Playlist — ${draft.name}` : "New Playlist";
+      source.render([...catalog.keys()], catalog, true);
+      renderDestination(workflow, true);
+      showMessage(status);
+      workspace.hidden = false;
+      updateActions();
+      name.focus();
+      void resolve(workflow);
+    } catch (error) {
+      if (current !== workflow) return;
+      showMessage(status, `Could not load the playlist editor. ${error.message}`, "error");
+      retry.hidden = false;
+      retry.focus();
+    }
+  }
+
+  function open(id) {
+    if (current) return;
+    current = { id, resolution: new DraftResolution() };
+    management.hidden = true;
+    workspace.hidden = true;
+    view.hidden = false;
+    heading.textContent = id ? "Edit Playlist" : "New Playlist";
+    updateActions();
+    heading.focus();
+    void load(current);
+  }
+
+  function canEditMembership() {
+    return current?.draft && !current.pending && !document.querySelector("dialog[open]");
+  }
+
+  function changeMembership(action, id, focus) {
+    if (!canEditMembership() || id === null) return;
+    const workflow = current;
+    if (!workflow.draft.changeMembership({ [action]: [id] })) return;
+    renderDestination(workflow);
+    updateActions();
+    if (!focus.focusFirst() && !source.focusFirst()) heading.focus();
+    void resolve(workflow);
+  }
+
+  function navigateHistory(direction) {
+    if (!canEditMembership()) return;
+    const workflow = current;
+    const focused = document.activeElement;
+    const changed = direction === "undo" ? workflow.draft.undoMembership() : workflow.draft.redoMembership();
+    if (!changed) return;
+    renderDestination(workflow);
+    updateActions();
+    if (focused === undo && undo.disabled) redo.focus();
+    else if (focused === redo && redo.disabled) undo.focus();
+    else if (document.activeElement === document.body && !source.focusFirst()) heading.focus();
+    void resolve(workflow);
+  }
+
+  function offerOverwrite(workflow, saved, json, repeated) {
+    overwrite = { json, fingerprint: saved.fingerprint };
+    byId("overwrite-title").textContent = repeated ? "Playlist Modified Again" : "Playlist Modified";
+    showMessage(byId("overwrite-warning"), repeated
+      ? "This playlist was modified again while you were reviewing the previous overwrite warning."
+      : "The saved playlist was modified after you began editing.", "warning");
+    showSavedComposition(byId("overwrite-current"), saved, workflow);
+    overwriteDialog.showModal();
+  }
+
+  function destinationDeleted(workflow) {
+    workflow.deleted = true;
+    showMessage(status, "The original playlist no longer exists. Use Save As to keep this working composition.", "warning");
+    void resolve(workflow);
+  }
+
+  async function persist({ copy = false, confirmed = null } = {}) {
+    const workflow = current;
+    if (!workflow?.draft || workflow.pending || workflow.uncertain?.needsCheck) return;
+    const { draft } = workflow;
+    const id = copy ? null : draft.id;
+    if (id && workflow.deleted) return;
+    const json = confirmed?.json ?? draft.composition(copy ? asName.value : draft.name);
+    const target = copy ? asStatus : status;
+    const input = copy ? asName : name;
+    workflow.pending = true;
+    workflow.uncertain = null;
+    input.removeAttribute("aria-invalid");
+    showMessage(target, "Saving playlist…");
+    updateActions();
+    try {
+      const result = validateEditState(await compositionRequest(id ? playlistPath(id) : "/playlists", {
+        method: id ? "PUT" : "POST",
+        json: id ? { ...json, expected_fingerprint: confirmed?.fingerprint ?? draft.expectedFingerprint } : json,
+      }), id);
+      if (copy) asDialog.close();
+      finish(result);
+    } catch (error) {
+      if (id && error.code === "playlist_edit_conflict") {
+        try {
+          const saved = validateEditState(error.detail.current_edit_state, id);
+          showMessage(status);
+          offerOverwrite(workflow, saved, json, Boolean(confirmed));
+        } catch (responseError) {
+          showMessage(status, `${responseError.message} Save was rejected. Try again to retrieve the current state.`, "error");
+        }
+      } else if (id && error.code === "playlist_save_destination_not_found") {
+        destinationDeleted(workflow);
+      } else if (error.kind !== "http" || error.status >= 500) {
+        workflow.uncertain = { id, needsCheck: true };
+        if (copy) asDialog.close();
+        showMessage(status, `Save could not be confirmed. ${error.message} Check saved state before submitting again.`, "warning");
+      } else {
+        showMessage(target, describeError(error, workflow.playlists), "error");
+        if (nameErrors.has(error.code)) input.setAttribute("aria-invalid", "true");
+      }
+    } finally {
+      workflow.pending = false;
+      if (current === workflow) {
+        updateActions();
+        if (input.hasAttribute("aria-invalid")) input.focus();
+        else if (workflow.uncertain) inspect.focus();
+        else if (asDialog.open) asSubmit.focus();
+        else if (workflow.deleted) saveAs.focus();
+        else if (!overwriteDialog.open) save.focus();
+      }
+    }
+  }
+
+  async function inspectSavedState() {
+    const workflow = current;
+    const uncertain = workflow.uncertain;
+    const result = byId("inspect-save-result");
+    const notice = byId("inspect-save-status");
+    result.replaceChildren();
+    showMessage(notice, "Loading current saved state…");
+    inspection.showModal();
+    // Closing the dialog invalidates this read, including on an immediate reopen.
+    const check = uncertain.check = {};
+    const active = () => current === workflow && inspection.open && uncertain.check === check;
+    try {
+      if (uncertain.id) {
+        const state = validateEditState(await compositionRequest(playlistPath(uncertain.id)), uncertain.id);
+        if (!active()) return;
+        showSavedComposition(result, state, workflow);
+      } else {
+        const saved = await readPlaylists();
+        if (!active()) return;
+        summaryLine(result, saved.size ? "Currently saved playlists" : "No playlists are currently saved.");
+        if (saved.size) {
+          const list = document.createElement("ul");
+          for (const { playlist, direct_track_count, direct_child_playlist_count } of saved.values()) {
+            const item = document.createElement("li");
+            item.textContent = `${playlist.name} · ${direct_track_count} direct songs · ${direct_child_playlist_count} direct playlists · ID ${playlist.playlist_id}`;
+            list.append(item);
+          }
+          result.append(list);
+        }
+      }
+      uncertain.needsCheck = false;
+      showMessage(notice, "This is the current saved state. The outcome of the earlier request remains unconfirmed.", "warning");
+      showMessage(status, "The earlier Save remains unconfirmed. The draft is unchanged.", "warning");
+    } catch (error) {
+      if (!active()) return;
+      if (uncertain.id && error.code === "playlist_not_found") {
+        uncertain.needsCheck = false;
+        destinationDeleted(workflow);
+        showMessage(notice, "The original playlist no longer exists.", "warning");
+      } else {
+        showMessage(notice, `Could not check saved state. ${error.message} Close this dialog and try again.`, "error");
+      }
+    } finally {
+      if (active()) updateActions();
+    }
+  }
+
+  name.addEventListener("input", () => {
+    current.draft.name = name.value;
+    name.removeAttribute("aria-invalid");
+    updateActions();
+  });
+  description.addEventListener("input", () => {
+    const draft = current.draft;
+    draft.description = description.value === current.originalDescriptionField
+      ? draft.original.description : description.value || null;
+    updateActions();
+  });
+  byId("stay-in-editor").addEventListener("click", () => leaveDialog.close());
+  byId("discard-draft").addEventListener("click", () => {
+    leaveDialog.close();
+    finish();
+  });
+  management.closest("body").querySelector("nav a[aria-current]").addEventListener("click", (event) => {
+    if (!current || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    leave();
+  });
+  cancel.addEventListener("click", leave);
+  retry.addEventListener("click", () => void load(current));
+  retryResolution.addEventListener("click", () => {
+    counts.tabIndex = -1;
+    counts.focus();
+    void resolve(current);
+  });
+  add.addEventListener("click", () => changeMembership("addTracks", source.selected, source));
+  removeSong.addEventListener("click", () => changeMembership("removeTracks", songs.selected, songs));
+  removeChild.addEventListener("click", () => changeMembership("removeChildren", children.selected, children));
+  undo.addEventListener("click", () => navigateHistory("undo"));
+  redo.addEventListener("click", () => navigateHistory("redo"));
+  document.addEventListener("keydown", (event) => {
+    if (!current || event.defaultPrevented || !event.ctrlKey || event.altKey || event.metaKey) return;
+    const key = event.key.toLowerCase();
+    if (key !== "z" && (key !== "y" || event.shiftKey)) return;
+    const target = event.target;
+    if (target instanceof Element
+        && (target.isContentEditable || target.closest("input, textarea, select, [role='textbox']"))) return;
+    if (!canEditMembership()) return;
+    event.preventDefault();
+    navigateHistory(key === "z" && !event.shiftKey ? "undo" : "redo");
+  });
+  save.addEventListener("click", () => void persist());
+  saveAs.addEventListener("click", () => {
+    asName.value = "";
+    asName.removeAttribute("aria-invalid");
+    showMessage(asStatus);
+    asDialog.showModal();
+  });
+  byId("save-as-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (asDialog.open) void persist({ copy: true });
+  });
+  asCancel.addEventListener("click", () => asDialog.close());
+  asDialog.addEventListener("cancel", (event) => {
+    if (current.pending) event.preventDefault();
+  });
+  function cancelOverwrite() {
+    overwrite = null;
+    overwriteDialog.close();
+    save.focus();
+  }
+  byId("cancel-overwrite").addEventListener("click", cancelOverwrite);
+  overwriteDialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    cancelOverwrite();
+  });
+  byId("confirm-overwrite").addEventListener("click", () => {
+    const confirmed = overwrite;
+    overwrite = null;
+    overwriteDialog.close();
+    if (confirmed) void persist({ confirmed });
+  });
+  inspect.addEventListener("click", () => void inspectSavedState());
+  byId("close-save-inspection").addEventListener("click", () => inspection.close());
+
+  return { open };
+}

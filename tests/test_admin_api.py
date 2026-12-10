@@ -269,6 +269,44 @@ def test_conditional_save_repeated_overwrite_conflicts_and_deleted_destination(c
     assert recovered["direct_track_ids"] == [bad]
 
 
+def test_inherited_dangling_track_rejects_create_overwrite_and_save_as(client, tracks):
+    good, bad = tracks
+    child = create(client, "Child", tracks=[good])
+    children = [playlist_id(child)]
+    opened = create(client, "Original", tracks=[good], children=children)
+    root_id = playlist_id(opened)
+    path = f"{PLAYLISTS}/{root_id}"
+    current = read(save(client, path, opened, "Current", tracks=[bad], children=children))
+    with connect(client.app.state.database_engine.url.database) as connection:
+        connection.execute("INSERT INTO playlist_tracks VALUES (?, ?)", (children[0], 999))
+
+    listing = read(client.get(PLAYLISTS))
+    proposal = {"tracks": [good], "children": children}
+    detail = error(save(client, path, current, "Working draft", **proposal),
+                   409, "playlist_integrity_error")
+    assert detail["playlist_id"] == root_id
+    conflict = error(save(client, path, opened, "Working draft", **proposal),
+                     409, "playlist_edit_conflict")
+    assert conflict["current_edit_state"] == current
+    assert error(save(client, path, conflict["current_edit_state"], "Working draft", **proposal),
+                 409, "playlist_integrity_error") == detail
+
+    for body in (
+        payload("New", tracks=[good], children=children),
+        payload("Save As", tracks=current["direct_track_ids"],
+                children=current["direct_child_playlist_ids"], description=current["playlist"]["description"]),
+    ):
+        detail = error(client.post(PLAYLISTS, json=body), 409, "playlist_integrity_error")
+        assert detail["playlist_id"] is None
+    assert read(client.get(path)) == current
+    assert read(client.get(PLAYLISTS)) == listing
+
+    corrected = read(save(client, path, current, "Corrected", tracks=[good]))
+    assert playlist_id(corrected) == root_id
+    assert read(client.get(f"{path}/resolved"))["resolved_track_count"] == 1
+    error(client.get(f"{PLAYLISTS}/{children[0]}/resolved"), 409, "playlist_integrity_error")
+
+
 def test_saved_and_draft_resolution_share_provenance_contract(client, tracks):
     good, bad = tracks
     leaf = create(client, "Leaf", tracks=[good, bad])
