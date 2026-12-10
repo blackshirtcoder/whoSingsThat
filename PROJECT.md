@@ -261,16 +261,16 @@ In v0.1.0 the operator configures the music root at launch. The administrative
 HTTP API lists the stored catalog and supports playlist maintenance
 (Section 60.9). Python APIs also support catalog import and history inspection.
 
-The planned `/admin` interface is for the game maintainer and is separate
-from the Songmaster's gameplay controls. It is desktop-oriented, intended for
-a trusted LAN, and will run without authentication in V1. It uses the existing
-FastAPI, SQLAlchemy, Alembic, SQLite, HTML, CSS, and vanilla JavaScript stack.
+The standalone `/admin` interface is for the game maintainer and is separate
+from the Songmaster's gameplay controls. It is desktop-oriented and runs
+without authentication on the trusted LAN. Playlist management is available
+without creating or joining a game. See Section 60.10 for the page architecture
+and workflows.
 
-Playlist management is the immediate administrative priority (Section 60).
-Later administrative work covers music-library configuration, catalog
-scanning, reconciliation, rebuilding and problem review, installation-default
-playback settings, developer scoring configuration (Section 34.1), and
-read-only completed-game history inspection.
+Later administrative work covers playlist composition, music-library
+configuration, catalog scanning, reconciliation, rebuilding and problem
+review, installation-default playback settings, developer scoring
+configuration (Section 34.1), and read-only completed-game history inspection.
 
 A future `/statistics` endpoint may provide charts and long-term analytics.
 
@@ -2279,6 +2279,7 @@ suite requires FFmpeg with MP3 encoding.
 uv run --locked --with playwright python -m playwright install firefox
 uv run --locked --with playwright python tests/browser/run_production_ui_regressions.py
 uv run --locked --with playwright python tests/browser/run_live_lifecycle.py
+uv run --locked --with playwright python tests/browser/run_admin_regressions.py
 ```
 
 The production fixture covers desktop (1280×800) and touch-sized mobile
@@ -3374,7 +3375,9 @@ inspection, and atomic composite editing with cycle prevention and optimistic
 concurrency. Gameplay discovery and selection use the shared resolution
 machinery. The administrative HTTP API exposes these playlist operations,
 deletion-impact preview, conditional deletion, and stored catalog retrieval.
-The confirmation dialog, editor UI, and resolved-song viewer remain planned.
+Increment 6A implements the playlist listing, empty-playlist creation, and
+deletion confirmation in the administrative browser interface. The
+composition editor and resolved-song viewer remain planned.
 Existing gameplay contracts, including Sections 16–20, 23, 42, and 48,
 continue to apply.
 
@@ -3496,7 +3499,9 @@ polling nor administrative push notifications.
 
 ### 60.4 Playlist management and editor
 
-Provide create, open, inspect, rename, describe, copy, and delete operations.
+Increment 6A provides empty-playlist creation and conditional deletion from
+the management table. The planned editor adds open, inspect, rename,
+describe, and copy operations.
 Use a desktop two-panel editor with the source on the left and destination on
 the right. Preserve each source view's browsing position and applicable
 filter settings when switching views. Playlist operations change references
@@ -3656,7 +3661,7 @@ acquires SQLite writer intent with `BEGIN IMMEDIATE` before reading the target
 or recomputing impact. It compares the confirmation and, on a match, deletes
 the target and commits the cascades in the same transaction. A mismatch raises
 `PlaylistDeletionConflictError` with `current_impact` and its fingerprint.
-The future dialog must show the current impact and obtain fresh confirmation.
+The dialog shows the current impact and obtains fresh confirmation.
 Another change yields another conflict. A missing target ID raises
 `PlaylistNotFoundError`, even when a new playlist has the same name.
 
@@ -3667,8 +3672,7 @@ Neither operation touches the filesystem or live gameplay state. The legacy
 `delete_playlist()` remains an unconditional primitive for internal
 maintenance and tests. Operator-confirmed deletion must use the conditional
 operation. The administrative preview and confirmation endpoints are described
-in Section 60.9. The browser confirmation dialog is planned. Each operation
-ends its transaction before operator review.
+in Section 60.9. Each operation ends its transaction before operator review.
 
 ### 60.7 Resolved-song viewer
 
@@ -3699,7 +3703,8 @@ visualization comes later.
 4. Integrate composite resolution with gameplay discovery and selection (complete).
 5. Implement transactional deletion-impact analysis and confirmation (complete).
 6. Expose administrative HTTP APIs (complete).
-7. Build playlist management and the editor in manageable increments.
+7. Build playlist management (Increment 6A, implemented) and the two-panel
+   composition editor (Increment 6B, planned).
 8. Implement resolved-song inspection.
 9. Add membership provenance visualization.
 
@@ -3763,6 +3768,18 @@ tests cover unauthenticated administration, prepared-deck and history
 isolation, current discovery and explicit reselection, pre-reveal secrecy,
 and gameplay request processing during a paused administrative SQL read.
 The regression commands and Firefox suites are documented in Section 51.1.
+
+Increment 6A route tests verify the administrative page, versioned static
+assets, session-independent listing, and isolation from the production and
+diagnostic pages. Node tests verify JSON requests and preservation of
+structured API errors, including conflict payloads. The administrative Firefox
+suite uses a temporary migrated SQLite database, a real composite playlist
+graph, and the live FastAPI endpoints. It exercises listing and refresh races,
+form validation, repeated impact changes, missing targets, integrity errors,
+and listing reconciliation after a lost confirmation response. A live
+production lobby stays connected across administrative mutations and sees the
+committed changes when the Songmaster reopens Controls. See Section 60.10
+for the physical acceptance status.
 
 Planned verification covers:
 
@@ -3918,6 +3935,93 @@ Route or method mismatches use FastAPI's ordinary HTTP routing errors.
 | 409 | `playlist_deletion_conflict` | `current_impact` including its current `fingerprint` |
 | 500 | `internal_error` | Generic public message and server-side exception logging |
 
-This increment delivers the HTTP contracts. The administrative browser UI,
-including the editor, confirmation dialogs, and resolved-song presentation,
-remains planned.
+### 60.10 Administrative playlist management (Increment 6A)
+
+FastAPI serves `/admin` with `Cache-Control: no-store`. Its standalone
+`admin.html`, `admin.css`, `admin.js`, and `admin-api.js` use the existing
+`/static` mount. The stylesheet, entry module, and module imports share an
+administrative query version. Increment that version when releasing changed
+administrative assets. The application state lives in the page and
+communicates with `/api/admin` over HTTP. It opens no WebSocket, creates no
+gameplay identity, and issues no gameplay commands. Playlists is the sole
+navigation destination.
+
+Administration uses a light blue-gray desktop workspace, dark text, light
+tables and dialogs, and a dark blue application header with light text and
+gold active navigation. Gameplay uses dark blue surfaces with gold controls.
+Both draw from the same WST palette. Administrative layouts use the
+available width with compact toolbars and tables.
+
+Administrative toolbar and dialog buttons share one visual weight. The five
+states are gold with dark blue text at rest, lighter gold on hover, darker
+gold while pressed, light gray with muted gray text when disabled, and gold
+with a visible blue outline for keyboard focus. The toolbar Delete button
+opens the impact dialog and uses the ordinary gold style. Red button styling
+is reserved for the enabled final deletion confirmation.
+
+Operational messages use the shared `admin-messages.js` renderer and
+`admin.css` styles. Each begins with a bold uppercase severity and a colon.
+All severities use background `#f0f4f9` and text `#365b88`, with a font
+slightly larger than ordinary body text. The border and left accent use
+`#416b9c` for INFO, `#25834b` for SUCCESS, `#d29b21` for WARNING, and
+`#b52935` for ERROR. The left border is 8px total. The top, right, and
+bottom borders are 2px. Padding is 4px vertically and 12px horizontally,
+with the same subtle radius as controls. Messages wrap and grow with their
+content. Empty message regions occupy no space and remain available for
+live announcements. Group related operational feedback when practical
+and use ordinary text for labels, descriptions, explanations, and static
+instructions.
+
+Clicking anywhere on a playlist row selects it. The single selected row
+has a pale blue highlight distinct from hover and the blue keyboard focus
+outline. Tab enters the table at one row. Up, Down, Home, and End move focus
+and selection, and Enter or Space selects the focused row. Native modal
+dialogs support keyboard operation. The deletion impact scrolls within
+the dialog so the operator can always reach the controls.
+
+The listing loads on open and refreshes on demand and after a successful
+mutation. It keeps server order and displays direct songs, direct child
+playlists, and unique resolved stored songs. Corrupt entries remain visible
+with an integrity error and an unavailable resolved count. Delete is
+available for a selected healthy entry in a current listing. Refresh retains
+selection by playlist ID when present and ignores obsolete responses. A failed
+refresh identifies any retained listing as stale and disables deletion until
+a refresh succeeds. Listing requests retrieve playlist summaries only.
+
+**New Playlist** submits a name, an optional description, and two empty
+membership arrays through the atomic creation endpoint. The server applies
+the saved naming rules. A rejected submission retains the form values and
+displays the error. During submission the form prevents duplicate requests.
+A successful creation selects the new ID and refreshes the table with its
+zero counts.
+
+**Delete** fetches authoritative impact before enabling confirmation. The
+dialog names the target, gives its resolved song count, and explains that
+the affected playlists include the target directly or indirectly. The table
+labels are **Affected playlist**, **Dependency**, **Songs before**,
+**Songs after**, and **Songs lost**. It includes playlists losing zero
+songs. The dialog explains that references are removed automatically and
+that other playlists, music files, and prepared or completed games are
+preserved. Cancellation performs no writes. Confirmation
+submits the opaque preview fingerprint once. A conflict replaces the complete
+impact, marks that the consequences changed, and requires a new explicit
+confirmation each time. If the target has gone, the dialog closes and the
+listing refreshes. Integrity failures disable confirmation and report the
+problem. If a confirmation result is uncertain, the page closes the dialog,
+reports the uncertainty, and reconciles the listing before allowing another
+deletion. A confirmed success refreshes the surviving counts and clears an
+obsolete selection. All five phases of physical functional acceptance
+passed on 2026-12-09 using an isolated acceptance database. Final operator
+review also passed, including the clarified deletion-dialog wording and
+the compact administrative ERROR, WARNING, and SUCCESS message styles.
+Changed-impact reconfirmation and successful deletion were exercised again
+with the final presentation refinements. The administrative visual design
+and interaction conventions are accepted as the foundation for subsequent
+administrative development. The temporary acceptance database was removed
+and the regular development database remained untouched.
+
+The administrative HTTP module handles JSON requests and responses. Its
+errors retain the HTTP status, parsed response body and detail, and
+code-specific payloads. Network and unexpected-response errors are
+distinguishable from structured HTTP rejections. The playlist module owns
+listing and dialog state and renders user and server strings as text.

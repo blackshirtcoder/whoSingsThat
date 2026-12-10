@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Who Sings That? — Administration</title>
+    <link rel="icon" href="/favicon.ico">
+    <link rel="stylesheet" href="/static/admin.css?v=3">
+    <script type="module" src="/static/admin.js?v=3"></script>
+  </head>
+  <body>
+    <header class="admin-header">
+      <h1>Who Sings That? Administration</h1>
+      <nav aria-label="Administration">
+        <a href="/admin" aria-current="page">Playlists</a>
+      </nav>
+    </header>
+
+    <main>
+      <section aria-labelledby="playlist-heading">
+        <div class="toolbar">
+          <h2 id="playlist-heading">Playlists</h2>
+          <div class="actions">
+            <button id="new-playlist" type="button">New Playlist</button>
+            <button id="delete-playlist" type="button" disabled>Delete…</button>
+            <button id="refresh" type="button">Refresh</button>
+          </div>
+        </div>
+        <p id="feedback" class="admin-message" role="status"></p>
+        <p id="listing-status" class="admin-message" role="status"></p>
+        <div id="listing" class="table-scroll" hidden>
+          <table class="playlist-table" role="grid" aria-label="Saved playlists">
+            <thead>
+              <tr>
+                <th scope="col">Playlist</th>
+                <th scope="col">Description</th>
+                <th scope="col" class="number">Direct songs</th>
+                <th scope="col" class="number">Direct child playlists</th>
+                <th scope="col" class="number">Unique resolved songs</th>
+              </tr>
+            </thead>
+            <tbody id="playlist-rows"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="create-dialog" aria-labelledby="create-title">
+      <form id="create-form" novalidate>
+        <header class="dialog-heading">
+          <h2 id="create-title">New Playlist</h2>
+        </header>
+        <div class="dialog-body">
+          <label for="playlist-name">Playlist name</label>
+          <input id="playlist-name" name="playlist-name" required autofocus
+                 aria-describedby="name-help create-error">
+          <p id="name-help" class="muted">Up to 32 characters.</p>
+          <label for="playlist-description">Description <span class="muted">(optional)</span></label>
+          <textarea id="playlist-description" name="playlist-description" rows="3"></textarea>
+          <p id="create-error" class="admin-message" role="alert"></p>
+        </div>
+        <footer class="dialog-actions">
+          <button id="cancel-create" type="button">Cancel</button>
+          <button id="submit-create" type="submit">Create Playlist</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog id="delete-dialog" aria-labelledby="delete-title">
+      <header class="dialog-heading">
+        <h2 id="delete-title">Delete Playlist</h2>
+      </header>
+      <div id="delete-body" class="dialog-body" tabindex="0" role="region" aria-label="Deletion impact">
+        <p id="delete-status" class="admin-message" role="status"></p>
+        <div id="delete-impact" hidden>
+          <p id="delete-target"></p>
+          <p id="affected-summary"></p>
+          <div id="affected-table" class="table-scroll" role="region" aria-label="Affected playlists" tabindex="0">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Affected playlist</th>
+                  <th scope="col">Dependency</th>
+                  <th scope="col" class="number">Songs before</th>
+                  <th scope="col" class="number">Songs after</th>
+                  <th scope="col" class="number">Songs lost</th>
+                </tr>
+              </thead>
+              <tbody id="affected-rows"></tbody>
+            </table>
+          </div>
+          <p class="muted">References to the deleted playlist will be removed automatically.
+            No other playlists or music files will be deleted.
+            Games already prepared or completed will not be affected.</p>
+        </div>
+      </div>
+      <footer class="dialog-actions">
+        <button id="cancel-delete" type="button" autofocus>Cancel</button>
+        <button id="confirm-delete" class="danger" type="button" disabled>Delete Playlist</button>
+      </footer>
+    </dialog>
+  </body>
+</html>
