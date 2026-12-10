@@ -1,9 +1,10 @@
-import { adminRequest } from "./admin-api.js?v=6";
-import { DraftResolution, PlaylistDraft } from "./admin-draft.js?v=6";
-import { showMessage } from "./admin-messages.js?v=6";
+import { adminRequest } from "./admin-api.js?v=10";
+import { DraftResolution, PlaylistDraft } from "./admin-draft.js?v=10";
+import { installSourceSongs } from "./admin-source-songs.js?v=10";
+import { showMessage } from "./admin-messages.js?v=10";
 import {
   bindRowSelection, byId, cell, count, playlistPath, readPlaylists, requireResponse, validPlaylist,
-} from "./admin-ui.js?v=6";
+} from "./admin-ui.js?v=10";
 
 const compositionRequest = (path, options) => adminRequest(path, { ...options, exactTrackIds: true });
 const trackId = (id) => (typeof id === "bigint" || Number.isSafeInteger(id)) && id > 0;
@@ -181,7 +182,8 @@ export function installPlaylistEditor(onReturn) {
   const save = byId("save-playlist");
   const saveAs = byId("save-as-playlist");
   const cancel = byId("cancel-editor");
-  const add = byId("add-song");
+  const add = byId("add-selected-songs");
+  const addAll = byId("add-all-matching");
   const removeSong = byId("remove-song");
   const removeChild = byId("remove-playlist-member");
   const undo = byId("undo-membership");
@@ -198,7 +200,7 @@ export function installPlaylistEditor(onReturn) {
   let current = null;
   let overwrite = null;
 
-  const source = memberTable("source-songs", trackColumns, "No catalog songs.", trackCells, updateActions);
+  const source = installSourceSongs(trackCells, updateActions, (id) => addSongs([id]));
   const songs = memberTable("direct-songs", trackColumns, "No direct songs.", trackCells, updateActions);
   const children = memberTable("direct-playlists", ["Playlist", "Description"], "No included playlists.",
     (row, id, entry) => {
@@ -222,7 +224,8 @@ export function installPlaylistEditor(onReturn) {
     asName.readOnly = asCancel.disabled = asSubmit.disabled = Boolean(pending);
     inspect.hidden = !current?.uncertain;
     inspect.disabled = Boolean(pending);
-    add.disabled = !draft || pending || source.selected === null || draft.hasTrack(source.selected);
+    add.disabled = !draft || pending || ![...source.selected].some((id) => !draft.hasTrack(id));
+    addAll.disabled = !draft || pending || !source.matching.length;
     removeSong.disabled = !draft || pending || songs.selected === null;
     removeChild.disabled = !draft || pending || children.selected === null;
     undo.textContent = `Undo (${draft?.undoCount ?? 0})`;
@@ -270,9 +273,15 @@ export function installPlaylistEditor(onReturn) {
     return workflow.resolution.read(async () => {
       const result = await compositionRequest("/playlists/resolve-draft", { method: "POST", json });
       requireResponse(count(result.resolved_track_count) && Array.isArray(result.tracks)
-        && result.tracks.length === result.resolved_track_count);
+        && result.tracks.length === result.resolved_track_count
+        && result.tracks.every((entry) => trackId(entry?.track?.track_id)
+          && Array.isArray(entry.inherited_from_child_ids)
+          && entry.inherited_from_child_ids.every(childId)));
       return result;
-    }, () => drawResolution(workflow));
+    }, () => {
+      drawResolution(workflow);
+      source.render();
+    });
   }
 
   function renderDestination(workflow, reset = false) {
@@ -303,7 +312,7 @@ export function installPlaylistEditor(onReturn) {
       workflow.originalDescriptionField = description.value;
       name.removeAttribute("aria-invalid");
       heading.textContent = workflow.id ? `Edit Playlist — ${draft.name}` : "New Playlist";
-      source.render([...catalog.keys()], catalog, true);
+      source.open(catalog, draft, workflow.resolution);
       renderDestination(workflow, true);
       showMessage(status);
       workspace.hidden = false;
@@ -334,14 +343,29 @@ export function installPlaylistEditor(onReturn) {
     return current?.draft && !current.pending && !document.querySelector("dialog[open]");
   }
 
-  function changeMembership(action, id, focus) {
-    if (!canEditMembership() || id === null) return;
+  function changeMembership(changes, focus) {
+    if (!canEditMembership()) return false;
     const workflow = current;
-    if (!workflow.draft.changeMembership({ [action]: [id] })) return;
+    if (!workflow.draft.changeMembership(changes)) return false;
     renderDestination(workflow);
-    updateActions();
-    if (!focus.focusFirst() && !source.focusFirst()) heading.focus();
     void resolve(workflow);
+    if (focus && !focus.focusFirst()) source.focusFirst();
+    return true;
+  }
+
+  function addSongs(ids) {
+    if (!canEditMembership() || !ids.length || !ids.every((id) => source.contains(id))) return;
+    const additions = ids.filter((id) => !current.draft.hasTrack(id));
+    const focused = document.activeElement;
+    if (additions.length) changeMembership({ addTracks: additions });
+    source.showAddition(additions.length, ids.length - additions.length);
+    if (focused === add || focused === addAll) source.focusFirst();
+  }
+
+  function removeMember(action, table) {
+    if (table.selected !== null && changeMembership({ [action]: [table.selected] }, table)) {
+      source.clearFeedback();
+    }
   }
 
   function navigateHistory(direction) {
@@ -350,12 +374,12 @@ export function installPlaylistEditor(onReturn) {
     const focused = document.activeElement;
     const changed = direction === "undo" ? workflow.draft.undoMembership() : workflow.draft.redoMembership();
     if (!changed) return;
+    source.clearFeedback();
     renderDestination(workflow);
-    updateActions();
+    void resolve(workflow);
     if (focused === undo && undo.disabled) redo.focus();
     else if (focused === redo && redo.disabled) undo.focus();
-    else if (document.activeElement === document.body && !source.focusFirst()) heading.focus();
-    void resolve(workflow);
+    else if (document.activeElement === document.body) source.focusFirst();
   }
 
   function offerOverwrite(workflow, saved, json, repeated) {
@@ -502,9 +526,10 @@ export function installPlaylistEditor(onReturn) {
     counts.focus();
     void resolve(current);
   });
-  add.addEventListener("click", () => changeMembership("addTracks", source.selected, source));
-  removeSong.addEventListener("click", () => changeMembership("removeTracks", songs.selected, songs));
-  removeChild.addEventListener("click", () => changeMembership("removeChildren", children.selected, children));
+  add.addEventListener("click", () => addSongs([...source.selected]));
+  addAll.addEventListener("click", () => addSongs(source.matching));
+  removeSong.addEventListener("click", () => removeMember("removeTracks", songs));
+  removeChild.addEventListener("click", () => removeMember("removeChildren", children));
   undo.addEventListener("click", () => navigateHistory("undo"));
   redo.addEventListener("click", () => navigateHistory("redo"));
   document.addEventListener("keydown", (event) => {

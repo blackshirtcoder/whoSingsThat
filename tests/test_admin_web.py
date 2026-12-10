@@ -47,7 +47,8 @@ def test_admin_page_and_assets_work_without_game_membership(tmp_path: Path) -> N
                 dependencies.add(url)
                 pending.append((url, asset.text))
         assert {urlsplit(url).path for url in dependencies} == {
-            f"/static/admin-{name}.js" for name in ("api", "messages", "editor", "draft", "ui")
+            f"/static/admin-{name}.js"
+            for name in ("api", "messages", "editor", "draft", "ui", "song-query", "source-songs")
         }
 
         assert client.get("/api/admin/playlists").json() == {"playlists": []}

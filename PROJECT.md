@@ -3376,8 +3376,10 @@ concurrency. Gameplay discovery and selection use the shared resolution
 machinery. The administrative HTTP API exposes these playlist operations,
 deletion-impact preview, conditional deletion, and stored catalog retrieval.
 Increment 6A implements the playlist listing, empty-playlist creation, and
-deletion confirmation in the administrative browser interface. The
-composition editor and resolved-song viewer remain planned.
+deletion confirmation in the administrative browser interface. Increment 6B
+implements the composition editor and membership history. Increment 6C adds
+Source Songs filtering, selection, sorting, and grouped additions. The
+resolved-song viewer remains planned.
 Existing gameplay contracts, including Sections 16–20, 23, 42, and 48,
 continue to apply.
 
@@ -3512,31 +3514,9 @@ music files.
 
 #### Source Songs view
 
-Show the complete catalog with sortable columns and conventional desktop
-multi-selection, including Ctrl-click and Shift-click. Provide independent
-artist and title filters, physical-directory and destination-membership
-filters, **Add Selected Songs**, and **Add All Matching Songs**.
-
-Membership indicators and filters follow the unsaved destination and
-distinguish direct only, inherited only, both, and absent. An inherited song
-can also be added directly. Derive directory options from cataloged relative
-paths. A directory includes descendants matched by complete path components.
-Genre metadata and filtering are outside scope.
-
-#### Artist and title expressions
-
-Each field uses case-insensitive substring matching with individual terms,
-double-quoted contiguous phrases, AND, OR, NOT, parentheses, and implicit AND
-between adjacent terms. Quoted operator words are literal. Precedence runs
-from parentheses to NOT, then AND, then OR. Combine artist, title, directory,
-and membership filters with AND where applicable.
-
-Show a visible syntax error for malformed expressions and disable affected
-bulk operations. Invalid expressions must never fall back to matching all
-rows. Defer wildcards. Settle remaining tokenization, escaping, and
-missing-metadata behavior during filter implementation. Initially prefer
-client-side filtering and sorting for the current catalog size, subject to
-practical performance measurements.
+Section 60.12 documents the implemented Source Songs filters, sorting,
+selection, and addition controls. Colored membership indicators are planned
+with provenance visualization.
 
 #### Source Playlists view
 
@@ -3713,8 +3693,27 @@ visualization comes later.
 6. Expose administrative HTTP APIs (complete).
 7. Build playlist management (Increment 6A, implemented) and the two-panel
    composition editor foundation (Increment 6B, implemented).
-8. Implement resolved-song inspection.
-9. Add membership provenance visualization.
+8. Add Source Songs filtering, selection, sorting, and bulk additions
+   (Increment 6C, all seven functional acceptance phases passed on 2026-12-10.
+   The v8 sortable headings and v9 alphabetical collation were physically
+   accepted. Final physical review of v10 search and help is pending).
+9. Implement Source Playlists navigation and advanced Destination controls.
+10. Implement resolved-song inspection.
+11. Add membership provenance visualization.
+12. Implement Administrative Song Preview as a separate increment after
+    the playlist editor and resolved-song viewer are complete and before
+    playlist administration is considered feature-complete.
+
+**Administrative Song Preview (planned).** Enable a dedicated **Preview**
+action when exactly one song is selected. Preserve Source Songs double-click
+addition. Play the complete song locally in the administrative browser, with
+the song's identity, playback position, seeking, play, pause, stop, and
+volume controls. Only one preview song plays at a time in the administrative
+interface. Preview is independent of gameplay playback, playback offsets,
+round durations, and scoring. It leaves membership, dirty state, and
+membership history unchanged. Eventually offer Preview from Source Songs,
+Destination songs, and the resolved-song viewer. Final UI and technical
+architecture are deferred to that increment.
 
 Persistence tests use isolated temporary databases. They cover upgrade and
 downgrade, existing data preservation, association integrity, and immediate
@@ -3968,6 +3967,22 @@ opens the impact dialog and uses the ordinary gold style. Red button styling
 is reserved for enabled final destructive confirmations, including deletion
 and the editor's confirmed overwrite or discard of unsaved changes.
 
+Sortable table headings use the typography, background, and alignment of
+ordinary table headings. The heading contains a native button with no
+individual border or gold fill, subtle row-hover feedback, and the standard
+blue keyboard-focus outline. Only the active column displays a triangle,
+adjacent to its heading text on the same line. The upward triangle means
+ascending and the downward triangle means descending. Expose the direction
+through `aria-sort`. Sortable headings are table navigation controls and
+are an intentional exception to gold action-button styling. For new
+alphabetical administrative sorts, reuse an English (en-US) collator with
+base sensitivity. Compare case and accent variants as equivalent at the
+primary level, preserve the displayed text, and use deterministic secondary
+fields and stable identities to break ties. Administrative Artist and Title
+searches also ignore case and accent marks. Use canonical Unicode
+decomposition and remove combining marks from searchable text, while
+preserving the original display values and stored paths.
+
 Operational messages use the shared `admin-messages.js` renderer and
 `admin.css` styles. Each begins with a bold uppercase severity and a colon.
 All severities use background `#f0f4f9` and text `#365b88`, with a font
@@ -4043,7 +4058,7 @@ visible and returns to the management view through the same leave workflow
 as **Cancel**. Returning from an existing editor refreshes the listing and
 retains selection by ID when that playlist still exists. A successful
 write refreshes the listing, selects the saved ID, and reports SUCCESS.
-Administrative assets use query version 6.
+The Increment 6B release used administrative asset query version 6.
 
 The editor retains the accepted colors, typography, button and row states,
 and compact shared INFO, SUCCESS, WARNING, and ERROR messages. Playlist
@@ -4064,13 +4079,12 @@ The editor loads the catalog and playlist summaries on entry, independently
 of the top-level listing. Loading failures offer a retry. Both song tables
 use regular weight for Artist and Title and retain bold column headings.
 The nonwrapping Length heading and minute-and-second values are right
-aligned. The column reserves room for values such as 123:45 and a future
+aligned. The column reserves room for values such as 123:45 and the Source
 sort indicator. Missing metadata, disabled tracks, and problematic tracks
 remain available, with stored problem information shown when present.
-**Add Song** adds one selected catalog track by ID, including a track
-already inherited through a child playlist. Direct membership is
-deduplicated. The Destination shows direct songs and **Included playlists**
-separately. Included playlists use the management table's normalized
+The original single-song addition control is superseded by the Source
+Songs actions in Section 60.12. The Destination shows direct songs and
+**Included playlists** separately. Included playlists use the management table's normalized
 alphabetical name order and stable ID tie-breaker. Missing display records
 retain their original IDs in labeled placeholder rows, with unavailable
 playlist records following named playlists in ID order. Child playlists
@@ -4111,7 +4125,7 @@ and request a fresh resolution. Metadata edits avoid that request. Outdated
 and closed-editor responses are ignored. Pending and
 unavailable counts have distinct labels. Errors report failed resolution
 and provide a retry. The client retains the current resolution response,
-including its membership and provenance, for future functionality. Each Save
+including the provenance used by the Source Songs membership filter. Each Save
 resolves the proposed composition independently inside its write transaction
 against current committed data. A successful draft count may predate a
 constituent change.
@@ -4152,13 +4166,215 @@ counts and widths, keyboard and text-field undo, modal isolation, the discard
 dialog, long song lengths, playlist order, and scrolling long overwrite
 summaries with both confirmation controls accessible. All six initial
 physical functional acceptance phases passed. The operator also accepted
-the editor refinements and membership Undo and Redo. Final physical
+the editor refinements and membership Undo and Redo. Increment 6B physical
 acceptance completed successfully on 2026-12-10. Ctrl+Y did not reach
 the page-level keyboard event handler in the operator's Firefox/Linux
 environment. The alternative Ctrl+Shift+Z shortcut was implemented and
 physically verified, along with Ctrl+Z. Both Redo bindings remain supported.
 The temporary acceptance database was removed, and the regular development
 database remained untouched.
-Advanced Source filters and selection, hierarchical Source
-Playlists, child addition, advanced Destination controls, resolved-song
-inspection, and provenance visualization remain planned.
+
+### 60.12 Source Songs (Increment 6C)
+
+The Source pane filters and sorts the complete stored catalog from
+`GET /api/admin/catalog` in the browser. It retrieves the catalog on
+editor entry and retries a failed load. Filtering, sorting, and selection
+use the loaded records and preserve exact track IDs, including SQLite IDs
+outside JavaScript's safe integer range. Disabled tracks and tracks with
+catalog problems remain available. The editor neither inspects files nor
+applies gameplay eligibility. The administrative assets use query version 10.
+
+**Artist**, **Title**, **Directory**, and **Membership** combine with AND.
+**Clear Filters** restores the all-catalog view while retaining the sort
+and any still-matching selection. The compact toolbar above the scrolling
+table shows total catalog songs, matching songs, and selected songs.
+Filter controls, **Search help**, and addition actions remain accessible
+while the table scrolls. Destination keeps its own scrolling areas.
+
+**Search help** starts collapsed each time the editor opens. The reference
+covers Searching Artist and Title, Search expression examples, Directory,
+Membership, and Combined filters in that order. It explains live filtering,
+incomplete expressions, operators, quoted escapes, directory subtrees, and
+the five membership choices. It explains that search ignores case and accent
+marks and shows that `arz` finds `Ärzte`. The combined example uses Beatles in Artist,
+love in Title, and Not included in Membership. Expanded help can fill the
+available space in Source and scrolls within the pane when needed. The
+filter controls and collapse control remain available. The song table uses
+any remaining space and immediately regains its normal layout on collapse.
+Opening and closing help preserves the current editor state.
+
+#### Search grammar
+
+Artist and Title expressions search only their corresponding stored fields.
+Terms match case- and accent-insensitive substrings. For example, both
+`arz` and `ärz` find `Ärzte`, and `"arzte theme"` finds
+`Ärzte Theme (Instrumental)`. The editor lowercases searchable Artist and
+Title metadata, applies Unicode NFD, and removes combining marks once per
+catalog load. The compiler parses the original expression and folds its
+literal operands afterward, preserving the distinction between operators and
+accented search terms. A literal that folds to empty text matches no metadata.
+Original metadata and directory paths retain their exact text. Double quotes
+enclose contiguous phrases and turn operator words into literal text. Whitespace, double
+quotes, and parentheses delimit unquoted terms. Other punctuation is literal,
+including backslashes outside quotes. AND, OR, and NOT are recognized
+case-insensitively as whole unquoted tokens. Inside quotes, `\"` represents
+a double quote and `\\` represents a backslash. Other escape sequences
+and a trailing backslash inside quotes produce syntax errors. Quoted
+whitespace is significant when the phrase contains nonwhitespace text.
+
+Parentheses group nested expressions. Unary NOT binds before AND, and AND
+binds before OR. Adjacency implies AND, including adjacent terms, groups,
+and NOT expressions. Repeated NOT is allowed. For example,
+`(Beatles OR Stones) NOT Live` excludes Live from both alternatives and
+`"Rolling Stones"` requires the contiguous phrase.
+
+Empty or whitespace-only input imposes no restriction. Empty or
+whitespace-only quoted phrases, unmatched quotes or parentheses, empty
+groups, missing operands, and unexpected operators produce syntax errors.
+Missing Artist and Title metadata is treated as empty text. A positive term
+cannot match missing metadata, and its negation can. Syntax errors leave the
+typed expression in its field, display compact field-specific guidance,
+and suppress results and all Source addition actions until corrected.
+
+#### Directory and membership
+
+Directory choices come from slash-delimited components of stored relative
+paths. Options display the full relative directory path. **All directories**
+includes root-level songs and every subtree. **Catalog root only** appears
+when files are stored directly at the root. Other options include their
+directory and descendants by exact, case-sensitive components. Selecting
+`Rock` includes `Rock/Archive` and excludes `Rockabilly`.
+
+**All songs** imposes no membership restriction. The four specific
+**Membership** choices are mutually exclusive:
+
+| Choice | Direct in the working destination | Inherited through an included playlist |
+| --- | --- | --- |
+| Direct only | Yes | No |
+| Inherited only | No | Yes |
+| Direct and inherited | Yes | Yes |
+| Not included | No | No |
+
+The working direct-song set supplies direct membership. Inheritance comes
+from the current draft-resolution provenance. Multiple contributing child
+playlists still yield one matching song. With child references present,
+specific filters show a pending or unavailable message in place of matches
+while resolution is pending or has failed. Additions are disabled for that
+indeterminate set. The selected filter remains in place and resumes with a
+current successful result. **Retry count** in Destination also refreshes
+membership filtering. Outdated responses and responses from closed editors
+are discarded. All songs remains available during resolution. With zero
+included playlists the editor can determine all categories immediately.
+Direct edits, child removal, Undo, and Redo update the filtered view.
+
+#### Sorting, selection, and addition
+
+Source starts by sorting Artist ascending, then Title ascending and track
+ID ascending. Selecting Artist, Title, or Length activates that sort.
+Selecting the active heading reverses its direction. The active heading
+uses the shared sortable-heading convention in Section 60.10. Artist and
+Title use a reused `Intl.Collator("en-US", { sensitivity: "base" })`, so
+letters such as Ä and A sort together. The displayed metadata retains its
+original case and accents. Length sorts by stored duration numerically.
+Missing and empty metadata and missing durations sort
+last for their respective columns in either direction. Secondary ordering
+uses Artist and Title in that order, skipping the primary column, then
+numeric track ID, all ascending.
+
+A click selects one song. Ctrl+click toggles a song and sets the range
+anchor. Shift+click selects a contiguous range in the visible sort order.
+Ctrl+Shift+click adds that range to the selection. On a focused song row,
+Up and Down move and select, Home and End reach the first and last rows,
+and Enter and Space select the focused song. Shift extends selection from
+the range anchor. Ctrl+A in the song grid selects all matching rows,
+including rows outside the viewport. Text controls retain their native
+shortcuts. Sorting keeps the selection and anchor by track ID. A changed
+result intersects selection with the displayed IDs and drops a hidden
+anchor. Invalid, pending, or unavailable results clear any hidden
+selection. Restored or newly matching songs start unselected.
+
+**Add Selected** adds the selected matching songs. It is disabled when all
+selected songs are already direct members. **Add All Matching** uses every
+current matching ID, including unselected songs and songs outside the
+scrolling viewport. With filters cleared its scope is the whole catalog.
+Double-clicking a Source song adds only that row. Inherited songs are
+eligible for direct addition by any of these actions. Existing direct
+references are deduplicated, included playlists are preserved, and the
+Source reports how many songs were added or already directly included.
+No dialog is required for these local edits. Source additions are guarded
+during modal dialogs and in-flight writes.
+
+Each membership-changing action updates the working direct set and
+records one entry in the existing 50-operation history. It requests one
+authoritative draft resolution for the resulting composition. Redo restores
+the saved history snapshot regardless of later filter, sort, or selection
+changes. Redundant additions preserve Redo and send no resolution request.
+Filters, selection, and sort state do not contribute to dirty state or
+history. Save and Save As remain the only ways to persist those edits.
+
+#### Verification and scope
+
+JavaScript tests exercise Boolean parsing and matching, directory
+components, membership categories and resolution states, deterministic sort
+order, and ID-based selection. The live administrative Firefox suite uses
+real HTTP endpoints with isolated SQLite fixtures. It verifies combined
+filters, selection and shortcut isolation, stale resolutions and retry,
+exact IDs, grouped additions, a 4,100-song add/undo/redo/save cycle, and the
+existing editor, management, and recovery flows. Layout checks cover
+1280×800, 1920×1080, 2560×1440, and 600×640. The heading and help
+regressions check appearance, keyboard sorting, the active triangle, and
+keyboard scrolling in the expanded reference at desktop and narrow sizes.
+
+In one headless Firefox run at 1280×800 with 4,100 stored tracks, a
+Boolean filter took 48 ms synchronously and 150 ms through two animation
+frames. Clearing filters took 48/187 ms, Length sorting 61/208 ms,
+Ctrl+A 11/53 ms, Add All Matching 70/228 ms, Undo 37/53 ms, and Redo
+59/230 ms. Save took about 750 ms from activation until the editor closed.
+The largest UI costs coincided with changes to thousands of rendered
+rows. Source reuses row elements that stay visible across result changes.
+These observations come from a localhost fixture and are not latency
+guarantees. The regression run passed 741 Python tests, 12 JavaScript
+test files, Ruff, the whitespace check, and all three Firefox suites.
+
+A v9 headless Firefox run on the same 4,100-track fixture measured
+Artist sorting at 49/219 ms, Title at 65/215 ms, and Length at 68/217 ms
+(synchronous handler and through two animation frames). The corresponding
+v8 Length measurement was 63/208 ms. In a separate Node comparison on 4,100
+synthetic rows with accent variants, median sort-only times went from
+3.68 to 10.20 ms for Artist and from 2.94 to 6.68 ms for Title. The extra
+collation time was small compared with rendering the table.
+
+The v10 live Boolean filter measured 49 ms in the synchronous handler and
+150 ms through two animation frames on the 4,100-track Firefox fixture.
+The corresponding v9 measurement was 45/148 ms. These single-run samples
+showed no material change in observed filtering time.
+
+All seven Increment 6C physical functional acceptance phases passed on
+2026-12-10. The operator reported excellent responsiveness across live
+Boolean filtering, sorting, multi-selection, membership filtering,
+authoritative resolution, and bulk addition. The operator added 627 songs
+from `Rock/A`, verified grouped Undo and Redo after changing filters,
+used Save As, and reopened the saved composition. The operator physically
+accepted the sortable heading appearance and controls in v8 and the
+alphabetical collation in v9. The expanded Search help layout, wording,
+and selection preservation were also physically accepted. Final physical
+acceptance of v10 accent-insensitive search, revised help wording, and
+functional regression checks completed successfully on 2026-12-10.
+The temporary acceptance database was removed, and the regular development
+database remained untouched.
+
+Hierarchical Source Playlists browsing and child addition, advanced
+Destination filters and removal, resolved-song inspection, provenance
+visualization, and Administrative Song Preview remain planned.
+
+### Deferred player-facing button-style harmonization
+
+After the current playlist administration development sequence, replace
+the player-facing primary and secondary action-button styles with the
+standard gold action-button convention established for administration,
+including consistent hover, pressed, disabled, and keyboard-focus states.
+
+Evaluate red buttons for destructive player-facing actions individually,
+subject to operator visual approval. Preserve existing gameplay behavior.
+This is a deferred visual refinement, not part of the current playlist
+administration implementation sequence.

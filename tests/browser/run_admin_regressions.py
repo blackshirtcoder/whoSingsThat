@@ -6,6 +6,7 @@ import socket
 from pathlib import Path
 from sqlite3 import connect as sqlite_connect
 from tempfile import TemporaryDirectory
+from time import perf_counter
 from urllib.parse import urljoin
 
 from playwright.sync_api import Browser, Page, Route, expect, sync_playwright
@@ -265,7 +266,7 @@ def create_state(page: Page, url: str, name: str, **changes) -> str:
 
 def add_song(page: Page, title: str) -> None:
     page.locator("#source-songs").get_by_role("rowheader", name=title, exact=True).click()
-    button(page, "Add Song").click()
+    button(page, "Add Selected").click()
 
 
 def open_editor(page: Page, label: str) -> None:
@@ -307,7 +308,7 @@ def check_creation(page: Page, url: str) -> None:
     expect(name).to_be_focused()
     description.fill("Keep this description")
     add_song(page, "Song B")
-    expect(button(page, "Add Song")).to_be_disabled()
+    expect(button(page, "Add Selected")).to_be_disabled()
     draft_counts(page, 1, 0, 1)
     assert read_state(page, endpoint) == before
     submit.click()
@@ -380,7 +381,7 @@ def check_composition(page: Page, url: str, ids: dict[str, str]) -> None:
     def protected() -> bool:
         return page.evaluate("!window.dispatchEvent(new Event('beforeunload', {cancelable: true}))")
 
-    page.get_by_label("Description").focus()
+    source.get_by_role("button", name="Length").focus()
     page.keyboard.press("Tab")
     expect(source.locator("tbody tr").first).to_be_focused()
     page.keyboard.press("Space")
@@ -388,7 +389,9 @@ def check_composition(page: Page, url: str, ids: dict[str, str]) -> None:
     expect(source.locator("tbody tr").first).to_have_css("outline-color", "rgb(36, 77, 136)")
     page.keyboard.press("ArrowDown")
     expect(source.locator("tbody tr").nth(1)).to_have_attribute("aria-selected", "true")
-    expect(button(page, "Add Song")).to_be_disabled()
+    page.keyboard.press("End")
+    expect(source.get_by_role("row", name=re.compile("Song B"))).to_have_attribute("aria-selected", "true")
+    expect(button(page, "Add Selected")).to_be_disabled()
     assert not protected()
     endpoint = urljoin(url, f"{PLAYLISTS}/resolve-draft")
     requests = []
@@ -875,14 +878,83 @@ def check_editor_layout(page: Page, url: str, database: Path) -> None:
         if width >= 1280:
             left, right = [panel.bounding_box() for panel in page.locator(".editor-panel").all()]
             assert left["x"] + left["width"] < right["x"] and left["y"] == right["y"]
-            expect(button(page, "Add Song")).to_be_in_viewport()
+            for label in ("Artist", "Title", "Directory", "Membership"):
+                expect(page.get_by_label(label, exact=True)).to_be_in_viewport()
+            for label in ("Add Selected", "Add All Matching", "Clear Filters"):
+                expect(button(page, label)).to_be_in_viewport()
             expect(button(page, "Remove Song")).to_be_in_viewport()
+    source = page.locator("#source-songs")
+    destination = page.locator("#direct-songs")
+    for width, height in [(1280, 800), (1920, 1080), (2560, 1440), (600, 640)]:
+        page.set_viewport_size({"width": width, "height": height})
+        page.mouse.move(0, 0)
+        for label, alignment in [("Artist", "left"), ("Title", "left"), ("Length", "right")]:
+            heading = source.get_by_role("columnheader", name=label)
+            control = heading.get_by_role("button")
+            other = destination.get_by_role("columnheader", name=label)
+            for prop in ("font-weight", "font-family", "font-size", "color"):
+                expect(control).to_have_css(prop, other.evaluate("(el, prop) => getComputedStyle(el)[prop]", prop))
+            for prop, value in [
+                ("background-color", "rgba(0, 0, 0, 0)"), ("border-top-width", "0px"),
+                ("white-space", "nowrap"), ("text-align", alignment),
+            ]:
+                expect(control).to_have_css(prop, value)
+            assert heading.evaluate("(el) => getComputedStyle(el.closest('thead')).backgroundColor") == other.evaluate(
+                "(el) => getComputedStyle(el.closest('thead')).backgroundColor"
+            )
+        summary = page.locator("#source-search-help summary")
+        reference = page.get_by_role("region", name="Search reference")
+        expect(reference).to_be_hidden()
+        table_height = source.evaluate("(el) => el.clientHeight")
+        summary.press("Enter")
+        expect(reference).to_be_visible()
+        assert reference.evaluate("(el) => el.clientHeight > innerHeight * .22 && el.scrollWidth === el.clientWidth")
+        expect(reference.locator("h5")).to_have_text(
+            ["Searching Artist and Title", "Search expression examples", "Directory", "Membership", "Combined filters"]
+        )
+        expect(reference.locator("tbody tr")).to_have_count(9)
+        expect(reference.locator("dt")).to_have_text(
+            ["All songs", "Direct only", "Inherited only", "Direct and inherited", "Not included"]
+        )
+        summary.press("Tab")
+        expect(reference).to_be_focused()
+        if reference.evaluate("(el) => el.scrollHeight > el.clientHeight"):
+            page.keyboard.press("End")
+            page.wait_for_function("document.querySelector('.search-help-content').scrollTop > 0")
+        else:
+            assert source.evaluate("(el) => el.clientHeight > 0")
+        assert page.evaluate("document.documentElement.scrollWidth") == width
+        expect(summary).to_be_in_viewport()
+        if width >= 1280:
+            for label in ("Add Selected", "Add All Matching", "Clear Filters", "Save"):
+                expect(button(page, label)).to_be_in_viewport()
+        summary.press("Space")
+        expect(reference).to_be_hidden()
+        assert source.evaluate("(el) => el.clientHeight") == table_height
+    page.set_viewport_size({"width": 1280, "height": 800})
+    artist = source.get_by_role("button", name="Artist")
+    title = source.get_by_role("button", name="Title")
+    triangle = "(el) => getComputedStyle(el.querySelector('.sort-indicator'), '::before').content"
+    assert artist.evaluate(triangle) == '"▲"'
+    assert title.evaluate(triangle) == "none"
+    artist.hover()
+    expect(artist).to_have_css("background-color", "rgb(239, 244, 250)")
+    artist.press("Tab")
+    expect(title).to_be_focused()
+    expect(title).to_have_css("outline-color", "rgb(36, 77, 136)")
+    expect(title).to_have_css("outline-style", "solid")
+    title.press("Enter")
+    assert artist.evaluate(triangle) == "none"
+    assert title.evaluate(triangle) == '"▲"'
+    title.press("Space")
+    assert title.evaluate(triangle) == '"▼"'
     page.set_viewport_size({"width": 1280, "height": 800})
     page.locator("#source-songs tbody tr").first.focus()
     page.keyboard.press("End")
     expect(page.locator("#source-songs tbody tr").last).to_be_focused()
     assert page.locator("#source-songs").evaluate("(el) => el.scrollTop > 0")
     assert page.locator("#direct-songs").evaluate("(el) => el.scrollTop === 0")
+    expect(page.get_by_label("Artist", exact=True)).to_be_in_viewport()
     expect(button(page, "Save")).to_be_in_viewport()
     path = urljoin(url, f"{PLAYLISTS}/{state.playlist.playlist_id}")
     write_state(page, path, description="External long saved composition")
@@ -899,6 +971,399 @@ def check_editor_layout(page: Page, url: str, database: Path) -> None:
     conflict.get_by_role("button", name="Cancel", exact=True).click()
     page.locator("#cancel-editor").click()
     page.set_viewport_size({"width": 1280, "height": 800})
+
+
+def check_source_songs(page: Page, url: str, database: Path) -> None:
+    # Adjacent integer IDs above the JavaScript safe range must survive the
+    # catalog, selection, resolution, history, and saved HTTP payload.
+    first_id = 2**53
+    first, second, third, fourth, root_song, accented, plain = range(first_id, first_id + 7)
+    with sqlite_connect(database) as connection:
+        connection.executemany(
+            "INSERT INTO tracks (track_id, relative_path, artist, title, duration_seconds, enabled, "
+            "created_at, metadata_source, metadata_status, media_status, problems) "
+            "VALUES (?, ?, ?, ?, ?, ?, '2026-01-01T00:00:00Z', 'filename', 'complete', 'valid', ?)",
+            [
+                (first, "Rock/first.mp3", "Atlas", "First Light", 600, 1, "[]"),
+                (second, "Rock/Archive/second.mp3", "Atlas Live", "Second Light", 120, 1, "[]"),
+                (third, "Rock/Archive/third.mp3", "atlas", "Third Light", 7425, 1, "[]"),
+                (fourth, "Rockabilly/Archive/fourth.mp3", "Zenith", "Fourth Light", 600, 1, "[]"),
+                (root_song, "source-root-song.mp3", None, None, None, 0,
+                 '[{"code":"metadata_missing","message":"Fixture catalog problem"}]'),
+                (accented, "Café/Artists/accented.mp3", "Ärzte", "Ärzte Theme (Instrumental)", 180, 1, "[]"),
+                (plain, "Cafe/Artists/plain.mp3", "Arzte", "Arzte Theme", 180, 1, "[]"),
+            ],
+        )
+    left = create_state(page, url, "Source child left", direct_track_ids=[second, third]).rsplit("/", 1)[1]
+    right = create_state(page, url, "Source child right", direct_track_ids=[second]).rsplit("/", 1)[1]
+    path = create_state(
+        page, url, "Source filter fixture", direct_track_ids=[first, third], direct_child_playlist_ids=[left, right],
+    )
+    saved = read_state(page, path)
+    catalog_url = urljoin(url, "/api/admin/catalog")
+    catalog = read_state(page, catalog_url)["tracks"]
+    catalog_count = len(catalog)
+    resolve_url = urljoin(url, f"{PLAYLISTS}/resolve-draft")
+    resolves, catalog_reads, writes = [], [], []
+
+    def record(request) -> None:
+        if request.url == resolve_url:
+            resolves.append(request.post_data_json)
+        elif request.url == catalog_url:
+            catalog_reads.append(request)
+        elif request.method in ("POST", "PUT", "DELETE"):
+            writes.append(request)
+
+    page.on("request", record)
+    button(page, "Refresh").click()
+    open_editor(page, "Source filter fixture")
+    draft_counts(page, 2, 2, 3)
+    source = page.locator("#source-songs")
+    rows = source.locator("tbody tr")
+    selected = rows.and_(source.locator('[aria-selected="true"]'))
+    counts = page.locator("#source-counts")
+    artist = page.get_by_label("Artist", exact=True)
+    title = page.get_by_label("Title", exact=True)
+    directory = page.get_by_label("Directory", exact=True)
+    membership = page.get_by_label("Membership", exact=True)
+    add = button(page, "Add Selected")
+    add_all = button(page, "Add All Matching")
+    clear = button(page, "Clear Filters")
+
+    def result_count(matches: int | str, selection: int = 0) -> None:
+        matching = f"{matches:,}" if isinstance(matches, int) else matches
+        expect(counts).to_have_text(f"{catalog_count:,} catalog songs · {matching} matching · {selection:,} selected")
+
+    def row_ids(locator=rows) -> list[int]:
+        return [int(value) for value in locator.evaluate_all("(rows) => rows.map(row => row.dataset.memberId)")]
+
+    def song(track_id: int):
+        return source.locator(f'tbody tr[data-member-id="{track_id}"]')
+
+    result_count(catalog_count)
+    reference = page.get_by_role("region", name="Search reference")
+    expect(reference).to_be_hidden()
+    summary = page.locator("#source-search-help summary")
+    summary.press("Enter")
+    expect(reference).to_contain_text("Search ignores case and accent marks")
+    expect(reference).to_contain_text("arz finds Ärzte")
+    expect(reference).not_to_contain_text("The search then applies NOT")
+    summary.press("Enter")
+    artist.fill("arz")
+    title.fill('"ärzte theme" NOT live')
+    result_count(2)
+    expect(song(accented).get_by_text("Ärzte", exact=True)).to_be_visible()
+    expect(song(accented).get_by_role("rowheader")).to_have_text("Ärzte Theme (Instrumental)")
+    directory.select_option("Café")
+    assert row_ids() == [accented]
+    artist.fill("A\u0308rz")
+    directory.select_option("Cafe")
+    assert row_ids() == [plain]
+    artist.fill("ärzte OR")
+    expect(artist).to_have_attribute("aria-invalid", "true")
+    expect(add_all).to_be_disabled()
+    clear.click()
+    title.fill("Light")
+    result_count(4)
+    for column, first_order, reverse_order, direction in [
+        ("Artist", [fourth, second, first, third], [first, third, second, fourth], "descending"),
+        ("Title", [first, fourth, second, third], [third, second, fourth, first], "ascending"),
+        ("Length", [second, first, fourth, third], [third, first, fourth, second], "ascending"),
+    ]:
+        head = source.get_by_role("columnheader", name=column)
+        sort = head.get_by_role("button", name=column)
+        sort.click()
+        expect(head).to_have_attribute("aria-sort", direction)
+        assert row_ids() == first_order
+        sort.click()
+        expect(head).to_have_attribute("aria-sort", "ascending" if direction == "descending" else "descending")
+        assert row_ids() == reverse_order
+
+    song(third).click()
+    song(fourth).click(modifiers=["Control"])
+    assert row_ids(selected) == [third, fourth]
+    song(fourth).click(modifiers=["Control"])
+    assert row_ids(selected) == [third]
+    song(second).click(modifiers=["Shift"])
+    assert row_ids(selected) == [fourth, second]
+    song(third).click(modifiers=["Control", "Shift"])
+    assert row_ids(selected) == [third, first, fourth, second]
+    song(first).click()
+    page.keyboard.press("Shift+ArrowDown")
+    assert row_ids(selected) == [first, fourth]
+    page.keyboard.press("Shift+End")
+    assert row_ids(selected) == [first, fourth, second]
+    page.keyboard.press("Shift+Home")
+    assert row_ids(selected) == [third, first]
+    page.keyboard.press("ArrowDown")
+    assert row_ids(selected) == [first]
+    page.keyboard.press("Control+a")
+    result_count(4, 4)
+    assert row_ids(selected) == row_ids()
+    source.get_by_role("button", name="Title").click()
+    result_count(4, 4)
+    assert row_ids(selected) == [first, fourth, second, third]
+    title.focus()
+    page.keyboard.press("Control+a")
+    assert title.evaluate("(el) => el.selectionStart === 0 && el.selectionEnd === el.value.length")
+    result_count(4, 4)
+    title.fill('"Light" NOT Fourth')
+    result_count(3, 3)
+    artist.fill("Third")
+    result_count(0)
+    expect(add_all).to_be_disabled()
+    artist.fill("(ATLAS OR Zenith) NOT Live")
+    result_count(2)
+    expect(selected).to_have_count(0)
+    assert row_ids() == [first, third]
+    for value, expected in [("Rock", [first, third]), ("Rock/Archive", [third]), ("Rockabilly/Archive", [])]:
+        directory.select_option(value)
+        assert row_ids() == expected
+    directory.select_option("Rock/Archive")
+    membership.select_option("both")
+    result_count(1)
+    assert row_ids() == [third]
+    song(third).click()
+    help_summary = page.locator("#source-search-help summary")
+    help_summary.press("Enter")
+    help_summary.press("Enter")
+    result_count(1, 1)
+    assert row_ids(selected) == [third]
+    expect(artist).to_have_value("(ATLAS OR Zenith) NOT Live")
+    expect(title).to_have_value('"Light" NOT Fourth')
+    expect(directory).to_have_value("Rock/Archive")
+    expect(membership).to_have_value("both")
+    expect(source.get_by_role("columnheader", name="Title")).to_have_attribute("aria-sort", "ascending")
+    artist.fill("Atlas OR")
+    expect(artist).to_have_attribute("aria-invalid", "true")
+    expect(page.locator("#source-artist-error")).to_contain_text("after the last operator")
+    expect(artist).to_have_value("Atlas OR")
+    result_count("—")
+    expect(rows).to_have_count(0)
+    expect(add).to_be_disabled()
+    expect(add_all).to_be_disabled()
+    title.fill('"')
+    expect(title).to_have_attribute("aria-invalid", "true")
+    expect(page.locator("#source-title-error")).to_contain_text("Close the quoted phrase")
+    clear.click()
+    result_count(catalog_count)
+    expect(artist).to_have_value("")
+    expect(title).to_have_value("")
+    expect(title).not_to_have_attribute("aria-invalid", "true")
+    expect(directory).to_have_value("")
+    expect(membership).to_have_value("all")
+    directory.select_option(".")
+    expect(song(root_song)).to_contain_text("Disabled · Fixture catalog problem")
+    expect(song(first)).to_have_count(0)
+    clear.click()
+    history_counts(page, 0, 0)
+    assert len(resolves) == len(catalog_reads) == 1
+
+    title.fill("Light")
+    for choice, expected in [("direct", [first]), ("both", [third]), ("absent", [fourth]), ("inherited", [second])]:
+        membership.select_option(choice)
+        assert row_ids() == expected
+    song(second).click()
+    held: list[Route] = []
+    page.route(resolve_url, lambda route: held.append(route), times=1)
+    with page.expect_request(resolve_url):
+        add.click()
+    draft_counts(page, 3, 2, "Calculating…")
+    history_counts(page, 1, 0)
+    result_count("—")
+    expect(source).to_contain_text("Calculating membership")
+    expect(add_all).to_be_disabled()
+    membership.select_option("all")
+    result_count(4)
+    expect(add_all).to_be_enabled()
+    membership.select_option("inherited")
+    result_count("—")
+    button(page, "Undo (1)").click()
+    draft_counts(page, 2, 2, 3)
+    assert row_ids() == [second]
+    page.evaluate("window.oldDraftRead = false")
+    held[0].fulfill(response=held[0].fetch(), headers={"X-WST-Test-Old-Draft": "1"})
+    page.wait_for_function("window.oldDraftRead === true")
+    assert row_ids() == [second]
+    history_counts(page, 0, 1)
+    page.route(resolve_url, lambda route: route.abort(), times=1)
+    button(page, "Redo (1)").click()
+    draft_counts(page, 3, 2, "Unavailable")
+    expect(source).to_contain_text("Membership is unavailable")
+    expect(membership).to_have_value("inherited")
+    result_count("—")
+    expect(add).to_be_disabled()
+    expect(add_all).to_be_disabled()
+    button(page, "Retry count").click()
+    draft_counts(page, 3, 2, 3)
+    result_count(0)
+    membership.select_option("both")
+    assert row_ids() == [second, third]
+    page.locator(f"#direct-songs tr[data-member-id='{second}']").click()
+    button(page, "Remove Song").click()
+    draft_counts(page, 2, 2, 3)
+    membership.select_option("inherited")
+    assert row_ids() == [second]
+    page.locator("#direct-playlists").get_by_role("rowheader", name="Source child left").click()
+    button(page, "Remove Playlist").click()
+    draft_counts(page, 2, 1, 3)
+    assert row_ids() == [second]
+    page.locator("#direct-playlists").get_by_role("rowheader", name="Source child right").click()
+    page.route(resolve_url, lambda route: held.append(route), times=1)
+    with page.expect_request(resolve_url):
+        button(page, "Remove Playlist").click()
+    draft_counts(page, 2, 0, "Calculating…")
+    membership.select_option("direct")
+    assert row_ids() == [first, third]
+    held[-1].continue_()
+    draft_counts(page, 2, 0, 2)
+    button(page, "Undo (4)").click()
+    draft_counts(page, 2, 1, 3)
+    assert row_ids() == [first, third]
+    button(page, "Redo (1)").click()
+    draft_counts(page, 2, 0, 2)
+    assert row_ids() == [first, third]
+    assert not writes and read_state(page, path) == saved
+    page.locator("#cancel-editor").click()
+    discard(page)
+
+    open_editor(page, "Source filter fixture")
+    draft_counts(page, 2, 2, 3)
+    title.fill("Light")
+    song(second).click()
+    song(fourth).click(modifiers=["Control"])
+    add.click()
+    draft_counts(page, 4, 2, 4)
+    history_counts(page, 1, 0)
+    assert set(resolves[-1]["direct_track_ids"]) == {first, second, third, fourth}
+    button(page, "Undo (1)").click()
+    draft_counts(page, 2, 2, 3)
+    title.fill('"First Light"')
+    before = len(resolves)
+    add_all.click()
+    expect(page.locator("#source-add-feedback")).to_contain_text("0 added · 1 already directly included")
+    history_counts(page, 0, 1)
+    assert len(resolves) == before
+    title.fill("Light")
+    song(second).click()
+    song(fourth).click(modifiers=["Control"])
+    song(second).dblclick()
+    draft_counts(page, 3, 2, 3)
+    assert set(resolves[-1]["direct_track_ids"]) == {first, second, third}
+    history_counts(page, 1, 0)
+    song(second).dblclick()
+    history_counts(page, 1, 0)
+    button(page, "Undo (1)").click()
+    draft_counts(page, 2, 2, 3)
+    title.fill("Light NOT First NOT Third")
+    song(second).click()
+    result_count(2, 1)
+    add_all.click()
+    draft_counts(page, 4, 2, 4)
+    history_counts(page, 1, 0)
+    assert set(resolves[-1]["direct_track_ids"]) == {first, second, third, fourth}
+    assert len(catalog_reads) == 2 and not writes and read_state(page, path) == saved
+    button(page, "Undo (1)").click()
+    draft_counts(page, 2, 2, 3)
+    page.get_by_label("Playlist name", exact=True).fill("Unsaved fixture name")
+    page.locator("#cancel-editor").click()
+    song(fourth).dispatch_event("dblclick")
+    history_counts(page, 0, 1)
+    discard(page)
+    page.remove_listener("request", record)
+    print("PASS live Source Songs filtering, sorting, exact IDs, selection, membership resolution, and grouped addition")
+
+
+def check_source_bulk(page: Page, url: str, database: Path) -> None:
+    catalog_url = urljoin(url, "/api/admin/catalog")
+    total = 4100
+    with sqlite_connect(database) as connection:
+        count = connection.execute("SELECT count(*) FROM tracks").fetchone()[0]
+        connection.executemany(
+            "INSERT INTO tracks (relative_path, artist, title, duration_seconds, enabled, created_at, "
+            "metadata_source, metadata_status, media_status) "
+            "VALUES (?, ?, ?, ?, 1, '2026-01-01T00:00:00Z', 'filename', 'complete', 'valid')",
+            [
+                (f"Bulk/Disc {index % 18}/Song {index:04}.mp3", f"Bulk Artist {index % 80:02}",
+                 f"Bulk Song {index:04}", 90 + index % 700)
+                for index in range(total - count)
+            ],
+        )
+    catalog_ids = {track["track_id"] for track in read_state(page, catalog_url)["tracks"]}
+    assert len(catalog_ids) == total
+    path = create_state(page, url, "Bulk source fixture")
+    initial = read_state(page, path)
+    resolve_url = urljoin(url, f"{PLAYLISTS}/resolve-draft")
+    requests = []
+    page.on("request", lambda request: requests.append(request))
+    button(page, "Refresh").click()
+    open_editor(page, "Bulk source fixture")
+    draft_counts(page, 0, 0, 0)
+    rows = page.locator("#source-songs tbody tr")
+    expect(rows).to_have_count(total)
+    measure = """async ([selector, event, value]) => {
+        const element = document.querySelector(selector);
+        const start = performance.now();
+        if (event === "input") {
+            element.value = value;
+            element.dispatchEvent(new Event(event, {bubbles: true}));
+        } else if (event === "select") {
+            element.focus();
+            element.dispatchEvent(new KeyboardEvent("keydown", {key: "a", ctrlKey: true, bubbles: true}));
+        } else {
+            element.click();
+        }
+        const synchronous = performance.now() - start;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return [synchronous, performance.now() - start];
+    }"""
+    samples = {}
+    for label, selector, event, value in [
+        ("filter", "#source-title", "input", '"Bulk Song" AND NOT "Bulk Song 0"'),
+        ("clear", "#clear-source-filters", "click", ""),
+        ("artist sort", "#source-songs th.sortable-heading:nth-child(1) button", "click", ""),
+        ("title sort", "#source-songs th.sortable-heading:nth-child(2) button", "click", ""),
+        ("length sort", "#source-songs th.song-length button", "click", ""),
+        ("select", "#source-songs tbody tr", "select", ""),
+        ("add", "#add-all-matching", "click", ""),
+    ]:
+        samples[label] = page.evaluate(measure, [selector, event, value])
+    counts = page.locator("#source-counts")
+    expect(counts).to_have_text("4,100 catalog songs · 4,100 matching · 4,100 selected")
+    draft_counts(page, total, 0, total)
+    history_counts(page, 1, 0)
+    assert len([request for request in requests if request.url == resolve_url]) == 2
+    assert len([request for request in requests if request.url == catalog_url]) == 1
+    assert not [request for request in requests if request.method != "GET" and request.url != resolve_url]
+    assert read_state(page, path) == initial
+    assert page.evaluate("!window.dispatchEvent(new Event('beforeunload', {cancelable: true}))")
+    page.get_by_label("Title", exact=True).fill('"Bulk Song 0000"')
+    expect(counts).to_have_text("4,100 catalog songs · 1 matching · 1 selected")
+    samples["undo"] = page.evaluate(measure, ["#undo-membership", "click", ""])
+    draft_counts(page, 0, 0, 0)
+    history_counts(page, 0, 1)
+    assert page.evaluate("window.dispatchEvent(new Event('beforeunload', {cancelable: true}))")
+    samples["redo"] = page.evaluate(measure, ["#redo-membership", "click", ""])
+    draft_counts(page, total, 0, total)
+    history_counts(page, 1, 0)
+    expect(counts).to_have_text("4,100 catalog songs · 1 matching · 1 selected")
+    assert page.evaluate("!window.dispatchEvent(new Event('beforeunload', {cancelable: true}))")
+    assert len([request for request in requests if request.url == resolve_url]) == 4
+    assert read_state(page, path) == initial
+    timings = ", ".join(f"{label} {sync:.0f}/{frames:.0f}" for label, (sync, frames) in samples.items())
+    print(f"4,100-song Firefox sync/two-frame ms: {timings}", flush=True)
+    started = perf_counter()
+    with page.expect_response(lambda result: result.url == path and result.request.method == "PUT",
+                              timeout=15000) as saved_response:
+        button(page, "Save").click()
+    assert saved_response.value.ok, saved_response.value.text()
+    expect(page.locator("#playlist-editor")).to_be_hidden()
+    save_ms = (perf_counter() - started) * 1000
+    final = read_state(page, path)
+    assert set(final["direct_track_ids"]) == catalog_ids
+    assert len(final["direct_track_ids"]) == total and final["direct_child_playlist_ids"] == []
+    assert [request.method for request in requests if request.url == path and request.method != "GET"] == ["PUT"]
+    print(f"PASS 4,100-song Firefox bulk add, exact Undo/Redo, and Save ({save_ms:.0f} ms to close editor)")
 
 
 def check_composite_deletion(page: Page, url: str, ids: dict[str, str], extra_track: int) -> None:
@@ -1163,6 +1628,16 @@ def run(browser: Browser, url: str, database: Path) -> None:
     button(game, "Back to Lobby").click()
     check_deletion_failures(page, url, database, ids)
     check_long_impact(page, url)
+    check_source_songs(page, url, database)
+    # Measure un-intercepted traffic in a fresh Firefox context. Earlier
+    # recovery cases deliberately intercept or replace administrative responses.
+    bulk_page = browser.new_page(viewport={"width": 1280, "height": 800})
+    bulk_page.on("websocket", lambda socket: sockets.append(socket))
+    bulk_page.on("pageerror", lambda error: errors.append(error))
+    open_admin(bulk_page, url)
+    check_source_bulk(bulk_page, url, database)
+    assert bulk_page.evaluate("localStorage.length + sessionStorage.length") == 0
+    bulk_page.close()
     expect(game.locator("#lobby-view")).to_be_visible()
     expect(game.locator("#connection-label")).to_have_text("Connected")
     assert not sockets and not errors and catalog_requests
