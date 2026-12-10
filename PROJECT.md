@@ -6,7 +6,9 @@
 
 This document describes the current web game and its architectural invariants.
 Sections labeled by implementation phase describe facilities that now work
-together. The older Android application is a conceptual predecessor.
+together. The older Android application is a conceptual predecessor. The
+administrative playlist design in Section 60 is planned work against the
+`master` release baseline `v0.1.0` (`66d77b78331a008988b3b33733267ea382234fa3`).
 
 ## 1. Product Summary
 
@@ -254,17 +256,19 @@ insertion timestamp.
 
 ## 8. `/admin`
 
-The desktop-oriented `/admin` interface is deferred. In v0.1.0 the operator
-configures the music root at launch and uses the Python catalog, playlist,
-and history APIs for data maintenance. The planned interface covers:
+In v0.1.0 the operator configures the music root at launch and uses the Python
+catalog, playlist, and history APIs for data maintenance.
 
-- music-root configuration;
-- library scan/reconcile;
-- clean catalog rebuild;
-- validation/problem review;
-- playlist creation/editing/deletion;
-- installation-default game settings;
-- read-only completed-game history.
+The planned `/admin` interface is for the game maintainer and is separate
+from the Songmaster's gameplay controls. It is desktop-oriented, intended for
+a trusted LAN, and will run without authentication in V1. It uses the existing
+FastAPI, SQLAlchemy, Alembic, SQLite, HTML, CSS, and vanilla JavaScript stack.
+
+Playlist management is the immediate administrative priority (Section 60).
+Later administrative work covers music-library configuration, catalog
+scanning, reconciliation, rebuilding and problem review, installation-default
+playback settings, developer scoring configuration (Section 34.1), and
+read-only completed-game history inspection.
 
 A future `/statistics` endpoint may provide charts and long-term analytics.
 
@@ -284,7 +288,10 @@ Curated playlists should not be casually destroyed merely because directories we
 
 ## 10. Playlists
 
-A playlist is a named persistent set of track references. Tracks are never copied merely because they belong to a playlist. A track may belong to any number of playlists.
+In v0.1.0 a playlist is a named persistent set of direct catalog track
+references. A track may belong to any number of playlists. Playlist
+membership does not copy music files. Nested playlists were contemplated
+in the original design and are planned in Section 60.
 
 SQLite tables:
 
@@ -295,11 +302,15 @@ playlist_tracks
 ```
 
 The Python database API creates, edits, and deletes playlists and manages their
-track membership. The game UI selects an existing playlist. The planned
-`/admin` interface will expose the editing operations.
+track membership. The game UI selects an existing playlist. The
+`GET /api/playlists` discovery endpoint reports the number of stored direct
+track members as `song_count`.
 
-Playlist names are limited to 32 characters, and a playlist may carry a
-free-text description. On selection in the lobby, WST snapshots:
+Playlist names use Unicode NFKC normalization and whitespace collapsing,
+preserve display capitalization, and are unique under a Unicode-normalized,
+case-folded key. The existing character validation and 32-character limit
+apply to the normalized name. A playlist may carry a free-text description.
+On selection in the lobby, WST snapshots:
 
 ```text
 playlist_id
@@ -1396,9 +1407,12 @@ COMMIT;
 ```
 
 Use `ROLLBACK;` in place of `COMMIT;` if the inspected values are wrong.
-Restart WST to load and validate the edited values. There are no scoring
-editors in the game or admin UI. The player-facing **Restore Factory Defaults**
-action applies only to playback preferences and preserves all four values.
+Restart WST to load and validate the edited values. In v0.1.0 these four
+parameters are edited directly in SQLite. A future `/admin` editor will let
+the maintainer edit all four. They remain inaccessible for editing in
+gameplay, including to the Songmaster. The player-facing **Restore Factory
+Defaults** action applies only to playback preferences and preserves all
+four values. Developer scoring has no factory-restore operation.
 
 **Create Game** snapshots the immutable server-run scoring rules for the
 lobby and every round, including provisional awards and corrections.
@@ -3129,8 +3143,9 @@ and allowed Songmaster operations come from the authoritative projection. The
 page does not render browser tokens, connection IDs, the game UUID, protected
 media URLs, deck entries, future answers, or unrevealed song metadata.
 
-The lobby loads the safe `GET /api/playlists` metadata and presents a
-single-selection control only to the Songmaster. Selecting another playlist
+The lobby loads and caches the safe `GET /api/playlists` metadata and presents
+a single-selection control only to the Songmaster. Refreshing discovery on
+each opening of the picker is planned in Section 60. Selecting another playlist
 authoritatively replaces the prior prepared deck. Projected selection and
 `selected_playlists` metadata provide the name and song count to every player
 both before and after Start Game. Duplicate local submissions are suppressed,
@@ -3138,11 +3153,14 @@ and command rejections remain visible without optimistic selection mutation.
 
 The controller remembers the last successfully selected playlist for this
 server run. A new lobby resolves it with the normal playlist selection and
-deck preparation logic and shows it as a real selection with the count of
-tracks usable at the configured duration. Start Game can lock that deck without reselecting the playlist. A
-missing playlist or one with no playable tracks at the configured duration
-clears the remembered choice when a new lobby is created. Songmaster transfers
-leave the current selection, locked deck, and cursor unchanged.
+deck preparation logic and shows it as a real selection if at least one
+track is usable at the configured duration. The playlist snapshot counts
+stored membership. The lobby displays the projected count of prepared entries
+eligible for the configured duration. Start Game can lock that deck without
+reselecting the playlist. A missing playlist or one with no playable tracks at
+the configured duration clears the remembered choice when a new lobby is
+created. Songmaster transfers leave the current selection, locked deck, and
+cursor unchanged.
 
 SQLite migration `0005_unstarted_game_history` remains in use for completed
 games ended before Start Game. Revision `0006_remembered_playlist` remains in
@@ -3339,3 +3357,255 @@ for this project from generated noise, layered pitched crowd calls, and
 irregular clap transients. No source recordings or samples were used. The
 clip can be redistributed with the application. Production HTML uses
 `Cache-Control: no-store`. See Section 55.2 for static asset versioning.
+
+## 60. Planned Administrative Playlist Design
+
+This section specifies the next playlist-management phase. Sections 8 and 10
+describe the v0.1.0 administrative and playlist baseline. Existing gameplay
+contracts, including Sections 16–20, 23, 42, and 48, continue to apply.
+
+### 60.1 Composite membership and persistence
+
+A playlist contains an unordered set of direct catalog track references and
+live references to other playlists. The inclusion graph is directed and
+acyclic. Multiple parents may include the same child, and nesting has no
+arbitrary user-facing depth limit. Self-references and cycles are invalid.
+Resolved membership is the recursive union of direct and inherited tracks,
+deduplicated by stable track ID. A track may intentionally be both direct
+and inherited. Constituent edits affect every containing playlist on
+subsequent resolution. Inherited-track exclusions are outside scope.
+
+Empty playlists are valid and cannot supply a playable deck. Preserve
+existing name normalization and validation, case-insensitive uniqueness,
+display capitalization, the 32-character limit, and optional descriptions.
+
+Add a `playlist_inclusions` association table with parent and child playlist
+UUIDs as a composite primary key, foreign keys to playlists, a reverse
+index for child-to-parent lookup, and a constraint against self-reference.
+Cascades remove association rows only. Migration must preserve existing
+playlist and track IDs, playlist metadata and creation timestamps, direct
+memberships, and completed-game history.
+
+### 60.2 Shared resolution and count semantics
+
+Use one shared membership mechanism for administrative inspection, gameplay
+selection, discovery counts, and deletion-impact analysis. It must support
+immediate-member inspection and unique recursive resolution, with
+request-local memoization where appropriate. Resolve a draft by overlaying
+its proposed direct track and playlist memberships on a consistent stored
+graph. For each track, the interface must be able to identify direct
+membership and each immediate child playlist that contributes the track.
+
+Detect cycles defensively during resolution and report explicit integrity
+errors for corrupt components. Unrelated healthy playlists remain usable.
+Automatic graph repair is outside scope. Derive resolved membership, counts,
+and provenance on demand. Persist these or presentation colors only if a
+later demonstrated need justifies it.
+
+Keep these counts distinct:
+
+| Count | Meaning |
+| --- | --- |
+| Direct tracks | Catalog tracks explicitly included by the playlist |
+| Direct playlists | Immediate child playlist references |
+| Unique resolved tracks | Stored catalog membership after recursive union by stable track ID |
+| Structurally usable deck entries | Entries prepared after gameplay structural validation and media inspection |
+| Duration-eligible deck entries | Prepared entries meeting the configured playback duration |
+
+The gameplay discovery API's `song_count` is the unique resolved stored count.
+Administrative inspection includes all stored catalog members and relevant
+stored diagnostic status without needing a live media check for each song.
+
+### 60.3 Gameplay integration
+
+The Songmaster selects exactly one root playlist. Read playlist metadata and
+resolved stored membership from a consistent database snapshot, then apply
+the existing structural validation and media inspection before constructing
+the deck. Preserve the existing duration eligibility, effective-offset
+calculation, current media-availability checks, and skip behavior.
+
+Successful selection prepares an immutable deck and captures its playlist
+snapshot, including the stored membership count at selection. Later edits
+or deletions leave both untouched. Start Game locks the exact prepared deck
+without rebuilding or reshuffling. Subsequent selections and resolution of
+the remembered playlist read current committed membership. Completed-game
+history remains independent of mutable playlists.
+
+Refresh discovery every time the Songmaster opens the playlist-selection
+interface through Controls. Refreshing the list leaves the prepared selection
+and deck untouched. Polling and administrative push notifications are
+outside scope. Administrative inspection uses catalog membership only and
+never exposes the actual prepared or shuffled deck. Preserve pre-reveal
+answer secrecy in gameplay.
+
+### 60.4 Playlist management and editor
+
+Provide create, open, inspect, rename, describe, copy, and delete operations.
+Use a desktop two-panel editor with the source on the left and destination on
+the right. Preserve each source view's browsing position and applicable
+filter settings when switching views. Playlist operations change references
+and metadata only. They never copy or delete physical music files.
+
+#### Source Songs view
+
+Show the complete catalog with sortable columns and conventional desktop
+multi-selection, including Ctrl-click and Shift-click. Provide independent
+artist and title filters, physical-directory and destination-membership
+filters, **Add Selected Songs**, and **Add All Matching Songs**.
+
+Membership indicators and filters follow the unsaved destination and
+distinguish direct only, inherited only, both, and absent. An inherited song
+can also be added directly. Derive directory options from cataloged relative
+paths. A directory includes descendants matched by complete path components.
+Genre metadata and filtering are outside scope.
+
+#### Artist and title expressions
+
+Each field uses case-insensitive substring matching with individual terms,
+double-quoted contiguous phrases, AND, OR, NOT, parentheses, and implicit AND
+between adjacent terms. Quoted operator words are literal. Precedence runs
+from parentheses to NOT, then AND, then OR. Combine artist, title, directory,
+and membership filters with AND where applicable.
+
+Show a visible syntax error for malformed expressions and disable affected
+bulk operations. Invalid expressions must never fall back to matching all
+rows. Defer wildcards. Settle remaining tokenization, escaping, and
+missing-metadata behavior during filter implementation. Initially prefer
+client-side filtering and sorting for the current catalog size, subject to
+practical performance measurements.
+
+#### Source Playlists view
+
+At the root, show every defined playlist. Opening one shows its immediate
+child playlists and direct songs. Child playlists can be opened recursively.
+Provide clickable breadcrumbs including the root, Up navigation, sortable
+columns, and conventional desktop selection that operates independently of
+opening. The breadcrumb represents the navigation route through the graph.
+
+Support mixed selections of songs and playlists, **Select All**, and
+**Add Selected Items**. Show playlist rows before song rows where appropriate.
+Select All covers only the currently displayed immediate members. Adding a
+selected playlist creates a live reference. Adding a selected song creates a
+direct track reference regardless of its location in the browser. Omit
+filtering controls from the initial Playlists view.
+
+Provide a way to browse and copy all recursively resolved songs from a source
+playlist into the destination as direct track references. This operation adds
+no playlist reference. Ordinary addition and removal cover replacement of a
+live reference with its current songs without a dedicated destination Expand,
+Flatten, or Convert operation.
+
+#### Destination panel and saving
+
+Show directly included playlists and songs in separate areas, with removal of
+selected items in either area. Offer artist, title, and physical-directory
+filters for direct songs and bulk removal of matching direct songs. Show
+direct and resolved membership counts. To change inherited membership, change
+the included playlists or their references. Individual inherited songs
+cannot be removed from the destination.
+
+Keep edits in an unsaved working composition with explicit **Save** and
+**Cancel**. Save commits name, description, direct tracks, and direct playlist
+references atomically. **Save As** copies the working metadata and direct
+membership to a new identity after the operator supplies a unique name.
+Nested references remain live. When switching destination playlists, creating
+another playlist, or leaving the editor with unsaved changes, provide the
+conventional **Save / Discard / Cancel** choice where the navigation mechanism
+supports it.
+
+### 60.5 Concurrent editing and atomic validation
+
+Use optimistic concurrency without persistent editing locks. On open,
+capture a fingerprint or equivalent version for the saved name, description,
+direct tracks, and direct playlist references. Edits to a constituent
+playlist alone do not conflict with the parent draft. Compare the expected
+and current saved states inside the authoritative write transaction.
+
+On conflict, preserve the draft and explain the conflict. **Cancel** dismisses
+the dialog and returns to the unchanged draft. **Overwrite Saved Playlist**
+authorizes replacing the saved composition and must warn that changes saved
+elsewhere may be lost. Tie that authorization to the saved state observed
+when reporting the conflict. If the state changes again before commit,
+require a fresh confirmation and explicitly explain that another edit was
+saved while the previous warning was being reviewed. Repeat as necessary.
+
+An overwrite still validates name uniqueness, referenced-entity existence,
+and acyclicity. If the playlist was deleted elsewhere, report the deletion
+and preserve the draft for **Save As** without recreating the deleted identity.
+Automatic merging is outside scope. Keep graph validation and mutation under
+a SQLite transaction boundary that prevents simultaneous reciprocal
+inclusion attempts from both succeeding.
+
+### 60.6 Playlist deletion
+
+Allow deletion of a referenced playlist after explicit confirmation. Show the
+target and its unique resolved song count. List every direct and indirect
+ancestor affected, including those that lose zero tracks. Compute each
+ancestor's loss as the set difference between its resolved track IDs before
+and after the proposed deletion. Account for overlapping direct membership
+and alternative inclusion paths.
+
+Explain that incoming references are removed and all other playlist entities
+and music files are preserved. Release the preview transaction before
+awaiting confirmation. Within the eventual write transaction, recompute the
+impact and require fresh confirmation if the target or affected identities
+or names, relevant dependency relationships, or actual lost-track sets have
+changed. Equal loss counts alone do not establish that the impact is
+unchanged. Commit the target deletion and reference removals atomically.
+Prepared decks, their playlist snapshots, and completed history are preserved.
+
+### 60.7 Resolved-song viewer
+
+Provide a read-only viewer from playlist management and from the editor.
+Show all deduplicated resolved songs with normal song filtering and sorting
+and counts for direct songs, immediate included playlists, and unique
+resolved songs. From the editor, inspect the unsaved composition without
+saving it. Prefer a large overlay over the editor initially. Preserve the
+working composition, selections, filters, navigation, and scroll positions.
+
+Provenance visualization is an agreed follow-on in this phase. The basic
+editor and viewer can ship before it. Assign distinct local presentation
+colors to immediate child playlists and list their names in a legend. Use
+neutral gray for direct membership. Each track can display multiple source
+indicators, including direct and inherited sources. Hover identifies the
+source. If E includes D and D includes B, a song reaching E through B is
+attributed to D in E's viewer. Only immediate child playlists appear in the
+legend. The resolution interface must supply that provenance even though the
+visualization comes later.
+
+### 60.8 Planned delivery and verification
+
+1. Establish the documentation baseline.
+2. Add the playlist-inclusion migration and immediate-member persistence.
+3. Implement shared recursive resolution and atomic create/edit, including
+   cycle prevention, draft resolution, provenance, and concurrency safeguards.
+4. Integrate composite resolution with gameplay discovery and selection.
+5. Implement transactional deletion-impact analysis and confirmation.
+6. Expose administrative HTTP APIs.
+7. Build playlist management and the editor in manageable increments.
+8. Implement resolved-song inspection.
+9. Add membership provenance visualization.
+
+Preserve existing gameplay behavior and avoid unrelated refactoring. Planned
+verification covers:
+
+- Migration preservation of track and playlist identity, creation timestamps,
+  direct membership, and completed history.
+- Deep nesting, shared children, empty playlists, overlapping membership,
+  immediate members, unsaved overlays, and provenance via each immediate
+  child. Detect self-references and cycles, including corrupt stored
+  components, while leaving unrelated healthy playlists usable.
+- Atomic rollback on validation or write failures, concurrent edits and
+  reciprocal inclusions, repeat conflicts after stale overwrite confirmation,
+  and draft preservation when a destination has been deleted.
+- Deletion impact with overlapping paths and zero-loss ancestors, stale
+  confirmations with changed identities, names or relationships, and changed
+  lost-track sets with unchanged counts.
+- Discovery refresh and count semantics, immutable pre-start deck and
+  playlist snapshot across administrative edits or deletions, Start Game
+  using the exact prepared deck, remembered-playlist resolution from committed
+  state, and preservation of eligibility, skips, secrecy, and completed
+  history.
+- Editor navigation and multi-selection, filter precedence and invalid
+  expressions, path-component matching, bulk actions, and restoration of
+  editor state after draft inspection.
