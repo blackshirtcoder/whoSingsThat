@@ -39,6 +39,7 @@ from who_sings_that.database import (
     get_playlist_edit_state,
     get_playlist_tracks,
     import_tracks,
+    list_playlist_composition_summaries,
     list_playlists,
     list_resolved_playlist_summaries,
     list_tracks,
@@ -785,7 +786,9 @@ def test_simultaneous_reciprocal_edits_cannot_both_commit(database: Engine) -> N
         contender.dispose()
 
 
-@pytest.mark.parametrize("operation", ["saved resolution", "draft", "edit state", "discovery"])
+@pytest.mark.parametrize(
+    "operation", ["saved resolution", "draft", "edit state", "discovery", "admin listing"],
+)
 def test_explicit_read_snapshots_survive_interleaved_commit(
     database: Engine, operation: str
 ) -> None:
@@ -809,6 +812,8 @@ def test_explicit_read_snapshots_survive_interleaved_commit(
             return get_playlist_edit_state(database, root_id)
         if operation == "discovery":
             return list_resolved_playlist_summaries(database)
+        if operation == "admin listing":
+            return list_playlist_composition_summaries(database)
         return resolve_playlist(database, root_id)
 
     with database.connect() as connection:
@@ -831,7 +836,7 @@ def test_explicit_read_snapshots_survive_interleaved_commit(
     def pause_after_reading_root(
         connection, cursor, statement, parameters, context, many
     ):
-        expected_parameters = () if operation == "discovery" else (root_id,)
+        expected_parameters = () if operation in {"discovery", "admin listing"} else (root_id,)
         if "FROM playlists" in statement and parameters == expected_parameters:
             assert connection.connection.driver_connection.in_transaction
             root_metadata_read.set()
@@ -863,5 +868,11 @@ def test_explicit_read_snapshots_survive_interleaved_commit(
             assert [(item.name, item.resolved_track_count) for item in read_snapshot()] == [
                 ("Renamed Child", 1), ("Renamed Root", 1),
             ]
+        if operation == "admin listing":
+            assert [
+                (item.playlist.name, item.playlist.song_count,
+                 item.direct_child_playlist_count, item.resolved_track_count)
+                for item in read_snapshot()
+            ] == [("Renamed Child", 1, 0, 1), ("Renamed Root", 1, 0, 1)]
     finally:
         writer.dispose()

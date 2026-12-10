@@ -124,7 +124,7 @@ def test_production_and_diagnostic_routes_are_registered(tmp_path: Path) -> None
         )
     )
 
-    route_paths = {route.path for route in app.routes}
+    route_paths = {getattr(route, "path", None) for route in app.routes}
     assert "/" in route_paths
     assert "/audio-test" in route_paths
 

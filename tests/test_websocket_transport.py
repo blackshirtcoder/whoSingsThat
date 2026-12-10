@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from sqlite3 import connect as sqlite_connect
+from threading import Event
 from uuid import UUID, uuid4
 
 import httpx
@@ -14,6 +15,7 @@ import pytest
 import pytest_asyncio
 import uvicorn
 import websockets
+from sqlalchemy import event
 from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import ConnectionClosed
 
@@ -34,6 +36,7 @@ from who_sings_that.database import (
     import_tracks,
     list_completed_games,
     list_playlists,
+    list_tracks,
 )
 from who_sings_that.domain import (
     DeckSkipReason,
@@ -3005,3 +3008,142 @@ async def test_play_song_rechecks_media_in_the_locked_deck(
     finally:
         await host.close()
         await guest.close()
+
+
+@pytest.mark.asyncio
+async def test_admin_http_changes_do_not_mutate_live_game_or_history(
+    running_server: RunningServer,
+) -> None:
+    database = running_server.app.state.database_engine
+    root = _add_secret_playlist(running_server, include_second_track=True, composite=True)
+    leaf = next(p.playlist_id for p in list_playlists(database) if p.playlist_id != root)
+    good, other = get_playlist_tracks(database, leaf)
+    host, guest, _, _, game_id = await _create_two_player_game(running_server)
+    controller = running_server.controllers[0]
+    playlists = "/api/admin/playlists"
+
+    async with httpx.AsyncClient(base_url=running_server.http_url) as client:
+        async def delete(playlist_id):
+            path = f"{playlists}/{playlist_id}"
+            preview = await client.get(f"{path}/deletion-impact")
+            assert preview.status_code == 200
+            response = await client.post(
+                f"{path}/delete", json={"confirmed_fingerprint": preview.json()["fingerprint"]},
+            )
+            assert response.status_code == 200
+            assert response.json() == {"playlist_id": playlist_id, "deleted": True}
+
+        try:
+            assert (await _command(host, "select_playlist", {"playlist_id": root}))["ok"]
+            game = controller.game_engine.active_game
+            assert game is not None and game.deck is not None and len(game.deck) == 2
+            prepared = game.deck
+            lobby_state = deepcopy(game)
+            lobby_projection = controller.latest_projection
+
+            root_path = f"{playlists}/{root}"
+            state = (await client.get(root_path)).json()
+            saved = await client.put(root_path, json={
+                "name": "Renamed Composite", "description": "Private admin notes",
+                "expected_fingerprint": state["fingerprint"],
+                "direct_track_ids": [good.track_id], "direct_child_playlist_ids": [leaf],
+            })
+            assert saved.status_code == 200
+            await delete(leaf)
+            assert game.deck is prepared and game == lobby_state
+            assert controller.latest_projection is lobby_projection
+
+            public = await client.get("/api/playlists")
+            assert public.json() == {
+                "playlists": [{"playlist_id": root, "name": "Renamed Composite", "song_count": 1}],
+            }
+            assert (await _command(host, "select_playlist", {"playlist_id": root}))["ok"]
+            assert game.deck is not prepared
+            assert [entry.track.track_id for entry in game.deck] == [good.track_id]
+            assert game.selected_playlist_snapshots[0].playlist_song_count == 1
+            assert (await _command(host, "set_audio_preference", {"audio_enabled": True}))["ok"]
+            assert (await _command(host, "set_audio_capability", {"browser_audio_usable": True}))["ok"]
+            assert (await _command(host, "start_game"))["ok"]
+            requested = await _command(host, "play_song")
+            assert requested["ok"]
+            assert (await _command(host, "audio_preparation_ready", {
+                "preparation_id": requested["result"]["preparation_id"],
+            }))["ok"]
+            await _eventually(lambda: controller.game_engine.state is GameState.PLAYING)
+            active_state = deepcopy(game)
+            active_projection = controller.latest_projection
+
+            # The stored catalog is visible to maintenance, while the live
+            # projections for both participants still hide the active answer.
+            catalog = await client.get("/api/admin/catalog")
+            assert catalog.status_code == 200
+            assert {track["artist"] for track in catalog.json()["tracks"]} == {good.artist, other.artist}
+            for member in (host, guest):
+                playing = await _next_state_after(member, state="playing")
+                public_payload = json.dumps(playing)
+                assert good.artist not in public_payload and good.title not in public_payload
+                assert good.relative_path not in public_payload
+            created = await client.post(playlists, json={
+                "name": "During Playback", "direct_track_ids": [other.track_id],
+                "direct_child_playlist_ids": [],
+            })
+            assert created.status_code == 201
+            assert game == active_state and controller.latest_projection is active_projection
+
+            round_id = str(game.active_round.round_id)
+            assert (await _command(guest, "buzz", {"round_id": round_id}))["ok"]
+            assert (await _command(host, "reveal", {"round_id": round_id}))["ok"]
+            scoring = {"round_id": round_id, "scoring_choice": "both"}
+            assert (await _command(host, "select_score", scoring))["ok"]
+            assert (await _command(host, "accept_score", scoring))["ok"]
+            between_rounds = controller.latest_projection
+            assert controller.game_engine.state is GameState.ROUND_COMPLETE
+            assert (await client.get(f"{root_path}/resolved")).status_code == 200
+            assert controller.latest_projection is between_rounds
+            assert (await _command(host, "finish_game", {"game_session_id": game_id}))["ok"]
+            assert controller.game_engine.state is GameState.FINISHED
+            finished = controller.latest_projection
+            history = get_completed_game_history(database, UUID(game_id))
+            assert history is not None and history.selected_playlists[0].playlist_id == root
+            assert history.deck_entries[0].outcome is HistoricalDeckOutcome.COMPLETED
+
+            await delete(root)
+            assert get_completed_game_history(database, UUID(game_id)) == history
+            assert controller.latest_projection is finished
+            assert {track.track_id for track in list_tracks(database)} == {good.track_id, other.track_id}
+            assert [p.name for p in list_playlists(database)] == ["During Playback"]
+            assert (await _command(host, "close_game", {"game_session_id": game_id}))["ok"]
+        finally:
+            await host.close()
+            await guest.close()
+
+
+@pytest.mark.asyncio
+async def test_admin_database_read_does_not_block_the_gameplay_fifo(
+    running_server: RunningServer,
+) -> None:
+    engine = running_server.app.state.database_engine
+    started = Event()
+    release = Event()
+
+    def pause_catalog_read(_connection, _cursor, statement, _parameters, _context, _many):
+        if "FROM tracks ORDER BY tracks.relative_path" in statement:
+            started.set()
+            assert release.wait(5), "Administrative database work blocked the gameplay request"
+
+    host, _ = await _connect(running_server)
+    await _identity(host)
+    event.listen(engine, "before_cursor_execute", pause_catalog_read)
+    async with httpx.AsyncClient(base_url=running_server.http_url) as client:
+        read_catalog = asyncio.create_task(client.get("/api/admin/catalog"))
+        try:
+            await _eventually(started.is_set)
+            created = await _command(host, "create_game", {"display_name": "Host"})
+            assert created["ok"]
+            assert not read_catalog.done()
+        finally:
+            release.set()
+            await host.close()
+            event.remove(engine, "before_cursor_execute", pause_catalog_read)
+        response = await read_catalog
+        assert response.status_code == 200 and response.json() == {"tracks": []}

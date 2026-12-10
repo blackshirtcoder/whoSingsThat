@@ -23,6 +23,7 @@ from who_sings_that.database.playback_preferences import (
     load_playback_preferences,
 )
 
+from .admin import router as admin_router
 from .config import ServerSettings
 from .media import media_response
 from .transport import WebSocketTransport
@@ -78,6 +79,7 @@ def create_app(
             database_engine.dispose()
 
     application = FastAPI(title="Who Sings That?", lifespan=lifespan)
+    application.include_router(admin_router)
 
     @application.get("/", include_in_schema=False)
     async def production_page() -> HTMLResponse:

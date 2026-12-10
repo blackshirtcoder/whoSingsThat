@@ -7,8 +7,8 @@
 This document describes the current web game and its architectural invariants.
 Sections labeled by implementation phase describe facilities that now work
 together. The older Android application is a conceptual predecessor. The
-playlist design in Section 60 distinguishes implemented persistence and
-gameplay integration from planned administrative features.
+playlist design in Section 60 distinguishes implemented persistence, gameplay
+integration, and administrative HTTP APIs from the planned browser interface.
 
 ## 1. Product Summary
 
@@ -99,10 +99,11 @@ condition, completes within the current message. Merely entering
 occurrence, such as a timer expiry or browser response, enters the global FIFO
 queue as a new message.
 
-For the current increment, persistent-playlist lookup and media inspection run
-synchronously inside the serialized handler. This preserves message atomicity
-but can block other asyncio loop work until that handler completes; no thread
-pool or generalized asynchronous job system is introduced yet.
+Gameplay playlist selection runs persistent lookup and media inspection
+synchronously inside its serialized handler. This preserves message atomicity
+but can block other asyncio loop work until that handler completes.
+Administrative playlist operations run in FastAPI worker threads outside the
+controller and its FIFO (Section 60.9).
 
 Buzz timing uses a trusted server-side receipt timestamp captured at the
 authoritative application ingress boundary before the request waits in the
@@ -256,8 +257,9 @@ insertion timestamp.
 
 ## 8. `/admin`
 
-In v0.1.0 the operator configures the music root at launch and uses the Python
-catalog, playlist, and history APIs for data maintenance.
+In v0.1.0 the operator configures the music root at launch. The administrative
+HTTP API lists the stored catalog and supports playlist maintenance
+(Section 60.9). Python APIs also support catalog import and history inspection.
 
 The planned `/admin` interface is for the game maintainer and is separate
 from the Songmaster's gameplay controls. It is desktop-oriented, intended for
@@ -291,8 +293,8 @@ Curated playlists should not be casually destroyed merely because directories we
 A playlist is a named persistent composition of direct catalog track references
 and live child playlist references. A track or child playlist may belong to any
 number of playlists. Playlist membership does not copy music files. Section 60
-describes composite resolution and editing in the Python database API and
-their use in gameplay.
+describes composite resolution and editing in the Python database API, their
+use in gameplay, and the administrative HTTP contracts.
 
 SQLite tables:
 
@@ -3370,10 +3372,11 @@ clip can be redistributed with the application. Production HTML uses
 The Python database API supports immediate reads, recursive resolution, draft
 inspection, and atomic composite editing with cycle prevention and optimistic
 concurrency. Gameplay discovery and selection use the shared resolution
-machinery. The Python API also supports deletion-impact previews and
-conditional deletion. Administrative HTTP endpoints, the confirmation dialog,
-the editor UI, and the resolved-song viewer remain planned. Existing gameplay
-contracts, including Sections 16–20, 23, 42, and 48, continue to apply.
+machinery. The administrative HTTP API exposes these playlist operations,
+deletion-impact preview, conditional deletion, and stored catalog retrieval.
+The confirmation dialog, editor UI, and resolved-song viewer remain planned.
+Existing gameplay contracts, including Sections 16–20, 23, 42, and 48,
+continue to apply.
 
 ### 60.1 Composite membership and persistence
 
@@ -3663,8 +3666,9 @@ components remain outside the analysis. Failed deletion attempts roll back.
 Neither operation touches the filesystem or live gameplay state. The legacy
 `delete_playlist()` remains an unconditional primitive for internal
 maintenance and tests. Operator-confirmed deletion must use the conditional
-operation. Administrative endpoints and the confirmation dialog are future
-work, with no transaction spanning operator review.
+operation. The administrative preview and confirmation endpoints are described
+in Section 60.9. The browser confirmation dialog is planned. Each operation
+ends its transaction before operator review.
 
 ### 60.7 Resolved-song viewer
 
@@ -3694,7 +3698,7 @@ visualization comes later.
    (complete).
 4. Integrate composite resolution with gameplay discovery and selection (complete).
 5. Implement transactional deletion-impact analysis and confirmation (complete).
-6. Expose administrative HTTP APIs.
+6. Expose administrative HTTP APIs (complete).
 7. Build playlist management and the editor in manageable increments.
 8. Implement resolved-song inspection.
 9. Add membership provenance visualization.
@@ -3748,8 +3752,172 @@ produces a stale-confirmation conflict. Gameplay and archive regressions use
 conditional deletion for prepared root and constituent deletions and verify
 Start Game, explicit reselection, media preservation, and completed history.
 
+Administrative HTTP tests exercise the actual FastAPI routes with migrated
+temporary databases. They verify stored catalog fields and diagnostics,
+complete and corrupt playlist listings, immediate membership, strict request
+validation, atomic creation and Save, Save As, repeated overwrite conflicts,
+read-only draft resolution and provenance, conditional deletion and repeated
+reconfirmation, and sanitized unexpected errors. A WAL interleaving test
+verifies the administrative listing snapshot. The live HTTP and WebSocket
+tests cover unauthenticated administration, prepared-deck and history
+isolation, current discovery and explicit reselection, pre-reveal secrecy,
+and gameplay request processing during a paused administrative SQL read.
+The regression commands and Firefox suites are documented in Section 51.1.
+
 Planned verification covers:
 
 - Editor navigation and multi-selection, filter precedence and invalid
   expressions, path-component matching, bulk actions, and restoration of
   editor state after draft inspection.
+
+### 60.9 Administrative HTTP API
+
+The existing FastAPI app mounts the administrative router at `/api/admin`.
+The route handlers in `web/admin.py` use the Pydantic contracts in
+`web/admin_models.py` and the lifespan's SQLAlchemy engine. The app publishes
+the administrative schemas at `/openapi.json`. Responses from the endpoints
+carry `Cache-Control: no-store`.
+
+These endpoints are privileged maintenance functionality for the trusted LAN.
+Anyone with access to the deployment can call them without joining a game,
+holding a gameplay token, or having Songmaster authority. The API exposes
+stored catalog answers and paths that gameplay projections deliberately omit.
+It does not read active decks, round targets, or unrevealed live answers.
+Host binding, cross-origin policy, gameplay authorization, and Controls
+refresh continue to use the existing deployment and gameplay rules.
+
+FastAPI runs the synchronous administrative handlers in its worker pool.
+They call persistence directly without queuing a gameplay event. A catalog
+read is one ordered query. Multi-query reads use an explicit SQLite `BEGIN`
+snapshot where the results must agree, including metadata and counts in the
+listing. Composition writes and conditional deletion use the authoritative
+`BEGIN IMMEDIATE` operations with validation and mutation in the same
+transaction. Handlers serialize detached results. The API works throughout
+the game lifecycle and does not change the prepared selection, deck, settings,
+scores, membership, game state, or completed history. A subsequent explicit
+gameplay selection reads the current committed composition.
+
+| Method and path | Success | Purpose and response |
+| --- | --- | --- |
+| `GET /api/admin/catalog` | 200 | Complete stored catalog as `{tracks}` |
+| `GET /api/admin/playlists` | 200 | All saved playlists as `{playlists}` |
+| `POST /api/admin/playlists` | 201 | Atomic create or Save As, returning saved edit state |
+| `GET /api/admin/playlists/{playlist_id}` | 200 | Saved edit state and immediate membership |
+| `PUT /api/admin/playlists/{playlist_id}` | 200 | Conditional full replacement, returning saved edit state |
+| `GET /api/admin/playlists/{playlist_id}/resolved` | 200 | Saved recursive membership and provenance |
+| `POST /api/admin/playlists/resolve-draft` | 200 | Proposed recursive membership and provenance |
+| `GET /api/admin/playlists/{playlist_id}/deletion-impact` | 200 | Current impact and confirmation fingerprint |
+| `POST /api/admin/playlists/{playlist_id}/delete` | 200 | Conditional deletion, returning `{playlist_id, deleted: true}` |
+
+#### Catalog, listing, and immediate membership
+
+- Each catalog track has `track_id`, UTC `created_at`, `artist`, `title`,
+  `duration_seconds`, `relative_path`, `file_size_bytes`, `enabled`,
+  `metadata_source`, `metadata_status`, `media_status`, and `problems`
+  (an array of `{code, message}`). Tracks sort by stored relative path.
+  Unknown artist, title, duration, and file size are JSON `null`. The
+  relative path is portable and relative to the music root. The response
+  includes disabled and problematic tracks and performs no filesystem
+  inspection. The future editor owns filtering and sorting.
+- A `playlist` metadata object contains `playlist_id`, `name`, nullable
+  `description`, and UTC `created_at`. Each listing entry wraps this object
+  under `playlist` and has `direct_track_count`, `direct_child_playlist_count`,
+  `resolved_track_count`, and `integrity_status`. Entries sort by normalized
+  name key, then ID. Direct counts count immediate stored references, including
+  any dangling references in a corrupt playlist. Resolved counts count unique
+  recursively reachable stored track IDs, regardless of gameplay eligibility.
+  Healthy empty playlists return zero. Corrupt roots return
+  `integrity_status: "playlist_integrity_error"` and a null resolved count.
+  Healthy roots return `integrity_status: "ok"`.
+- Saved edit state contains `playlist`, ascending `direct_track_ids` and
+  `direct_child_playlist_ids`, and `fingerprint`, all from one saved composition.
+  For immediate browsing, look up song rows by ID in the catalog and child
+  rows by ID in the playlist listing. Open each child by fetching its own
+  edit state. Even a corrupt root's saved direct references remain readable.
+
+#### Create, conditional Save, and overwrite
+
+Create accepts a string `name`, optional nullable string `description`, and
+both arrays `direct_track_ids` and `direct_child_playlist_ids`. Supply empty
+arrays for empty membership. Save As submits the current working composition
+with a new name to this same creation endpoint. Creation assigns a new
+identity and retains live child references.
+
+Save uses the destination ID in the URL and requires `name`, `description`
+(string or null), both member arrays, and `expected_fingerprint`. Playlist
+IDs are nonempty opaque strings. Track IDs are positive JSON integers in the
+SQLite signed 64-bit range. Bodies reject extra fields and malformed types.
+Persistence deduplicates repeated IDs. Fingerprints are opaque nonempty
+strings issued by the server.
+
+Send the saved edit state's `fingerprint` as `expected_fingerprint`. On
+`playlist_edit_conflict`, keep the working draft and use
+`detail.current_edit_state` to show the current saved state. If the operator
+confirms overwrite, repeat the same PUT with the draft and that state's
+`fingerprint`. Another intervening edit returns another conflict. Successful
+Save preserves identity and creation time and returns the committed edit state
+and fingerprint. If the destination was deleted, retain the draft and use
+creation for Save As. Both initial Save and overwrite run transactional
+validation.
+
+#### Saved and draft resolution
+
+Draft requests require both direct member arrays. Supply `playlist_id` for
+an existing destination, or omit it or send null for a new playlist. The
+operation overlays the proposed composition on the stored graph and performs
+no writes. Save validates again when it commits.
+
+Both resolutions return `playlist`, `direct_track_count`,
+`direct_child_playlist_count`, `resolved_track_count`, `direct_children`,
+and `tracks`. A new draft has a null `playlist`. An existing draft uses saved
+root metadata and proposed membership. Each immediate child entry contains
+`playlist` metadata and its own `direct_track_count` in the listing's name
+order. Each resolved entry contains a full catalog `track` object,
+`is_direct`, and `inherited_from_child_ids`. The tracks appear once each in
+track ID order. Inherited source IDs are sorted immediate child IDs. A track
+can have both a direct flag and several inherited sources. A catalog ID
+absent from the result has no membership. Both responses include stored
+membership independent of playback or filesystem eligibility.
+
+#### Deletion confirmation
+
+Preview is read-only. Its response contains target `playlist_id`, `name`,
+`resolved_track_count`, `affected_playlists`, and `fingerprint`. Ancestors
+appear once each in ID order, including indirect and zero-loss ancestors.
+Each entry has `playlist_id`, `name`, `directly_references_target`,
+`before_track_count`, `after_track_count`, and `lost_track_count`. All these
+counts are based on unique resolved stored membership.
+
+After operator confirmation, POST `{confirmed_fingerprint}` to the deletion
+action for that target. On `playlist_deletion_conflict`, render
+`detail.current_impact`, which has the same format as the preview, and seek
+fresh confirmation. Send its new `fingerprint` in the next attempt. Continued
+changes produce repeated conflicts. An already deleted target returns 404.
+Every successful administrative deletion requires current confirmation.
+
+#### Error responses
+
+Expected failures and unexpected route failures return a `detail` object
+with `code` and `message`. Code-specific fields appear as listed below.
+Route or method mismatches use FastAPI's ordinary HTTP routing errors.
+
+| Status | Code | Additional fields or meaning |
+| --- | --- | --- |
+| 400 | `invalid_request` | Request body could not be decoded |
+| 422 | `invalid_request` | `issues` array with `location` segments and validation `type` |
+| 422 | `invalid_playlist_name` | Name rejected by the saved playlist rules |
+| 422 | `track_not_found` | `track_ids` for missing proposed tracks |
+| 422 | `playlist_reference_not_found` | `playlist_id` of a missing proposed child |
+| 422 | `playlist_cycle` | `cycle` array of playlist IDs returning to the proposed root |
+| 404 | `playlist_not_found` | Unknown saved or draft root `playlist_id` |
+| 404 | `playlist_save_destination_not_found` | Missing Save destination `playlist_id` |
+| 404 | `playlist_deletion_destination_not_found` | Missing preview or delete target `playlist_id` |
+| 409 | `duplicate_playlist_name` | Normalized name already reserved |
+| 409 | `playlist_integrity_error` | Stored graph problem, with root `playlist_id` or null for a new draft |
+| 409 | `playlist_edit_conflict` | `current_edit_state` including its current `fingerprint` |
+| 409 | `playlist_deletion_conflict` | `current_impact` including its current `fingerprint` |
+| 500 | `internal_error` | Generic public message and server-side exception logging |
+
+This increment delivers the HTTP contracts. The administrative browser UI,
+including the editor, confirmation dialogs, and resolved-song presentation,
+remains planned.

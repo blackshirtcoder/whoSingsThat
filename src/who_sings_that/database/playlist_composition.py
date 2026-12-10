@@ -72,6 +72,10 @@ class PlaylistSaveDestinationNotFoundError(PlaylistNotFoundError):
     """The destination of a conditional save no longer exists."""
 
 
+class PlaylistReferenceNotFoundError(PlaylistNotFoundError):
+    """A proposed immediate child playlist does not exist."""
+
+
 class PlaylistCycleError(ValueError):
     """The proposed composition would create a cycle through the edited root."""
 
@@ -136,6 +140,15 @@ class ResolvedPlaylistSummary:
     resolved_track_count: int | None
 
 
+@dataclass(frozen=True, slots=True)
+class PlaylistCompositionSummary:
+    """Saved metadata and counts, including direct counts for corrupt roots."""
+
+    playlist: StoredPlaylist
+    direct_child_playlist_count: int
+    resolved_track_count: int | None
+
+
 def list_resolved_playlist_summaries(engine: Engine) -> tuple[ResolvedPlaylistSummary, ...]:
     """Count unique stored tracks for every root in one SQLite read snapshot."""
 
@@ -144,30 +157,52 @@ def list_resolved_playlist_summaries(engine: Engine) -> tuple[ResolvedPlaylistSu
         playlists = tuple(session.scalars(
             select(PlaylistRow).order_by(PlaylistRow.name_key, PlaylistRow.playlist_id)
         ))
-        graph: dict[str | None, list[str]] = {row.playlist_id: [] for row in playlists}
-        for parent, child in session.execute(
-            select(PlaylistInclusionRow.parent_playlist_id, PlaylistInclusionRow.child_playlist_id)
-        ):
-            if parent in graph:
-                graph[parent].append(child)
+        counts = _read_composition_counts(session, (row.playlist_id for row in playlists))
+        return tuple(
+            ResolvedPlaylistSummary(row.playlist_id, row.name, counts[row.playlist_id][1])
+            for row in playlists
+        )
 
-        direct = _read_direct_memberships(session, graph)
 
-        # Reuse completed subgraphs across roots. None propagates a dangling
-        # catalog reference to all of its ancestors without inventing a count.
-        resolved: dict[str | None, set[int] | None] = {}
-        summaries: list[ResolvedPlaylistSummary] = []
-        for row in playlists:
-            root_id = row.playlist_id
-            try:
-                membership = _resolve_stored_membership(graph, direct, resolved, root_id)
-            except PlaylistGraphIntegrityError:
-                resolved[root_id] = None
-                membership = None
-            summaries.append(ResolvedPlaylistSummary(
-                root_id, row.name, len(membership) if membership is not None else None
-            ))
-        return tuple(summaries)
+def list_playlist_composition_summaries(engine: Engine) -> tuple[PlaylistCompositionSummary, ...]:
+    """Read ordered playlist metadata and direct and resolved counts in one snapshot."""
+
+    with Session(engine) as session, session.begin():
+        session.connection().exec_driver_sql("BEGIN")
+        playlists = _read_playlists(session, _playlist_summary_query())
+        counts = _read_composition_counts(session, (playlist.playlist_id for playlist in playlists))
+        return tuple(
+            PlaylistCompositionSummary(playlist, *counts[playlist.playlist_id])
+            for playlist in playlists
+        )
+
+
+def _read_composition_counts(
+    session: Session, playlist_ids: Iterable[str]
+) -> dict[str, tuple[int, int | None]]:
+    """Read child and resolved track counts within the caller's snapshot."""
+
+    graph: dict[str | None, list[str]] = {playlist_id: [] for playlist_id in playlist_ids}
+    for parent, child in session.execute(
+        select(PlaylistInclusionRow.parent_playlist_id, PlaylistInclusionRow.child_playlist_id)
+    ):
+        if parent in graph:
+            graph[parent].append(child)
+
+    direct = _read_direct_memberships(session, graph)
+    # Reuse completed subgraphs across roots. None propagates corruption
+    # to ancestors without inventing a count.
+    resolved: dict[str | None, set[int] | None] = {}
+    counts: dict[str, tuple[int, int | None]] = {}
+    for root_id, children in graph.items():
+        assert root_id is not None
+        try:
+            membership = _resolve_stored_membership(graph, direct, resolved, root_id)
+        except PlaylistGraphIntegrityError:
+            resolved[root_id] = None
+            membership = None
+        counts[root_id] = (len(children), len(membership) if membership is not None else None)
+    return counts
 
 
 def get_playlist_edit_state(engine: Engine, playlist_id: str) -> PlaylistEditState:
@@ -324,7 +359,7 @@ def _reachable_graph(
     if proposed_children is not None:
         for child in proposed_children:
             if child not in graph:
-                raise PlaylistNotFoundError(child)
+                raise PlaylistReferenceNotFoundError(child)
         graph[root_id] = list(proposed_children)
     return reachable, graph
 
