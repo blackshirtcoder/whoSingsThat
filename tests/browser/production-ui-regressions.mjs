@@ -3,7 +3,7 @@ import {
   ToastMessageCenter,
   participantElement,
   playerNamePresentation,
-} from "/src/who_sings_that/web/static/production-ui.js?v=19";
+} from "/src/who_sings_that/web/static/production-ui.js?v=26";
 
 const fixture = document.querySelector("#fixture");
 const results = document.querySelector("#results");
@@ -117,6 +117,7 @@ async function checkSongmasterControls() {
 
   const commands = [];
   let catalogRequests = 0;
+  let nextCatalogResponse;
   const catalog = Array.from({ length: 100 }, (_, index) => ({
     playlist_id: String(index),
     name: `Playlist ${index}`,
@@ -130,6 +131,11 @@ async function checkSongmasterControls() {
         }) };
       }
       catalogRequests += 1;
+      if (nextCatalogResponse) {
+        const respond = nextCatalogResponse;
+        nextCatalogResponse = null;
+        return respond();
+      }
       return { ok: true, json: async () => ({ playlists: catalog }) };
     },
   });
@@ -141,6 +147,7 @@ async function checkSongmasterControls() {
     active: true, state: "lobby", game_session_id: "game",
     songmaster_public_participant_id: "host",
     selected_playlist_ids: ["0"],
+    selected_playlists: [{ playlist_id: "0", playlist_name: "Playlist 0", playlist_song_count: 2 }],
     scoreboard_order: ["host", "guest"],
     participants: [
       { public_participant_id: "host", display_name: "hOST", committed_score: 0, connected: true, is_songmaster: true },
@@ -175,6 +182,10 @@ async function checkSongmasterControls() {
     if (operation === "select_playlist") {
       await new Promise((resolve) => { applyPlaylistSelection = resolve; });
       projection.selected_playlist_ids = [payload.playlist_id];
+      const selected = catalog.find((playlist) => playlist.playlist_id === payload.playlist_id);
+      projection.selected_playlists = [{
+        playlist_id: selected.playlist_id, playlist_name: selected.name, playlist_song_count: selected.song_count,
+      }];
       app.receiveState(projection);
     }
     if (operation === "set_game_settings") {
@@ -371,7 +382,7 @@ async function checkSongmasterControls() {
   assertEqual(document.activeElement, radio, "native radio receives focus");
   assertEqual(list.querySelector(":checked").value, "0", "filter retains hidden selection");
   assertEqual(commands.length, 0, "search, scroll and focus sent no command");
-  assertEqual(catalogRequests, 1, "filtering used the local catalog");
+  assertEqual(catalogRequests, 2, "each Controls opening fetched once and filtering used the local catalog");
   choice.click();
   assertEqual(commands[0].operation, "select_playlist", "explicit playlist selection");
   assertEqual(list.querySelector(":checked").value, "0", "pending command retains authoritative choice");
@@ -384,6 +395,58 @@ async function checkSongmasterControls() {
   assertEqual(radio.checked, true, "authoritative selection updated");
   assertEqual(id("eligibility-warning-sheet").hidden, false, "selection warning shown");
   click("acknowledge-eligibility-warning");
+
+  click("back-to-game");
+  let resolveOld;
+  nextCatalogResponse = () => new Promise((resolve) => { resolveOld = resolve; });
+  click("open-controls");
+  assertEqual(id("playlist-status").textContent, "Loading playlists…", "refresh shows loading status");
+  click("back-to-game");
+  nextCatalogResponse = () => ({
+    ok: true,
+    json: async () => ({
+      playlists: [
+        { playlist_id: "99", name: "Renamed Playlist", song_count: 4 },
+        { playlist_id: "new", name: "New Playlist", song_count: 1 },
+      ],
+      unavailable_playlists: [{ playlist_id: "bad", name: "Broken Playlist", reason: "playlist_integrity_error" }],
+    }),
+  });
+  click("open-controls");
+  await settle();
+  assertEqual(catalogRequests, 4, "rapid reopening starts a fresh request");
+  assertEqual([...list.querySelectorAll("span")].map((span) => span.textContent).join(),
+    "Renamed Playlist,New Playlist", "discovery reflects creation, rename and deletion");
+  assertEqual(list.querySelector("small").textContent, "4 songs", "discovery shows the updated count");
+  assertEqual(id("playlist-locked").textContent, "Prepared selection: Playlist 99 · 2 songs", "prepared snapshot is separate");
+  assertEqual(id("playlist-unavailable").textContent.includes("Broken Playlist"), true, "integrity problem is visible");
+  resolveOld({ ok: true, json: async () => ({ playlists: catalog }) });
+  await settle();
+  assertEqual(list.children.length, 2, "older responses cannot replace newer results");
+  assertEqual(commands.length, 1, "refresh sent no selection commands");
+  click("prepare-playlist-again");
+  assertEqual(commands[1].payload.playlist_id, "99", "explicit reselection submits the current root");
+  applyPlaylistSelection();
+  await settle();
+  click("acknowledge-eligibility-warning");
+  commands.pop();
+
+  click("back-to-game");
+  nextCatalogResponse = () => ({ ok: true, json: async () => ({ playlists: [] }) });
+  click("open-controls");
+  await settle();
+  assertEqual(id("playlist-locked").textContent, "Prepared selection: Playlist 99 · 2 songs", "deleted persistent root leaves the prepared selection visible");
+  assertEqual(id("prepare-playlist-again").hidden, true, "deleted root cannot be reselected");
+  click("back-to-game");
+  nextCatalogResponse = () => ({ ok: false });
+  click("open-controls");
+  await settle();
+  assertEqual(id("playlist-status").textContent, "Playlists could not be loaded. Reopen Controls to retry.", "discovery failure is actionable");
+  click("back-to-game");
+  click("open-controls");
+  await settle();
+  assertEqual(list.children.length, 100, "reopening recovers after failure");
+  assertEqual(commands.length, 1, "deletion and recovery sent no selection commands");
 
   const playback = id("edit-settings");
   assertEqual(playback.textContent.trim(), "Playback Settings", "settings button label");
@@ -479,7 +542,9 @@ async function checkSongmasterControls() {
   assertEqual(document.querySelector(".role-badge"), null, "contestant heading badge removed");
   assertEqual(id("selected-playlist").textContent, "Playlist 99 · 2 songs", "contestant sees playlist and count");
   assertEqual(id("setting-duration").textContent, "40s", "contestant sees applied settings");
+  const beforeContestantControls = catalogRequests;
   click("open-controls");
+  assertEqual(catalogRequests, beforeContestantControls, "contestant does not fetch playlists");
   checkAction(id("change-player"));
   click("change-player");
   assertEqual(document.activeElement, id("display-name"), "player name receives focus");

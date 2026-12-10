@@ -15,7 +15,7 @@ from sqlalchemy import Engine
 from who_sings_that.application import GameController
 from who_sings_that.database import (
     create_sqlite_engine,
-    list_playlists,
+    list_resolved_playlist_summaries,
     upgrade_database,
 )
 from who_sings_that.database.playback_preferences import (
@@ -101,19 +101,21 @@ def create_app(
         )
 
     @application.get("/api/playlists", include_in_schema=False)
-    async def diagnostic_playlist_metadata(request: Request) -> JSONResponse:
-        playlists = list_playlists(request.app.state.database_engine)
+    def playlist_metadata(request: Request) -> JSONResponse:
+        summaries = list_resolved_playlist_summaries(request.app.state.database_engine)
+        playlists = []
+        unavailable = []
+        for summary in summaries:
+            metadata = {"playlist_id": summary.playlist_id, "name": summary.name}
+            if summary.resolved_track_count is None:
+                unavailable.append({**metadata, "reason": "playlist_integrity_error"})
+            else:
+                playlists.append({**metadata, "song_count": summary.resolved_track_count})
+        payload = {"playlists": playlists}
+        if unavailable:
+            payload["unavailable_playlists"] = unavailable
         return JSONResponse(
-            {
-                "playlists": [
-                    {
-                        "playlist_id": playlist.playlist_id,
-                        "name": playlist.name,
-                        "song_count": playlist.song_count,
-                    }
-                    for playlist in playlists
-                ]
-            },
+            payload,
             headers={"Cache-Control": "no-store"},
         )
 

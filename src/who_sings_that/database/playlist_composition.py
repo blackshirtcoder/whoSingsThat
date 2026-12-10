@@ -1,6 +1,6 @@
 """Resolve and atomically edit composite playlist membership in SQLite."""
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Container, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -124,6 +124,67 @@ class ResolvedPlaylist:
     @property
     def resolved_track_count(self) -> int:
         return len(self.tracks)
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedPlaylistSummary:
+    """Discovery metadata with no count when stored membership is corrupt."""
+
+    playlist_id: str
+    name: str
+    resolved_track_count: int | None
+
+
+def list_resolved_playlist_summaries(engine: Engine) -> tuple[ResolvedPlaylistSummary, ...]:
+    """Count unique stored tracks for every root in one SQLite read snapshot."""
+
+    with Session(engine) as session, session.begin():
+        session.connection().exec_driver_sql("BEGIN")
+        playlists = tuple(session.scalars(
+            select(PlaylistRow).order_by(PlaylistRow.name_key, PlaylistRow.playlist_id)
+        ))
+        graph: dict[str | None, list[str]] = {row.playlist_id: [] for row in playlists}
+        for parent, child in session.execute(
+            select(PlaylistInclusionRow.parent_playlist_id, PlaylistInclusionRow.child_playlist_id)
+        ):
+            if parent in graph:
+                graph[parent].append(child)
+
+        direct: dict[str, set[int]] = {row.playlist_id: set() for row in playlists}
+        invalid: set[str] = set()
+        for playlist_id, track_id, stored_id in session.execute(
+            select(PlaylistTrackRow.playlist_id, PlaylistTrackRow.track_id, TrackRow.track_id)
+            .outerjoin(TrackRow, TrackRow.track_id == PlaylistTrackRow.track_id)
+        ):
+            if playlist_id in direct:
+                direct[playlist_id].add(track_id)
+                if stored_id is None:
+                    invalid.add(playlist_id)
+
+        # Reuse completed subgraphs across roots. None propagates a dangling
+        # catalog reference to all of its ancestors without inventing a count.
+        resolved: dict[str | None, set[int] | None] = {}
+        summaries: list[ResolvedPlaylistSummary] = []
+        for row in playlists:
+            root_id = row.playlist_id
+            try:
+                for node in _children_first(graph, root_id, proposed=False, completed=resolved):
+                    assert node is not None
+                    tracks = direct[node]
+                    for child in graph[node]:
+                        inherited = resolved[child]
+                        if inherited is None:
+                            invalid.add(node)
+                        else:
+                            tracks.update(inherited)
+                    resolved[node] = None if node in invalid else tracks
+            except PlaylistGraphIntegrityError:
+                resolved[root_id] = None
+            membership = resolved[root_id]
+            summaries.append(ResolvedPlaylistSummary(
+                root_id, row.name, len(membership) if membership is not None else None
+            ))
+        return tuple(summaries)
 
 
 def get_playlist_edit_state(engine: Engine, playlist_id: str) -> PlaylistEditState:
@@ -296,8 +357,11 @@ def _children_first(
     root_id: str | None,
     *,
     proposed: bool,
+    completed: Container[str | None] = (),
 ) -> list[str | None]:
-    completed: set[str | None] = set()
+    if root_id in completed:
+        return []
+    visited: set[str | None] = set()
     order: list[str | None] = []
     active = {root_id}
     stack: list[tuple[str | None, Iterator[str]]] = [(root_id, iter(graph[root_id]))]
@@ -307,7 +371,7 @@ def _children_first(
         if child is None:
             stack.pop()
             active.remove(node)
-            completed.add(node)
+            visited.add(node)
             order.append(node)
         elif child in active:
             path = [playlist_id for playlist_id, _ in stack]
@@ -321,7 +385,9 @@ def _children_first(
             raise PlaylistGraphIntegrityError(
                 root_id, f"stored inclusion cycle: {' -> '.join(cycle)}"
             )
-        elif child not in completed:
+        elif child not in completed and child not in visited:
+            if child not in graph:
+                raise PlaylistGraphIntegrityError(root_id, f"missing included playlist {child}")
             active.add(child)
             stack.append((child, iter(graph[child])))
     return order

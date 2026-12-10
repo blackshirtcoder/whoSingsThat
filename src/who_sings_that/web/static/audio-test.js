@@ -42,6 +42,7 @@ const elements = Object.fromEntries(
 );
 
 let playlists = [];
+let unavailablePlaylists = [];
 let latestState = null;
 let latestDiscovery = null;
 // BrowserAudioPlayer emits its initial status synchronously. Cross-component
@@ -147,9 +148,7 @@ function renderState(state) {
   elements["audio-capability"].textContent = String(
     state.recipient?.browser_audio_usable ?? false,
   );
-  const names = playlists
-    .filter((playlist) => state.selected_playlist_ids?.includes(playlist.playlist_id))
-    .map((playlist) => playlist.name);
+  const names = (state.selected_playlists ?? []).map((playlist) => playlist.playlist_name);
   elements["selected-playlists"].textContent = names.length ? names.join(", ") : "none";
   const displayed = state.displayed_song;
   elements["displayed-song"].textContent =
@@ -232,7 +231,12 @@ function renderPlaylists() {
   const legend = document.createElement("legend");
   legend.textContent = "Development playlists";
   elements["playlist-list"].append(legend);
-  if (!playlists.length) {
+  for (const playlist of unavailablePlaylists) {
+    const problem = document.createElement("p");
+    problem.textContent = `${playlist.name} is unavailable because of a playlist integrity problem.`;
+    elements["playlist-list"].append(problem);
+  }
+  if (!playlists.length && !unavailablePlaylists.length) {
     const empty = document.createElement("p");
     empty.textContent = "No playlists are present in the configured catalog.";
     elements["playlist-list"].append(empty);
@@ -476,6 +480,7 @@ async function loadPlaylists() {
     if (!response.ok) throw new Error("Playlist metadata could not be loaded.");
     const payload = await response.json();
     playlists = Array.isArray(payload.playlists) ? payload.playlists : [];
+    unavailablePlaylists = payload.unavailable_playlists ?? [];
     if (latestState) renderState(latestState);
     else renderPlaylists();
   } catch (error) {

@@ -15,7 +15,7 @@ import {
   playerNamePresentation,
   validateSettingsProposal,
 } from "../../src/who_sings_that/web/static/production-ui.js";
-import { CommandError } from "../../src/who_sings_that/web/static/socket-client.js?v=25";
+import { CommandError } from "../../src/who_sings_that/web/static/socket-client.js?v=26";
 
 function deferred() {
   let resolve;
@@ -379,11 +379,18 @@ test("playlist eligibility determines lobby start readiness independently of loc
   assert.equal(none.canStart, false);
   assert.match(none.startReadiness, /playlist/i);
 
-  const selected = buildLobbyModel({ ...base, selected_playlist_ids: ["rock"] }, catalog);
+  const selected = buildLobbyModel({
+    ...base,
+    selected_playlist_ids: ["rock"],
+    selected_playlists: [{ playlist_id: "rock", playlist_name: "Prepared Rock", playlist_song_count: 6 }],
+  }, catalog);
   assert.equal(selected.canStart, true);
   assert.equal(selected.startReadiness, "Ready to start.");
   assert.deepEqual(selected.selectedPlaylists, [
-    { playlistId: "rock", name: "Rock", songCount: 8 },
+    { playlistId: "rock", name: "Prepared Rock", songCount: 6 },
+  ]);
+  assert.deepEqual(selected.playlistCatalog, [
+    { playlistId: "rock", name: "Rock", songCount: 8, selected: true },
   ]);
 
   const ready = buildLobbyModel({

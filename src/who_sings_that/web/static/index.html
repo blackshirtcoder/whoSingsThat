@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#142B59">
     <title>Who Sings That?</title>
     <link rel="icon" href="/favicon.ico" type="image/vnd.microsoft.icon">
-    <link rel="stylesheet" href="/static/production.css?v=25">
+    <link rel="stylesheet" href="/static/production.css?v=26">
   </head>
   <body>
     <main class="app-shell">
@@ -207,13 +207,15 @@
 
         <section id="songmaster-controls" class="room-card" aria-labelledby="songmaster-controls-title" hidden>
           <h2 id="songmaster-controls-title">Songmaster Controls</h2>
+          <p id="playlist-locked" class="card-detail"></p>
           <div id="playlist-controls" class="control-group">
             <label for="playlist-search">Find a Playlist</label>
             <input id="playlist-search" type="search" placeholder="Search playlists" autocomplete="off">
             <p id="playlist-status" class="card-detail" role="status"></p>
             <div id="playlist-options" class="choice-list" role="radiogroup" aria-label="Game Playlist"></div>
+            <p id="playlist-unavailable" class="card-detail" role="status" hidden></p>
+            <button id="prepare-playlist-again" class="primary-button compact-button" type="button" hidden>Prepare Selected Playlist Again</button>
           </div>
-          <p id="playlist-locked" class="card-detail" hidden></p>
           <div class="control-group">
             <button id="edit-settings" class="primary-button compact-button" type="button" aria-controls="settings-form" aria-expanded="false" hidden>
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h7m4 0h7M3 17h11m4 0h3M10 4v6m8 4v6"/></svg>
@@ -344,6 +346,6 @@
 
     <audio id="mystery-audio" preload="auto" hidden></audio>
     <audio id="output-check-audio" preload="auto" hidden></audio>
-    <script type="module" src="/static/production.js?v=25"></script>
+    <script type="module" src="/static/production.js?v=26"></script>
   </body>
 </html>

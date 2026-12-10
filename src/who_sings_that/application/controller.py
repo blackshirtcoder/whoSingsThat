@@ -120,6 +120,7 @@ from .start_game import (
     InvalidSelectedPlaylistIdsError,
     MediaInspector,
     NoStructurallyEligibleTracksError,
+    SelectedPlaylistIntegrityError,
     SelectedPlaylistNotFoundError,
     is_track_available,
     resolve_selected_playlists,
@@ -236,6 +237,7 @@ _EXPECTED_APPLICATION_ERRORS: Final = (
     InvalidMusicRootError,
     InvalidSelectedPlaylistIdsError,
     NoStructurallyEligibleTracksError,
+    SelectedPlaylistIntegrityError,
     SelectedPlaylistNotFoundError,
     StaleGameSessionError,
     StaleConnectionError,
@@ -1523,7 +1525,7 @@ class GameController:
             playlist = resolution.resolved_playlists[0]
             if any(is_duration_eligible(track, duration_seconds) for track in playlist.tracks):
                 return playlist
-        except (InvalidMusicRootError, SelectedPlaylistNotFoundError):
+        except (InvalidMusicRootError, SelectedPlaylistIntegrityError, SelectedPlaylistNotFoundError):
             pass
         self._last_playlist_id = None
         return None

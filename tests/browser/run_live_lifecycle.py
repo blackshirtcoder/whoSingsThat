@@ -23,7 +23,9 @@ SEED = """
 import runpy
 import sys
 from pathlib import Path
-from who_sings_that.database import create_sqlite_engine, upgrade_database
+from who_sings_that.database import (
+    create_playlist_with_composition, create_sqlite_engine, upgrade_database,
+)
 
 root = Path(sys.argv[1])
 database = root / "catalog.sqlite3"
@@ -34,7 +36,37 @@ tracks = [
     helpers["import_track"](engine, track.name)
     for track in sorted((root / "music").iterdir())
 ]
-helpers["catalog_playlist"](engine, "Lifecycle Songs", tracks)
+leaf = create_playlist_with_composition(engine, "Nested Songs", track_ids=tracks)
+branch = create_playlist_with_composition(
+    engine, "Middle Songs", child_playlist_ids=[leaf.playlist.playlist_id],
+)
+create_playlist_with_composition(
+    engine, "Lifecycle Songs", track_ids=tracks[:1],
+    child_playlist_ids=[branch.playlist.playlist_id, leaf.playlist.playlist_id],
+)
+engine.dispose()
+"""
+EDIT_NESTED_PLAYLIST = """
+import sys
+from pathlib import Path
+from who_sings_that.database import (
+    create_playlist, create_sqlite_engine, get_playlist_edit_state, list_playlists,
+    list_tracks, save_playlist_composition,
+)
+
+root = Path(sys.argv[1])
+adjustment = sys.argv[2]
+engine = create_sqlite_engine(root / "catalog.sqlite3")
+leaf = next(playlist for playlist in list_playlists(engine) if playlist.name == "Nested Songs")
+state = get_playlist_edit_state(engine, leaf.playlist_id)
+tracks = [track.track_id for track in list_tracks(engine)]
+if adjustment == "shrink":
+    tracks = tracks[:1]
+    create_playlist(engine, "New Playlist")
+save_playlist_composition(
+    engine, leaf.playlist_id, expected_fingerprint=state.fingerprint, name=leaf.name,
+    description=None, track_ids=tracks, child_playlist_ids=state.direct_child_playlist_ids,
+)
 engine.dispose()
 """
 
@@ -163,9 +195,17 @@ def run(browser: Browser, root: Path, port: int) -> None:
             steve.locator("#settings-plateau").fill("30")
             button(steve, "Save Settings").click()
             expect(button(steve, "Playback Settings")).to_have_attribute("aria-expanded", "false")
-            playlist = steve.locator('input[name="game-playlist"]').first
+            root_choice = steve.locator(".playlist-choice").filter(has_text="Lifecycle Songs")
+            expect(root_choice.locator("small")).to_have_text("2 songs")
+            playlist = root_choice.locator("input")
             playlist.click()
             expect(playlist).to_be_checked()
+            button(steve, "Back to Lobby").click()
+            subprocess.run([str(APP_PYTHON), "-c", EDIT_NESTED_PLAYLIST, str(root), "shrink"], cwd=ROOT, check=True)
+            button(steve, "Controls").click()
+            expect(root_choice.locator("small")).to_have_text("1 song")
+            expect(steve.locator(".playlist-choice").filter(has_text="New Playlist")).to_be_visible()
+            expect(steve.locator("#playlist-locked")).to_have_text("Prepared selection: Lifecycle Songs · 2 songs")
             button(steve, "Back to Lobby").click()
             for page in (steve, barney):
                 confirm_output(page, lobby=True)
@@ -204,6 +244,7 @@ def run(browser: Browser, root: Path, port: int) -> None:
             expect(live_preview).to_be_hidden()
             expect(steve.get_by_role("heading", name="Game Over")).to_be_visible()
             button(steve, "Close Game").click()
+            subprocess.run([str(APP_PYTHON), "-c", EDIT_NESTED_PLAYLIST, str(root), "restore"], cwd=ROOT, check=True)
             button(windows, "Create Game").click()
             expect(windows.locator("#selected-playlist")).to_have_text("Lifecycle Songs · 2 songs")
             expect(button(windows, "Start Game")).to_be_enabled()

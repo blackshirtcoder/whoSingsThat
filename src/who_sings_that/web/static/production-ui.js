@@ -1,9 +1,9 @@
-import { AudioCommandRouter } from "./audio-protocol.js?v=25";
-import { BrowserAudioPlayer } from "./audio-player.js?v=25";
-import { MusicOutputWorkflow } from "./music-output.js?v=25";
-import { NotificationSoundManager } from "./notification-sounds.js?v=25";
-import { drawScoringGraph, LiveScoring } from "./scoring-graph.js?v=25";
-import { CommandError, WstSocketClient } from "./socket-client.js?v=25";
+import { AudioCommandRouter } from "./audio-protocol.js?v=26";
+import { BrowserAudioPlayer } from "./audio-player.js?v=26";
+import { MusicOutputWorkflow } from "./music-output.js?v=26";
+import { NotificationSoundManager } from "./notification-sounds.js?v=26";
+import { drawScoringGraph, LiveScoring } from "./scoring-graph.js?v=26";
+import { CommandError, WstSocketClient } from "./socket-client.js?v=26";
 
 const ACTION_SOUNDS = Object.freeze({
   connect: "connected",
@@ -200,9 +200,6 @@ export function buildLobbyModel(state, playlistCatalog = []) {
   // The server orders ties by join order for display.
   const roster = (state.scoreboard_order ?? []).map((id) => byId.get(id)).filter(Boolean);
   const songmaster = participants.find((participant) => participant.isSongmaster);
-  const catalogById = new Map(
-    playlistCatalog.map((playlist) => [playlist.playlist_id, playlist]),
-  );
   const selectedIds = Array.isArray(state.selected_playlist_ids)
     ? state.selected_playlist_ids.filter((value) => typeof value === "string")
     : [];
@@ -212,14 +209,7 @@ export function buildLobbyModel(state, playlistCatalog = []) {
       name: safeName(playlist.playlist_name, "Selected playlist"),
       songCount: safeCount(playlist.usable_song_count ?? playlist.playlist_song_count),
     }))
-    : selectedIds.map((playlistId) => {
-      const playlist = catalogById.get(playlistId);
-      return {
-        playlistId,
-        name: safeName(playlist?.name, "Selected playlist"),
-        songCount: safeCount(playlist?.song_count),
-      };
-    });
+    : [];
   const settings = state.settings ?? {};
   const musicEnabled = state.recipient.audio_enabled === true;
   const musicReady = musicEnabled && state.recipient.browser_audio_usable === true;
@@ -441,8 +431,7 @@ export class ProductionApp {
     this.projection = null;
     this.membershipAction = null;
     this.playlistCatalog = [];
-    this.playlistsLoaded = false;
-    this.playlistsLoading = false;
+    this.playlistDiscovery = null;
     this.controlsOpen = false;
     this.pendingCommand = null;
     this.pendingBuzz = null;
@@ -588,7 +577,13 @@ export class ProductionApp {
     this.elements.playlistSearch.addEventListener("input", () => {
       this.elements.playlistOptions.scrollTop = 0;
       const model = buildLobbyModel(this.projection, this.playlistCatalog);
-      if (model?.canSelectPlaylists) this.renderPlaylistChoices(model);
+      if (model?.canSelectPlaylists && this.playlistDiscovery) this.renderPlaylistChoices(model);
+    });
+    this.elements.preparePlaylistAgain.addEventListener("click", () => {
+      const playlistId = this.projection?.selected_playlist_ids?.[0];
+      if (this.playlistCatalog.some((playlist) => playlist.playlist_id === playlistId)) {
+        void this.selectPlaylist(playlistId);
+      }
     });
     this.elements.editSettings.addEventListener("click", () => this.openSettings());
     this.elements.closeSettings.addEventListener("click", () => {
@@ -658,7 +653,6 @@ export class ProductionApp {
     const leavingControls = (this.controlsOpen || this.selectingPlayer) && (
       membershipChanged || !model?.canOpenControls
     );
-    const gainedPlaylistAccess = model?.canSelectPlaylists && !this.projection?.recipient?.is_songmaster;
     const lostSongmaster = this.controlsOpen && this.projection?.recipient?.is_songmaster === true
       && !model?.isSongmaster;
     const focusInSongmasterControls = lostSongmaster && (
@@ -676,9 +670,6 @@ export class ProductionApp {
     const previousAudioEnabled = this.projection?.recipient?.audio_enabled === true;
     if (state.active === false) {
       this.stopConfetti();
-      this.playlistsLoaded = false;
-      this.playlistCatalog = [];
-      this.elements.playlistOptions.replaceChildren();
       this.projection = null;
       this.socket.forgetMembership();
       this.discovery = { active_game_exists: false, joinable: false, state: "no_game", songmaster_display_name: null };
@@ -700,7 +691,6 @@ export class ProductionApp {
       }
     }
     if (leavingControls && !this.elements.lobbyView.hidden) this.elements.lobbyTitle.focus();
-    if (gainedPlaylistAccess && !this.elements.controlsView.hidden) void this.loadPlaylists();
     if (focusInSongmasterControls && !this.elements.controlsView.hidden) {
       this.elements.backToGame.focus();
     }
@@ -734,6 +724,17 @@ export class ProductionApp {
     }
     if (showingFinished) this.elements.invitePlayers.hidden = true;
     const controlsModel = showingControls ? buildLobbyModel(this.projection, this.playlistCatalog) : null;
+    let playlistRequest;
+    if (controlsModel?.canSelectPlaylists) {
+      if (this.playlistDiscovery === null) {
+        playlistRequest = { status: "loading", unavailable: [] };
+        this.playlistDiscovery = playlistRequest;
+      }
+    } else if (this.playlistDiscovery !== null) {
+      this.playlistDiscovery = null;
+      this.playlistCatalog = [];
+      this.elements.playlistOptions.replaceChildren();
+    }
     if (!connected) this.renderConnectView();
     else if (showingEntry) this.renderEntry();
     else if (showingFinished) this.renderFinished();
@@ -755,6 +756,7 @@ export class ProductionApp {
         ? buildLobbyModel(this.projection, this.playlistCatalog) : controlsModel;
       if (!model || !this.pendingConfirmation.isAllowed(model)) this.closeConfirmation();
     }
+    if (playlistRequest) void this.loadPlaylists(playlistRequest);
   }
 
   openInvitation() {
@@ -780,7 +782,6 @@ export class ProductionApp {
     this.elements.playlistOptions.scrollTop = 0;
     this.render();
     this.elements.backToGame.focus();
-    if (model.canSelectPlaylists) void this.loadPlaylists();
   }
 
   returnToGame() {
@@ -1120,7 +1121,7 @@ export class ProductionApp {
 
   renderPlaylistChoices(model) {
     const query = this.elements.playlistSearch.value.trim().toLowerCase();
-    const { playlistOptions, playlistStatus } = this.elements;
+    const { playlistOptions, playlistStatus, playlistUnavailable, preparePlaylistAgain } = this.elements;
     if (!playlistOptions.hasChildNodes()) {
       playlistOptions.append(...model.playlistCatalog.map((playlist) => {
         const row = playlistChoiceElement(this.document, playlist);
@@ -1144,12 +1145,18 @@ export class ProductionApp {
       radio.setAttribute("aria-disabled", String(this.pendingCommand !== null));
     });
 
-    const status = this.playlistsLoading ? "Loading playlists…"
-      : !this.playlistsLoaded ? "Playlists could not be loaded."
+    const discovery = this.playlistDiscovery;
+    const status = discovery.status === "loading" ? "Loading playlists…"
+      : discovery.status === "failed" ? "Playlists could not be loaded. Reopen Controls to retry."
       : model.playlistCatalog.length === 0 ? "No playlists are available."
       : matches === 0 ? "No playlists match your search." : "";
     playlistStatus.textContent = status;
     playlistOptions.hidden = !!status;
+    playlistUnavailable.hidden = discovery.unavailable.length === 0;
+    playlistUnavailable.textContent = discovery.unavailable.length
+      ? `Playlist integrity problem. Unavailable playlists: ${discovery.unavailable.join(", ")}.` : "";
+    preparePlaylistAgain.hidden = !model.playlistCatalog.some((playlist) => playlist.selected);
+    preparePlaylistAgain.disabled = this.pendingCommand !== null;
   }
 
   renderParticipants(participants) {
@@ -1182,9 +1189,11 @@ export class ProductionApp {
     if (!model.isSongmaster) return;
 
     this.elements.playlistControls.hidden = !model.canSelectPlaylists;
-    this.elements.playlistLocked.hidden = model.canSelectPlaylists;
+    const prepared = model.selectedPlaylists[0];
+    this.elements.playlistLocked.textContent = model.canSelectPlaylists && prepared
+      ? `Prepared selection: ${prepared.name} · ${playlistSongCount(prepared)}`
+      : prepared?.name ?? "No playlist selected.";
     if (model.canSelectPlaylists) this.renderPlaylistChoices(model);
-    else this.elements.playlistLocked.textContent = model.selectedPlaylists[0]?.name ?? "No playlist selected.";
 
     const { playbackOffsetSeconds, playbackDurationSeconds, speedBonusPlateauPercent } = model.settings;
     this.elements.settingsCurrent.textContent = [
@@ -1242,25 +1251,26 @@ export class ProductionApp {
     if (!wasOpen) this.elements.replayOutput.focus();
   }
 
-  async loadPlaylists() {
-    if (this.playlistsLoading || this.playlistsLoaded || !this.fetch) return;
-    this.playlistsLoading = true;
-    this.render();
+  async loadPlaylists(request) {
     try {
       const response = await this.fetch("/api/playlists", { cache: "no-store" });
       if (!response.ok) throw new Error("Playlists could not be loaded.");
       const payload = await response.json();
       if (!Array.isArray(payload.playlists)) throw new Error("Playlist data was invalid.");
-      this.playlistCatalog = payload.playlists.filter((playlist) => (
+      if (this.playlistDiscovery !== request) return;
+      const catalog = payload.playlists.filter((playlist) => (
         typeof playlist?.playlist_id === "string" && typeof playlist?.name === "string"
       ));
-      this.playlistsLoaded = true;
-    } catch (error) {
-      this.showError(publicMessage(error));
-    } finally {
-      this.playlistsLoading = false;
-      this.render();
+      const unavailable = (payload.unavailable_playlists ?? [])
+        .filter((playlist) => typeof playlist?.name === "string").map((playlist) => playlist.name);
+      this.playlistCatalog = catalog;
+      request.unavailable = unavailable;
+      request.status = "loaded";
+    } catch {
+      if (this.playlistDiscovery !== request) return;
+      request.status = "failed";
     }
+    this.render();
   }
 
   changeMusicOutput() {
@@ -1285,7 +1295,7 @@ export class ProductionApp {
 
   async selectPlaylist(playlistId) {
     const model = buildLobbyModel(this.projection, this.playlistCatalog);
-    if (!model?.canSelectPlaylists || model.selectedIds.includes(playlistId)) return;
+    if (!model?.canSelectPlaylists) return;
     const result = await this.runCommand("select_playlist", "select_playlist", { playlist_id: playlistId });
     if (result?.warning) this.showEligibilityWarning(result.warning);
   }
@@ -1822,6 +1832,7 @@ function collectElements(documentImpl) {
     invitePlayers: get("invite-players"), inviteDialog: get("invite-dialog"),
     inviteQr: get("invite-qr"), closeInvite: get("close-invite"),
     playlistSearch: get("playlist-search"), playlistStatus: get("playlist-status"), playlistLocked: get("playlist-locked"),
+    playlistUnavailable: get("playlist-unavailable"), preparePlaylistAgain: get("prepare-playlist-again"),
     selectedPlaylist: get("selected-playlist"), playlistControls: get("playlist-controls"), playlistOptions: get("playlist-options"),
     editSettings: get("edit-settings"), settingOffset: get("setting-offset"), settingDuration: get("setting-duration"), settingPlateau: get("setting-plateau"),
     gameplayPanel: get("gameplay-panel"), displayedSong: get("displayed-song"), songPosition: get("song-position"), songAnswer: get("song-answer"),

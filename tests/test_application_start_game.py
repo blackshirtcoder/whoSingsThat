@@ -33,17 +33,22 @@ from who_sings_that.catalog import (
 from who_sings_that.database import (
     add_tracks_to_playlist,
     create_playlist,
+    create_playlist_with_composition,
     create_sqlite_engine,
     delete_playlist,
+    get_completed_game_history,
     get_playlist_tracks,
     import_tracks,
     list_playlists,
     list_tracks,
+    save_playlist_composition,
+    update_playlist,
     upgrade_database,
 )
 from who_sings_that.domain import (
     GameEngine,
     GameState,
+    HistoricalDeckOutcome,
     TrackReference,
 )
 
@@ -147,8 +152,10 @@ def test_resolution_requires_exactly_one_playlist(
         resolve_selected_playlists(database, music_root, [first, second])
 
 
+@pytest.mark.parametrize("composite", [False, True], ids=["flat", "composite"])
 def test_mixed_members_report_exclusions_and_preserve_full_membership_count(
     catalog_database: tuple[Engine, Path],
+    composite: bool,
 ) -> None:
     database, music_root = catalog_database
     valid_id = import_track(database, "Rock/A - Valid.mp3")
@@ -156,11 +163,19 @@ def test_mixed_members_report_exclusions_and_preserve_full_membership_count(
     missing_id = import_track(database, "Rock/C - Missing.mp3")
     invalid_id = import_track(database, "Rock/D - Invalid.mp3")
     unreadable_id = import_track(database, "Rock/E - Unreadable.mp3")
-    playlist_id = catalog_playlist(
+    short_id = import_track(database, "Rock/F - Short.mp3")
+    leaf_id = catalog_playlist(
         database,
         "Mixed",
-        [valid_id, disabled_id, missing_id, invalid_id, unreadable_id],
+        [valid_id, disabled_id, missing_id, invalid_id, unreadable_id, short_id],
     )
+    playlist_id = leaf_id
+    if composite:
+        branch = create_playlist_with_composition(database, "Branch", child_playlist_ids=[leaf_id])
+        playlist_id = create_playlist_with_composition(
+            database, "Root", track_ids=[valid_id],
+            child_playlist_ids=[leaf_id, branch.playlist.playlist_id],
+        ).playlist.playlist_id
     with database.begin() as connection:
         connection.execute(
             text("UPDATE tracks SET enabled = 0 WHERE track_id = :track_id"),
@@ -180,31 +195,35 @@ def test_mixed_members_report_exclusions_and_preserve_full_membership_count(
             relative_path=Path(relative),
             artist="Inspected Artist",
             title="Inspected Title",
-            duration_seconds=None if media_status is MediaStatus.INVALID else 180,
+            duration_seconds=None if media_status is MediaStatus.INVALID else (5 if "Short" in relative else 180),
             file_size_bytes=20_000,
             metadata_source=MetadataSource.FILENAME,
             metadata_status=MetadataStatus.COMPLETE,
             media_status=media_status,
         )
 
-    resolution = resolve_selected_playlists(
-        database,
-        music_root,
-        [playlist_id],
-        inspect_media=inspect_media,
+    game_engine = engine()
+    game = game_engine.create_game("sm", "Songmaster")
+    result = select_persistent_playlist(
+        game_engine, database, music_root, "sm", playlist_id, inspect_media=inspect_media,
     )
 
-    (resolved,) = resolution.resolved_playlists
-    assert resolved.snapshot.playlist_song_count == 5
-    assert [track.track_id for track in resolved.tracks] == [valid_id]
-    exclusions = {exclusion.track_id: exclusion for exclusion in resolution.exclusions}
+    (resolved,) = result.resolution.resolved_playlists
+    assert resolved.snapshot.playlist_id == playlist_id
+    assert resolved.snapshot.playlist_song_count == 6
+    assert game.selected_playlist_ids == {playlist_id}
+    assert game.deck is not None
+    assert [entry.track.track_id for entry in game.deck] == [valid_id, short_id]
+    assert result.warning is not None
+    assert (result.warning.total_remaining_entries, result.warning.eligible_entries) == (2, 1)
+    exclusions = {exclusion.track_id: exclusion for exclusion in result.resolution.exclusions}
     assert exclusions[disabled_id].reason is TrackExclusionReason.CATALOG_DISABLED
     assert exclusions[missing_id].reason is TrackExclusionReason.FILE_MISSING
     assert exclusions[invalid_id].reason is TrackExclusionReason.INVALID_MEDIA
     assert exclusions[unreadable_id].reason is TrackExclusionReason.FILE_UNREADABLE
     assert all(exclusion.playlist_ids == (playlist_id,) for exclusion in exclusions.values())
     assert "Rock/B - Disabled.mp3" not in calls
-    assert len(calls) == 4
+    assert len(calls) == len(set(calls)) == 5
 
 
 def test_uses_current_inspected_duration_without_updating_stored_duration(
@@ -480,6 +499,158 @@ def test_missing_playlist_replacement_is_atomic(
         )
 
     assert game == before
+
+
+def test_media_inspection_runs_after_the_resolved_snapshot_is_released(
+    catalog_database: tuple[Engine, Path],
+) -> None:
+    database, music_root = catalog_database
+    path = "A - Original.mp3"
+    track_id = import_track(database, path)
+    child = create_playlist_with_composition(database, "Child", track_ids=[track_id])
+    root = create_playlist_with_composition(
+        database, "Original Root", child_playlist_ids=[child.playlist.playlist_id],
+    )
+    root_id = root.playlist.playlist_id
+    game_engine = engine()
+    game = game_engine.create_game("sm", "Songmaster")
+
+    def inspect_and_edit(music_root, relative_path):
+        # A rollback-journal writer cannot commit while another connection
+        # holds the read snapshot. Use zero timeout to catch that immediately.
+        with database.begin() as writer:
+            writer.exec_driver_sql("PRAGMA busy_timeout = 0")
+            writer.exec_driver_sql("UPDATE playlists SET name = 'New Root' WHERE playlist_id = ?", (root_id,))
+            writer.exec_driver_sql("DELETE FROM playlist_tracks")
+        return inspector({path: 180})(music_root, relative_path)
+
+    select_persistent_playlist(
+        game_engine, database, music_root, "sm", root_id, inspect_media=inspect_and_edit,
+    )
+    assert game.selected_playlist_snapshots[0].playlist_name == "Original Root"
+    assert game.selected_playlist_snapshots[0].playlist_song_count == 1
+    assert game.deck is not None and game.deck[0].track.track_id == track_id
+    with pytest.raises(NoStructurallyEligibleTracksError):
+        select_persistent_playlist(game_engine, database, music_root, "sm", root_id)
+    assert game.selected_playlist_snapshots[0].playlist_name == "Original Root"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("start_game", [True, False], ids=["started", "lobby-end"])
+@pytest.mark.parametrize("change", [
+    "edit child", "edit leaf", "edit root", "rename root", "delete child", "delete root",
+])
+async def test_composite_lobby_deck_and_history_survive_playlist_changes(
+    catalog_database: tuple[Engine, Path], start_game: bool, change: str,
+) -> None:
+    database, music_root = catalog_database
+    durations = {}
+    tracks = []
+    for title in ("First", "Second", "Replacement", "Disabled", "Added Later"):
+        path = f"Artist - {title}.mp3"
+        (music_root / path).touch()
+        durations[path] = 180
+        tracks.append(import_track(database, path))
+    first, second, replacement, disabled, added_later = tracks
+    with database.begin() as connection:
+        connection.exec_driver_sql("UPDATE tracks SET enabled = 0 WHERE track_id = ?", (disabled,))
+    leaf = create_playlist_with_composition(database, "Leaf", track_ids=[second, disabled])
+    child = create_playlist_with_composition(
+        database, "Child", track_ids=[first], child_playlist_ids=[leaf.playlist.playlist_id],
+    )
+    root = create_playlist_with_composition(
+        database, "Root", track_ids=[first], child_playlist_ids=[child.playlist.playlist_id],
+    )
+    root_id = root.playlist.playlist_id
+    expected_tracks = {first, second}
+    calls = []
+    shuffles = []
+
+    def reverse(values):
+        shuffles.append(tuple(track.track_id for track in values))
+        values.reverse()
+
+    controller = GameController(
+        database, music_root, game_engine=GameEngine(shuffle=reverse),
+        inspect_media=inspector(durations, calls),
+    )
+    await controller.start()
+    try:
+        game = await controller.submit_request(CreateGameRequest("sm", "Songmaster", "first"))
+        game_id = game.game_session_id
+        await controller.submit_request(SelectPlaylistRequest(game_id, "sm", root_id))
+        before = deepcopy(game)
+        prepared = game.deck
+        assert prepared is not None
+        assert [(entry.original_position, entry.track.track_id) for entry in prepared] == [
+            (1, second), (2, first),
+        ]
+        snapshot = game.selected_playlist_snapshots[0]
+        assert (snapshot.playlist_id, snapshot.playlist_name, snapshot.playlist_created_at) == (
+            root_id, "Root", root.playlist.created_at,
+        )
+        assert snapshot.playlist_song_count == 3
+
+        if change.startswith("edit"):
+            state = {"edit child": child, "edit leaf": leaf, "edit root": root}[change]
+            save_playlist_composition(
+                database, state.playlist.playlist_id, expected_fingerprint=state.fingerprint,
+                name=state.playlist.name, description=None, track_ids=[replacement],
+                child_playlist_ids=state.direct_child_playlist_ids,
+            )
+            expected_tracks = {first, replacement} if state is leaf else {first, second, replacement}
+        elif change == "rename root":
+            update_playlist(database, root_id, name="Renamed Root")
+        elif change == "delete child":
+            delete_playlist(database, child.playlist.playlist_id)
+            expected_tracks = {first}
+        else:
+            delete_playlist(database, root_id)
+            expected_tracks = set()
+
+        assert controller.game_engine.state is GameState.LOBBY
+        assert game == before
+        assert game.deck is prepared
+        if start_game:
+            await controller.submit_request(StartGameRequest(game_id, "sm"))
+            assert controller.game_engine.state is GameState.ROUND_COMPLETE
+            assert game.deck is prepared and game.deck_pointer == 0
+            assert not game.playlist_selection_editable
+            assert game.selected_playlist_snapshots == (snapshot,)
+        assert len(calls) == 2 and shuffles == [(first, second)]
+
+        await controller.submit_request(EndGameRequest(game_id, "sm"))
+        history = get_completed_game_history(database, game_id)
+        assert history is not None and bool(history.started_at) is start_game
+        assert history.selected_playlists == (snapshot,)
+        assert [
+            (entry.original_position, entry.track_id, entry.artist, entry.title)
+            for entry in history.deck_entries
+        ] == [
+            (entry.original_position, entry.track.track_id, entry.track.artist, entry.track.title)
+            for entry in prepared
+        ]
+        assert all(entry.outcome is HistoricalDeckOutcome.UNPLAYED for entry in history.deck_entries)
+
+        await controller.submit_request(CloseGameRequest(game_id, "sm"))
+        fresh = await controller.submit_request(CreateGameRequest("sm", None, "next"))
+        if expected_tracks:
+            assert {entry.track.track_id for entry in fresh.deck} == expected_tracks
+            assert fresh.selected_playlist_snapshots[0].playlist_name == (
+                "Renamed Root" if change == "rename root" else "Root"
+            )
+            previous = fresh.deck
+            add_tracks_to_playlist(database, root_id, [added_later])
+            await controller.submit_request(SelectPlaylistRequest(fresh.game_session_id, "sm", root_id))
+            assert fresh.deck is not previous
+            assert {entry.track.track_id for entry in fresh.deck} == expected_tracks | {added_later}
+            delete_playlist(database, root_id)
+        else:
+            assert fresh.deck is None and not fresh.selected_playlist_ids
+        assert get_completed_game_history(database, game_id) == history
+    finally:
+        await controller.stop()
+
 
 @pytest.mark.asyncio
 async def test_retained_playlist_prepares_the_next_lobby_deck_and_ignores_legacy_sqlite_value(

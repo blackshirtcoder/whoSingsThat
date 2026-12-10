@@ -6,6 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
+from sqlite3 import connect as sqlite_connect
 from uuid import UUID, uuid4
 
 import httpx
@@ -26,9 +27,13 @@ from who_sings_that.catalog import (
 from who_sings_that.database import (
     add_tracks_to_playlist,
     create_playlist,
+    create_playlist_with_composition,
+    delete_playlist,
     get_completed_game_history,
+    get_playlist_tracks,
     import_tracks,
     list_completed_games,
+    list_playlists,
 )
 from who_sings_that.domain import (
     DeckSkipReason,
@@ -249,6 +254,7 @@ def _add_secret_playlist(
     server: RunningServer,
     *,
     include_second_track: bool = False,
+    composite: bool = False,
 ) -> str:
     engine = server.app.state.database_engine
     metadata = [
@@ -290,6 +296,10 @@ def _add_secret_playlist(
         playlist.playlist_id,
         [track.track_id for track in tracks],
     )
+    if composite:
+        return create_playlist_with_composition(
+            engine, "Composite Playlist", child_playlist_ids=[playlist.playlist_id],
+        ).playlist.playlist_id
     return playlist.playlist_id
 
 
@@ -403,10 +413,12 @@ async def _start_playing_round(
     *,
     extra_ready: ClientConnection | None = None,
     include_second_track: bool = False,
+    composite: bool = False,
 ) -> tuple[str, list[dict]]:
     playlist_id = _add_secret_playlist(
         server,
         include_second_track=include_second_track,
+        composite=composite,
     )
     assert (await _command(songmaster, "set_audio_preference", {"audio_enabled": True}))["ok"]
     responses = [
@@ -1580,6 +1592,123 @@ async def test_audio_diagnostic_assets_and_safe_playlist_metadata_are_served(
 
 
 @pytest.mark.asyncio
+async def test_composite_discovery_and_selection_isolate_corrupt_roots(
+    running_server: RunningServer, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database = running_server.app.state.database_engine
+    flat = _add_secret_playlist(running_server, include_second_track=True)
+    good, disabled = get_playlist_tracks(database, flat)
+    with database.begin() as connection:
+        connection.exec_driver_sql("UPDATE tracks SET enabled = 0 WHERE track_id = ?", (disabled.track_id,))
+    (ineligible,) = import_tracks(database, [TrackMetadata(
+        relative_path=Path("private/Ineligible Artist - Ineligible Title.mp3"),
+        artist="Ineligible Artist", title="Ineligible Title", duration_seconds=None,
+        file_size_bytes=None, metadata_source=MetadataSource.FILENAME,
+        metadata_status=MetadataStatus.COMPLETE, media_status=MediaStatus.MISSING,
+    )])
+
+    empty = create_playlist(database, "Empty").playlist_id
+
+    def make(name, *, tracks=(), children=()):
+        return create_playlist_with_composition(
+            database, name, track_ids=tracks, child_playlist_ids=children,
+        ).playlist.playlist_id
+
+    left = make("Left", children=[flat, empty])
+    right = make("Right", tracks=[ineligible.track_id], children=[flat])
+    root = make("a Root", tracks=[good.track_id], children=[left, right])
+    empty_composite = make("Empty Composite", children=[empty])
+    cycle_a = make("Cycle A")
+    cycle_b = make("Cycle B", children=[cycle_a])
+    cycle_parent = make("Cycle Parent", children=[cycle_a, root])
+    bad_child = make("Dangling Child")
+    bad_track = make("Dangling Track")
+    bad_parent = make("Dangling Parent", children=[bad_track, root])
+    nonexistent = str(uuid4())
+    with sqlite_connect(database.url.database) as connection:
+        connection.executemany(
+            "INSERT INTO playlist_inclusions VALUES (?, ?)",
+            [(cycle_a, cycle_b), (bad_child, nonexistent)],
+        )
+        connection.execute(
+            "INSERT INTO playlist_tracks VALUES (?, ?)", (bad_track, 99999),
+        )
+
+    def unexpectedly_inspected(*args):
+        pytest.fail("Discovery attempted filesystem or media inspection")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("who_sings_that.application.start_game._validated_music_root", unexpectedly_inspected)
+        patch.setattr("who_sings_that.application.start_game._resolve_candidate", unexpectedly_inspected)
+        async with httpx.AsyncClient(base_url=running_server.http_url) as client:
+            response = await client.get("/api/playlists")
+    assert response.status_code == 200
+    assert response.json() == {
+        "playlists": [
+            {"playlist_id": playlist_id, "name": name, "song_count": count}
+            for playlist_id, name, count in (
+                (root, "a Root", 3), (empty, "Empty", 0),
+                (empty_composite, "Empty Composite", 0), (left, "Left", 2),
+                (right, "Right", 3), (flat, "Secret Playlist", 2),
+            )
+        ],
+        "unavailable_playlists": [
+            {"playlist_id": playlist_id, "name": name, "reason": "playlist_integrity_error"}
+            for playlist_id, name in (
+                (cycle_a, "Cycle A"), (cycle_b, "Cycle B"), (cycle_parent, "Cycle Parent"),
+                (bad_child, "Dangling Child"), (bad_parent, "Dangling Parent"),
+                (bad_track, "Dangling Track"),
+            )
+        ],
+    }
+    assert next(playlist.song_count for playlist in list_playlists(database) if playlist.playlist_id == root) == 1
+
+    host, guest, _, _, game_id = await _create_two_player_game(running_server)
+    controller = running_server.controllers[0]
+    try:
+        assert (await _command(host, "select_playlist", {"playlist_id": root}))["ok"]
+        game = controller.game_engine.active_game
+        assert game is not None and game.deck is not None
+        assert game.selected_playlist_ids == {root}
+        assert game.selected_playlist_snapshots[0].playlist_song_count == 3
+        assert [entry.track.track_id for entry in game.deck] == [good.track_id]
+        prepared = game.deck
+        projection = controller.latest_projection
+        before = deepcopy(game)
+        for corrupt in (cycle_parent, bad_child, bad_parent):
+            failed = await _command(host, "select_playlist", {"playlist_id": corrupt})
+            assert not failed["ok"]
+            assert failed["error"] == {
+                "code": "playlist_integrity_error",
+                "message": "The selected playlist is unavailable because of a playlist integrity problem.",
+            }
+            assert controller.latest_projection is projection
+            assert game == before and game.deck is prepared
+            assert controller.game_engine.state is GameState.LOBBY
+        assert (await _command(host, "start_game"))["ok"]
+        assert game.deck is prepared
+
+        # The previously healthy remembered root now reaches a corrupt cycle.
+        with database.begin() as connection:
+            connection.exec_driver_sql("INSERT INTO playlist_inclusions VALUES (?, ?)", (root, cycle_a))
+        assert (await _command(host, "end_game", {"game_session_id": game_id}))["ok"]
+        assert (await _command(host, "close_game", {"game_session_id": game_id}))["ok"]
+        fresh = await _command(host, "create_game")
+        assert fresh["ok"]
+        game = controller.game_engine.active_game
+        assert game is not None and game.deck is None and not game.selected_playlist_ids
+        # Recovering the persistent graph does not restore the cleared choice.
+        delete_playlist(database, cycle_a)
+        assert (await _command(host, "cancel_game"))["ok"]
+        assert (await _command(host, "create_game"))["ok"]
+        game = controller.game_engine.active_game
+        assert game is not None and game.deck is None
+    finally:
+        await host.close()
+        await guest.close()
+
+
+@pytest.mark.asyncio
 async def test_connection_replacement_revokes_preparation_media(
     running_server: RunningServer,
 ) -> None:
@@ -1884,6 +2013,7 @@ async def test_pre_reveal_payloads_are_secret_and_provisional_score_replaces(
             running_server,
             songmaster,
             include_second_track=True,
+            composite=True,
         )
         songmaster_playing = await _next_state_after(songmaster, state="playing")
         contestant_playing = await _next_state_after(contestant, state="playing")
@@ -2540,10 +2670,12 @@ async def test_completion_lifecycle_over_websocket(
 
         points = 0
         if action == "end_lobby_selected":
-            playlist_id = _add_secret_playlist(running_server)
+            playlist_id = _add_secret_playlist(running_server, composite=True)
             assert (await _command(host, "select_playlist", {"playlist_id": playlist_id}))["ok"]
         if not action.startswith("end_lobby"):
-            round_id, _ = await _start_playing_round(running_server, host)
+            round_id, _ = await _start_playing_round(running_server, host, composite=True)
+            for playlist in list_playlists(database):
+                delete_playlist(database, playlist.playlist_id)
             playing = await _next_state_after(host, state="playing")
             assert "end_game" in playing["payload"]["recipient"]["available_songmaster_operations"]
             assert controller.playback_timeout_active
@@ -2606,6 +2738,8 @@ async def test_completion_lifecycle_over_websocket(
             else:
                 assert not history.deck_entries and not history.selected_playlists
         elif action == "finish_game":
+            assert history.selected_playlists[0].playlist_name == "Composite Playlist"
+            assert history.selected_playlists[0].playlist_song_count == 1
             assert history.deck_entries[0].outcome is HistoricalDeckOutcome.COMPLETED
             assert history.deck_entries[0].awarded_points == points
             assert (await _command(host, "correct_score", selected))["error"]["code"] == "illegal_state"

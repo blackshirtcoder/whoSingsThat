@@ -19,11 +19,11 @@ from who_sings_that.catalog.media_paths import (
     resolve_readable_music_file,
 )
 from who_sings_that.database import (
+    PlaylistGraphIntegrityError,
     PlaylistNotFoundError,
     StoredTrack,
-    get_playlist_by_id,
-    get_playlist_tracks,
     get_track_by_id,
+    resolve_playlist,
 )
 from who_sings_that.domain import (
     EligibilityWarning,
@@ -56,6 +56,14 @@ class SelectedPlaylistNotFoundError(LookupError):
 
     def __init__(self, playlist_id: str):
         super().__init__(f"selected playlist does not exist: {playlist_id}")
+        self.playlist_id = playlist_id
+
+
+class SelectedPlaylistIntegrityError(RuntimeError):
+    """Raised when a selected root depends on corrupt stored membership."""
+
+    def __init__(self, playlist_id: str):
+        super().__init__("The selected playlist is unavailable because of a playlist integrity problem.")
         self.playlist_id = playlist_id
 
 
@@ -143,9 +151,9 @@ def resolve_selected_playlists(
     resolution result is reused for every selected playlist membership.
     """
 
-    root = _validated_music_root(music_root)
     playlist_ids = _validated_playlist_ids(selected_playlist_ids)
     persistent_playlists = _load_playlists(database_engine, playlist_ids)
+    root = _validated_music_root(music_root)
 
     candidate_tracks: dict[int, StoredTrack] = {}
     membership_ids: dict[int, list[str]] = {}
@@ -297,20 +305,21 @@ def _load_playlists(
 ) -> tuple[_PersistentPlaylist, ...]:
     playlists: list[_PersistentPlaylist] = []
     for playlist_id in playlist_ids:
-        playlist = get_playlist_by_id(database_engine, playlist_id)
-        if playlist is None:
-            raise SelectedPlaylistNotFoundError(playlist_id)
         try:
-            tracks = get_playlist_tracks(database_engine, playlist_id)
+            resolved = resolve_playlist(database_engine, playlist_id)
         except PlaylistNotFoundError as error:
             raise SelectedPlaylistNotFoundError(playlist_id) from error
+        except PlaylistGraphIntegrityError as error:
+            raise SelectedPlaylistIntegrityError(playlist_id) from error
+        playlist = resolved.playlist
+        assert playlist is not None
         playlists.append(
             _PersistentPlaylist(
                 playlist_id=playlist.playlist_id,
                 name=playlist.name,
                 created_at=playlist.created_at,
-                song_count=playlist.song_count,
-                tracks=tracks,
+                song_count=resolved.resolved_track_count,
+                tracks=resolved.tracks,
             )
         )
     return tuple(playlists)

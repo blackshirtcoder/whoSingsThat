@@ -40,6 +40,7 @@ from who_sings_that.database import (
     get_playlist_tracks,
     import_tracks,
     list_playlists,
+    list_resolved_playlist_summaries,
     list_tracks,
     resolve_playlist,
     resolve_playlist_draft,
@@ -784,7 +785,7 @@ def test_simultaneous_reciprocal_edits_cannot_both_commit(database: Engine) -> N
         contender.dispose()
 
 
-@pytest.mark.parametrize("operation", ["saved resolution", "draft", "edit state"])
+@pytest.mark.parametrize("operation", ["saved resolution", "draft", "edit state", "discovery"])
 def test_explicit_read_snapshots_survive_interleaved_commit(
     database: Engine, operation: str
 ) -> None:
@@ -806,6 +807,8 @@ def test_explicit_read_snapshots_survive_interleaved_commit(
             )
         if operation == "edit state":
             return get_playlist_edit_state(database, root_id)
+        if operation == "discovery":
+            return list_resolved_playlist_summaries(database)
         return resolve_playlist(database, root_id)
 
     with database.connect() as connection:
@@ -828,7 +831,8 @@ def test_explicit_read_snapshots_survive_interleaved_commit(
     def pause_after_reading_root(
         connection, cursor, statement, parameters, context, many
     ):
-        if "FROM playlists" in statement and parameters == (root_id,):
+        expected_parameters = () if operation == "discovery" else (root_id,)
+        if "FROM playlists" in statement and parameters == expected_parameters:
             assert connection.connection.driver_connection.in_transaction
             root_metadata_read.set()
             assert writer_committed.wait(10)
@@ -855,5 +859,9 @@ def test_explicit_read_snapshots_survive_interleaved_commit(
         resolved_after = resolve_playlist(writer, root_id)
         assert resolved_after.resolved_track_ids == (third,)
         assert resolved_after.tracks[0].title == "Changed"
+        if operation == "discovery":
+            assert [(item.name, item.resolved_track_count) for item in read_snapshot()] == [
+                ("Renamed Child", 1), ("Renamed Root", 1),
+            ]
     finally:
         writer.dispose()

@@ -7,8 +7,8 @@
 This document describes the current web game and its architectural invariants.
 Sections labeled by implementation phase describe facilities that now work
 together. The older Android application is a conceptual predecessor. The
-administrative playlist design in Section 60 is planned work against the
-`master` release baseline `v0.1.0` (`66d77b78331a008988b3b33733267ea382234fa3`).
+playlist design in Section 60 distinguishes implemented persistence and
+gameplay integration from planned administrative features.
 
 ## 1. Product Summary
 
@@ -291,8 +291,8 @@ Curated playlists should not be casually destroyed merely because directories we
 A playlist is a named persistent composition of direct catalog track references
 and live child playlist references. A track or child playlist may belong to any
 number of playlists. Playlist membership does not copy music files. Section 60
-describes composite resolution and editing in the Python database API and the
-planned gameplay integration.
+describes composite resolution and editing in the Python database API and
+their use in gameplay.
 
 SQLite tables:
 
@@ -305,8 +305,8 @@ playlist_inclusions
 
 The Python database API creates, edits, and deletes playlists and manages their
 track membership. The game UI selects an existing playlist. The
-`GET /api/playlists` discovery endpoint reports the number of stored direct
-track members as `song_count`.
+`GET /api/playlists` discovery endpoint reports the number of unique stored
+tracks reachable from each root playlist as `song_count`.
 
 Playlist names use Unicode NFKC normalization and whitespace collapsing,
 preserve display capitalization, and are unique under a Unicode-normalized,
@@ -532,9 +532,10 @@ deck intact.
 
 ## 17. Deck Semantics
 
-The deck is immutable from successful playlist selection onward. Selecting a
-different playlist in `LOBBY` atomically replaces it with a newly shuffled
-pointer-zero deck. Start Game only locks the existing selection and deck.
+The deck is immutable from successful playlist selection onward. An explicit
+selection in `LOBBY` atomically replaces it with a newly shuffled pointer-zero
+deck, including when the Songmaster selects the same root again. Start Game
+locks the existing selection and deck.
 
 The original deck position is permanent.
 
@@ -1766,6 +1767,9 @@ game-local participant IDs. Historical playlist IDs and stable track IDs are
 retained as descriptive references, not foreign keys to mutable catalog rows.
 Artist, title, playlist name, playlist creation time, playlist song count,
 participant name, final rank, and final score are copied into the archive.
+For a composite selection, the archived playlist fields identify the selected
+root and its unique resolved stored track count at selection. The archive
+retains the original deck entries and needs no inclusion graph.
 
 Every original deck position has exactly one historical row with outcome:
 
@@ -2930,13 +2934,13 @@ acknowledgement, Buzz, Reveal, basic score acceptance, End Game, Discard Game,
 Close Game, and a bounded safe event log. It is deliberately not the phone game
 interface.
 
-`GET /api/playlists` is the smallest read-only addition needed to select the
-existing development library without hand-editing an ID. It returns only
-playlist ID, display name, and song count, sorted by the existing database read
-function. It returns no description, tracks, artist/title, catalog paths, deck
-contents, or media authorization. Selection still uses `select_playlist`, Start
-Game still uses the normal persistent-playlist resolver and deck rules, and
-audio still arrives only through C1 capabilities.
+`GET /api/playlists` serves safe playlist discovery metadata for both the
+diagnostic harness and the production game. It reports the playlist ID,
+display name, and unique resolved stored count for healthy roots. The
+diagnostic page displays any unavailable playlists separately. The selected
+playlist display uses the authoritative game snapshot. Playlist selection uses
+`select_playlist`, Start Game locks the prepared deck, and audio arrives
+through C1 capabilities.
 
 ### 54.6 Manual real-media test
 
@@ -3130,7 +3134,7 @@ read-only and does not advance the pointer or add skip records. Previously
 consumed or skipped entries are never revived.
 
 Playlist selection follows the same assessment after it atomically prepares a
-new deck. Persistent resolution, structural media validation, deduplication,
+new deck. Persistent resolution and deduplication, structural media validation,
 shuffle, and eligibility assessment all finish before the prior selection is
 replaced. A construction failure therefore leaves the prior selection and deck
 unchanged. Start Game uses this exact deck without rebuilding or shuffling it.
@@ -3145,10 +3149,11 @@ and allowed Songmaster operations come from the authoritative projection. The
 page does not render browser tokens, connection IDs, the game UUID, protected
 media URLs, deck entries, future answers, or unrevealed song metadata.
 
-The lobby loads and caches the safe `GET /api/playlists` metadata and presents
-a single-selection control only to the Songmaster. Refreshing discovery on
-each opening of the picker is planned in Section 60. Selecting another playlist
-authoritatively replaces the prior prepared deck. Projected selection and
+Controls loads current `GET /api/playlists` metadata whenever the Songmaster
+opens it with playlist selection available. The single-selection control shows
+current catalog counts and the prepared selection has its own summary.
+**Prepare Selected Playlist Again** explicitly replaces the prepared deck from
+the same persistent root when it is still available. Projected selection and
 `selected_playlists` metadata provide the name and song count to every player
 both before and after Start Game. Duplicate local submissions are suppressed,
 and command rejections remain visible without optimistic selection mutation.
@@ -3364,9 +3369,10 @@ clip can be redistributed with the application. Production HTML uses
 
 The Python database API supports immediate reads, recursive resolution, draft
 inspection, and atomic composite editing with cycle prevention and optimistic
-concurrency. Gameplay integration, deletion-impact confirmation, administrative
-HTTP endpoints, and the editor UI remain planned. Existing gameplay contracts,
-including Sections 16–20, 23, 42, and 48, continue to apply.
+concurrency. Gameplay discovery and selection use the shared resolution
+machinery. Deletion-impact confirmation, administrative HTTP endpoints, the
+editor UI, and the resolved-song viewer remain planned. Existing gameplay
+contracts, including Sections 16–20, 23, 42, and 48, continue to apply.
 
 ### 60.1 Composite membership and persistence
 
@@ -3442,35 +3448,47 @@ The composite result exposes `direct_track_count`, `direct_child_playlist_count`
 and `resolved_track_count`. The root and child summaries' existing `song_count`
 field continues to count direct tracks.
 
-With planned gameplay integration, the discovery API's `song_count` will be the
-unique resolved stored count.
-Resolution includes disabled and catalog-ineligible tracks and their stored
-diagnostic status. It performs no filesystem inspection or media validation.
+The discovery API's `song_count` represents the unique resolved stored count.
+`list_resolved_playlist_summaries()` traverses shared descendants with
+request-local memoization and obtains all summaries in one read snapshot.
+The legacy `list_playlists()` summary keeps its direct-track count. Resolved
+stored membership includes disabled and catalog-ineligible tracks and requires
+no filesystem inspection or media validation.
 
 ### 60.3 Gameplay integration
 
-This integration is planned. Current gameplay selection and discovery use
-direct track membership.
-
-The Songmaster selects exactly one root playlist. Read playlist metadata and
-resolved stored membership from a consistent database snapshot, then apply
-the existing structural validation and media inspection before constructing
-the deck. Preserve the existing duration eligibility, effective-offset
-calculation, current media-availability checks, and skip behavior.
+The Songmaster selects exactly one root playlist. `resolve_playlist()` reads
+the root ID, name, and original creation timestamp with the unique resolved
+stored membership in one SQLite read snapshot. The transaction closes before
+filesystem access, structural validation, live media inspection, and deck
+construction. Each unique candidate is inspected at most once. Duration
+eligibility, effective-offset calculation, media-availability checks, and skip
+behavior follow the existing deck rules.
 
 Successful selection prepares an immutable deck and captures its playlist
 snapshot, including the stored membership count at selection. Later edits
 or deletions leave both untouched. Start Game locks the exact prepared deck
 without rebuilding or reshuffling. Subsequent selections and resolution of
 the remembered playlist read current committed membership. Completed-game
-history remains independent of mutable playlists.
+history remains independent of mutable playlists. A corrupt selection returns
+`playlist_integrity_error`, leaves the authoritative state and prepared deck
+intact, and allows the controller to process subsequent commands. An unusable
+remembered root, including a corrupt one, clears the remembered choice.
 
-Refresh discovery every time the Songmaster opens the playlist-selection
-interface through Controls. Refreshing the list leaves the prepared selection
-and deck untouched. Polling and administrative push notifications are
-outside scope. Administrative inspection uses catalog membership only and
-never exposes the actual prepared or shuffled deck. Preserve pre-reveal
-answer secrecy in gameplay.
+Discovery keeps healthy entries in `playlists`, ordered by normalized name
+and then ID, including healthy entries with zero members. If a stored cycle or
+dangling reference affects any root, discovery adds `unavailable_playlists`
+in the same sort order. Each unavailable entry contains its playlist ID, name,
+and the reason code `playlist_integrity_error`. Unavailable entries have no
+count. Public discovery and errors expose only playlist-level data. Gameplay
+projections retain the existing pre-reveal secrecy rules.
+
+Opening applicable Songmaster Controls fetches fresh discovery data. A response
+from an earlier opening or authority context is ignored. On request failure,
+Controls shows the error and reopening retries the request. Discovery refresh
+leaves the prepared selection and deck intact even if the root was renamed or
+deleted. A new deck requires an explicit selection. Discovery uses neither
+polling nor administrative push notifications.
 
 ### 60.4 Playlist management and editor
 
@@ -3633,7 +3651,7 @@ visualization comes later.
 3. Implement shared recursive resolution and atomic create/edit, including
    cycle prevention, draft resolution, provenance, and concurrency safeguards
    (complete).
-4. Integrate composite resolution with gameplay discovery and selection.
+4. Integrate composite resolution with gameplay discovery and selection (complete).
 5. Implement transactional deletion-impact analysis and confirmation.
 6. Expose administrative HTTP APIs.
 7. Build playlist management and the editor in manageable increments.
@@ -3652,16 +3670,35 @@ inclusion after the winning commit. WAL tests interleave a reader with
 independent commits and verify that saved resolution, draft resolution, and
 edit-state reads each return one consistent snapshot.
 
+Gameplay tests cover discovery snapshot consistency, diamonds and overlaps,
+stored counts independent of eligibility, isolated corruption, and continued
+controller operation after rejection. Selection tests cover the transaction
+boundary before media inspection, deck immutability across root and nested
+edits or deletions, Start Game using the prepared deck, and explicit and
+remembered selection from committed membership. Transport and history tests
+cover answer secrecy, scored completion, and archival after playlist edits or
+deletions, including games ended in the lobby. Firefox regressions cover
+discovery refresh, stale responses, request failure and recovery, and explicit
+reselection. The live lifecycle fixture verifies refresh against committed
+playlist changes and plays the previously prepared composite deck. These
+automated checks are separate from physical acceptance.
+
+Physical acceptance completed successfully on 2026-12-09 using an isolated
+copy of the development database upgraded to revision 0008. A four-playlist
+diamond fixture verified recursive membership, deduplication, discovery
+counts, live constituent editing, discovery refresh on reopening Controls,
+and explicit same-playlist reselection. After preparing a four-song deck,
+a constituent was edited to reduce resolved membership to three songs.
+Start Game retained the original four-song deck. All four songs played
+exactly once, followed by natural deck exhaustion. Browser reconnection
+also preserved the prepared selection. No corrective code changes were
+required, and the regular development database remained untouched.
+
 Planned verification covers:
 
 - Deletion impact with overlapping paths and zero-loss ancestors, stale
   confirmations with changed identities, names or relationships, and changed
   lost-track sets with unchanged counts.
-- Discovery refresh and count semantics, immutable pre-start deck and
-  playlist snapshot across administrative edits or deletions, Start Game
-  using the exact prepared deck, remembered-playlist resolution from committed
-  state, and preservation of eligibility, skips, secrecy, and completed
-  history.
 - Editor navigation and multi-selection, filter precedence and invalid
   expressions, path-component matching, bulk actions, and restoration of
   editor state after draft inspection.
