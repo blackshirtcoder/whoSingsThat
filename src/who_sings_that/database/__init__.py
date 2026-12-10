@@ -35,6 +35,13 @@ from .playlist_composition import (
     resolve_playlist_draft,
     save_playlist_composition,
 )
+from .playlist_deletion import (
+    AffectedPlaylist,
+    PlaylistDeletionConflictError,
+    PlaylistDeletionImpact,
+    delete_playlist_if_confirmed,
+    preview_playlist_deletion,
+)
 from .playlists import (
     DuplicatePlaylistNameError,
     InvalidPlaylistNameError,
@@ -56,6 +63,7 @@ from .playlists import (
 )
 
 __all__ = [
+    "AffectedPlaylist",
     "CompletedGameHistoryConflictError",
     "CompletedGameHistoryError",
     "CompletedGameHistoryPersistenceError",
@@ -64,6 +72,8 @@ __all__ = [
     "DuplicateTrackPathError",
     "InvalidPlaylistNameError",
     "PlaylistCycleError",
+    "PlaylistDeletionConflictError",
+    "PlaylistDeletionImpact",
     "PlaylistEditConflictError",
     "PlaylistEditState",
     "PlaylistGraphIntegrityError",
@@ -80,6 +90,7 @@ __all__ = [
     "create_playlist_with_composition",
     "create_sqlite_engine",
     "delete_playlist",
+    "delete_playlist_if_confirmed",
     "get_completed_game_history",
     "get_playlist_by_id",
     "get_playlist_children",
@@ -95,6 +106,7 @@ __all__ = [
     "list_tracks",
     "normalize_playlist_name",
     "playlist_name_uniqueness_key",
+    "preview_playlist_deletion",
     "remove_tracks_from_playlist",
     "resolve_playlist",
     "resolve_playlist_draft",

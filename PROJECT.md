@@ -3370,8 +3370,9 @@ clip can be redistributed with the application. Production HTML uses
 The Python database API supports immediate reads, recursive resolution, draft
 inspection, and atomic composite editing with cycle prevention and optimistic
 concurrency. Gameplay discovery and selection use the shared resolution
-machinery. Deletion-impact confirmation, administrative HTTP endpoints, the
-editor UI, and the resolved-song viewer remain planned. Existing gameplay
+machinery. The Python API also supports deletion-impact previews and
+conditional deletion. Administrative HTTP endpoints, the confirmation dialog,
+the editor UI, and the resolved-song viewer remain planned. Existing gameplay
 contracts, including Sections 16–20, 23, 42, and 48, continue to apply.
 
 ### 60.1 Composite membership and persistence
@@ -3609,21 +3610,61 @@ draft for **Save As**. Automatic merging is outside scope.
 
 ### 60.6 Playlist deletion
 
-Allow deletion of a referenced playlist after explicit confirmation. Show the
-target and its unique resolved song count. List every direct and indirect
-ancestor affected, including those that lose zero tracks. Compute each
-ancestor's loss as the set difference between its resolved track IDs before
-and after the proposed deletion. Account for overlapping direct membership
-and alternative inclusion paths.
+Deleting a playlist removes its row, its direct track memberships, and its
+incoming and outgoing playlist inclusions through SQLite foreign-key
+cascades enabled by `create_sqlite_engine()`. Other playlists, their remaining
+live references and direct memberships, catalog tracks, physical media,
+prepared decks, selected-playlist snapshots, and completed history are preserved.
 
-Explain that incoming references are removed and all other playlist entities
-and music files are preserved. Release the preview transaction before
-awaiting confirmation. Within the eventual write transaction, recompute the
-impact and require fresh confirmation if the target or affected identities
-or names, relevant dependency relationships, or actual lost-track sets have
-changed. Equal loss counts alone do not establish that the impact is
-unchanged. Commit the target deletion and reference removals atomically.
-Prepared decks, their playlist snapshots, and completed history are preserved.
+`preview_playlist_deletion(engine, playlist_id)` returns a detached
+`PlaylistDeletionImpact` with the target ID, display name, unique resolved
+stored track count, affected playlists, and confirmation fingerprint. Each
+ancestor appears once in playlist ID order, even if it reaches the target
+through multiple paths. An `AffectedPlaylist` records the ancestor ID and
+name, whether it directly references the target, its resolved counts before
+and after deletion, and its sorted unique lost-track IDs and derived loss
+count. Zero-loss ancestors are included because their dependency graph changes.
+
+The preview discovers incoming ancestors and their reachable dependencies in
+one explicit SQLite `BEGIN` read snapshot. It uses the shared, iterative
+stored-membership resolver and request-local memoization used by discovery.
+For each ancestor, the resolver compares membership in the stored graph with
+membership in an in-memory graph that omits the target and its incident
+inclusions. Lost tracks are the before set minus the after set by stable track
+ID, accounting for direct overlaps and surviving alternative paths. Stored
+membership includes disabled and catalog-ineligible tracks. The preview
+performs no writes and closes its transaction before returning.
+
+The fingerprint is SHA-256 over a canonical JSON representation of the target
+ID, display name, and sorted resolved track IDs, each affected ancestor's ID,
+display name, direct-reference flag, before and after counts, and sorted
+lost-track IDs, plus sorted parent/child pairs for every inclusion reachable
+from the target or an affected ancestor. Target track IDs bind the displayed
+count to the underlying membership. Ancestor loss IDs distinguish changes
+with equal counts. Inclusion pairs bind the paths through the target and
+through surviving alternatives, including changes that leave membership
+counts unchanged. Playlist and track IDs determine order. Descriptions,
+names of playlists outside the affected list and target, track metadata and
+eligibility, and edits outside that graph do not affect confirmation unless
+they change one of the included facts.
+
+`delete_playlist_if_confirmed(engine, playlist_id, confirmed_fingerprint=...)`
+acquires SQLite writer intent with `BEGIN IMMEDIATE` before reading the target
+or recomputing impact. It compares the confirmation and, on a match, deletes
+the target and commits the cascades in the same transaction. A mismatch raises
+`PlaylistDeletionConflictError` with `current_impact` and its fingerprint.
+The future dialog must show the current impact and obtain fresh confirmation.
+Another change yields another conflict. A missing target ID raises
+`PlaylistNotFoundError`, even when a new playlist has the same name.
+
+Both operations raise `PlaylistGraphIntegrityError` if a cycle or dangling
+reference prevents accurate impact analysis. Unrelated corrupt graph
+components remain outside the analysis. Failed deletion attempts roll back.
+Neither operation touches the filesystem or live gameplay state. The legacy
+`delete_playlist()` remains an unconditional primitive for internal
+maintenance and tests. Operator-confirmed deletion must use the conditional
+operation. Administrative endpoints and the confirmation dialog are future
+work, with no transaction spanning operator review.
 
 ### 60.7 Resolved-song viewer
 
@@ -3652,7 +3693,7 @@ visualization comes later.
    cycle prevention, draft resolution, provenance, and concurrency safeguards
    (complete).
 4. Integrate composite resolution with gameplay discovery and selection (complete).
-5. Implement transactional deletion-impact analysis and confirmation.
+5. Implement transactional deletion-impact analysis and confirmation (complete).
 6. Expose administrative HTTP APIs.
 7. Build playlist management and the editor in manageable increments.
 8. Implement resolved-song inspection.
@@ -3694,11 +3735,21 @@ exactly once, followed by natural deck exhaustion. Browser reconnection
 also preserved the prepared selection. No corrective code changes were
 required, and the regular development database remained untouched.
 
+Deletion tests use isolated databases and cover read-only previews, deep
+ancestry, diamonds, overlapping paths, zero-loss ancestors, and stored
+membership independent of eligibility. They verify order-independent
+fingerprints, changed names and dependency paths, equal-count track
+substitutions, repeated conflicts and reconfirmation, missing targets, local
+corruption failures, exact cascade scope, and rollback after the delete runs.
+Independent connections interleave a WAL preview with a committed edit and
+verify writer exclusion during recomputation and after confirmation validation.
+A competing edit committed before the conditional write acquires writer intent
+produces a stale-confirmation conflict. Gameplay and archive regressions use
+conditional deletion for prepared root and constituent deletions and verify
+Start Game, explicit reselection, media preservation, and completed history.
+
 Planned verification covers:
 
-- Deletion impact with overlapping paths and zero-loss ancestors, stale
-  confirmations with changed identities, names or relationships, and changed
-  lost-track sets with unchanged counts.
 - Editor navigation and multi-selection, filter precedence and invalid
   expressions, path-component matching, bulk actions, and restoration of
   editor state after draft inspection.

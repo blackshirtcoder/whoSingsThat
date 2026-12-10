@@ -11,6 +11,7 @@ from uuid import uuid4
 from sqlalchemy import Engine, and_, delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import CTE
 
 from .catalog import StoredTrack, _stored_track_from_row
@@ -150,16 +151,7 @@ def list_resolved_playlist_summaries(engine: Engine) -> tuple[ResolvedPlaylistSu
             if parent in graph:
                 graph[parent].append(child)
 
-        direct: dict[str, set[int]] = {row.playlist_id: set() for row in playlists}
-        invalid: set[str] = set()
-        for playlist_id, track_id, stored_id in session.execute(
-            select(PlaylistTrackRow.playlist_id, PlaylistTrackRow.track_id, TrackRow.track_id)
-            .outerjoin(TrackRow, TrackRow.track_id == PlaylistTrackRow.track_id)
-        ):
-            if playlist_id in direct:
-                direct[playlist_id].add(track_id)
-                if stored_id is None:
-                    invalid.add(playlist_id)
+        direct = _read_direct_memberships(session, graph)
 
         # Reuse completed subgraphs across roots. None propagates a dangling
         # catalog reference to all of its ancestors without inventing a count.
@@ -168,19 +160,10 @@ def list_resolved_playlist_summaries(engine: Engine) -> tuple[ResolvedPlaylistSu
         for row in playlists:
             root_id = row.playlist_id
             try:
-                for node in _children_first(graph, root_id, proposed=False, completed=resolved):
-                    assert node is not None
-                    tracks = direct[node]
-                    for child in graph[node]:
-                        inherited = resolved[child]
-                        if inherited is None:
-                            invalid.add(node)
-                        else:
-                            tracks.update(inherited)
-                    resolved[node] = None if node in invalid else tracks
+                membership = _resolve_stored_membership(graph, direct, resolved, root_id)
             except PlaylistGraphIntegrityError:
                 resolved[root_id] = None
-            membership = resolved[root_id]
+                membership = None
             summaries.append(ResolvedPlaylistSummary(
                 root_id, row.name, len(membership) if membership is not None else None
             ))
@@ -314,15 +297,9 @@ def _reachable_graph(
         proposed_ids = func.json_each(dumps(proposed_children)).table_valued("value")
         seed = seed.where(PlaylistRow.playlist_id.in_(select(proposed_ids.c.value)))
 
-    reachable = seed.cte("reachable_playlists", recursive=True)
-    edge = reachable.c.playlist_id == PlaylistInclusionRow.parent_playlist_id
-    if proposed_children is not None and root_id is not None:
-        edge = and_(edge, PlaylistInclusionRow.parent_playlist_id != root_id)
-    # UNION visits each identity once and terminates even with a corrupt cycle.
-    # The traversal below distinguishes cycles from valid shared descendants.
-    reachable = reachable.union(
-        select(PlaylistInclusionRow.child_playlist_id).join(reachable, edge)
-    )
+    excluded_parent = root_id if proposed_children is not None else None
+    reachable = _descendant_ids(seed.cte("reachable_playlists", recursive=True), excluded_parent)
+    edge = _descendant_edge(reachable, excluded_parent)
 
     query = (
         select(
@@ -350,6 +327,22 @@ def _reachable_graph(
                 raise PlaylistNotFoundError(child)
         graph[root_id] = list(proposed_children)
     return reachable, graph
+
+
+def _descendant_ids(seed: CTE, excluded_parent: str | None = None) -> CTE:
+    # UNION visits each identity once and terminates even with a corrupt cycle.
+    return seed.union(
+        select(PlaylistInclusionRow.child_playlist_id).join(
+            seed, _descendant_edge(seed, excluded_parent)
+        )
+    )
+
+
+def _descendant_edge(reachable: CTE, excluded_parent: str | None) -> ColumnElement[bool]:
+    edge = reachable.c.playlist_id == PlaylistInclusionRow.parent_playlist_id
+    if excluded_parent is not None:
+        return and_(edge, PlaylistInclusionRow.parent_playlist_id != excluded_parent)
+    return edge
 
 
 def _children_first(
@@ -391,6 +384,54 @@ def _children_first(
             active.add(child)
             stack.append((child, iter(graph[child])))
     return order
+
+
+def _read_direct_memberships(
+    session: Session, playlist_ids: Iterable[str | None], reachable: CTE | None = None
+) -> dict[str, set[int] | None]:
+    """Read direct track IDs, marking playlists with dangling catalog references."""
+
+    query = select(
+        PlaylistTrackRow.playlist_id, PlaylistTrackRow.track_id, TrackRow.track_id
+    ).outerjoin(TrackRow, TrackRow.track_id == PlaylistTrackRow.track_id)
+    if reachable is not None:
+        query = query.join(reachable, reachable.c.playlist_id == PlaylistTrackRow.playlist_id)
+    direct: dict[str, set[int] | None] = {
+        playlist_id: set() for playlist_id in playlist_ids if playlist_id is not None
+    }
+    for playlist_id, track_id, stored_id in session.execute(query):
+        if (tracks := direct.get(playlist_id)) is not None:
+            if stored_id is None:
+                direct[playlist_id] = None
+            else:
+                tracks.add(track_id)
+    return direct
+
+
+def _resolve_stored_membership(
+    graph: dict[str | None, list[str]],
+    direct: dict[str, set[int] | None],
+    resolved: dict[str | None, set[int] | None],
+    root_id: str,
+) -> set[int]:
+    """Resolve stored track IDs with request-local memoization shared across roots."""
+
+    for node in _children_first(graph, root_id, proposed=False, completed=resolved):
+        assert node is not None
+        tracks = direct[node]
+        if tracks is not None:
+            tracks = tracks.copy()
+            for child in graph[node]:
+                inherited = resolved[child]
+                if inherited is None:
+                    tracks = None
+                    break
+                tracks.update(inherited)
+        resolved[node] = tracks
+    membership = resolved[root_id]
+    if membership is None:
+        raise PlaylistGraphIntegrityError(root_id, "unresolvable stored track membership")
+    return membership
 
 
 def _resolve(

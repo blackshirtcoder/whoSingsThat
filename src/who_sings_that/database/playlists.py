@@ -253,13 +253,18 @@ def update_playlist(
 
 
 def delete_playlist(engine: Engine, playlist_id: str) -> None:
-    """Delete a playlist; database cascading removes only its memberships."""
+    """Delete a playlist unconditionally for internal maintenance or tests.
+
+    Operator-confirmed administrative deletion must use delete_playlist_if_confirmed().
+    """
 
     with Session(engine) as session, session.begin():
-        row = session.get(PlaylistRow, playlist_id)
-        if row is None:
-            raise PlaylistNotFoundError(playlist_id)
-        session.delete(row)
+        _delete_playlist_row(session, _require_playlist(session, playlist_id))
+
+
+def _delete_playlist_row(session: Session, row: PlaylistRow) -> None:
+    # SQLite cascades remove direct track memberships and both directions of inclusion.
+    session.delete(row)
 
 
 def add_tracks_to_playlist(

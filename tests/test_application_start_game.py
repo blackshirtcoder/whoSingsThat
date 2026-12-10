@@ -36,11 +36,13 @@ from who_sings_that.database import (
     create_playlist_with_composition,
     create_sqlite_engine,
     delete_playlist,
+    delete_playlist_if_confirmed,
     get_completed_game_history,
     get_playlist_tracks,
     import_tracks,
     list_playlists,
     list_tracks,
+    preview_playlist_deletion,
     save_playlist_composition,
     update_playlist,
     upgrade_database,
@@ -566,6 +568,12 @@ async def test_composite_lobby_deck_and_history_survive_playlist_changes(
     calls = []
     shuffles = []
 
+    def confirm_deletion(playlist_id: str) -> None:
+        impact = preview_playlist_deletion(database, playlist_id)
+        delete_playlist_if_confirmed(
+            database, playlist_id, confirmed_fingerprint=impact.fingerprint
+        )
+
     def reverse(values):
         shuffles.append(tuple(track.track_id for track in values))
         values.reverse()
@@ -602,12 +610,13 @@ async def test_composite_lobby_deck_and_history_survive_playlist_changes(
         elif change == "rename root":
             update_playlist(database, root_id, name="Renamed Root")
         elif change == "delete child":
-            delete_playlist(database, child.playlist.playlist_id)
+            confirm_deletion(child.playlist.playlist_id)
             expected_tracks = {first}
         else:
-            delete_playlist(database, root_id)
+            confirm_deletion(root_id)
             expected_tracks = set()
 
+        assert all((music_root / path).is_file() for path in durations)
         assert controller.game_engine.state is GameState.LOBBY
         assert game == before
         assert game.deck is prepared
@@ -644,9 +653,13 @@ async def test_composite_lobby_deck_and_history_survive_playlist_changes(
             await controller.submit_request(SelectPlaylistRequest(fresh.game_session_id, "sm", root_id))
             assert fresh.deck is not previous
             assert {entry.track.track_id for entry in fresh.deck} == expected_tracks | {added_later}
-            delete_playlist(database, root_id)
+            confirm_deletion(root_id)
         else:
             assert fresh.deck is None and not fresh.selected_playlist_ids
+            with pytest.raises(SelectedPlaylistNotFoundError):
+                await controller.submit_request(
+                    SelectPlaylistRequest(fresh.game_session_id, "sm", root_id)
+                )
         assert get_completed_game_history(database, game_id) == history
     finally:
         await controller.stop()
