@@ -3378,8 +3378,9 @@ deletion-impact preview, conditional deletion, and stored catalog retrieval.
 Increment 6A implements the playlist listing, empty-playlist creation, and
 deletion confirmation in the administrative browser interface. Increment 6B
 implements the composition editor and membership history. Increment 6C adds
-Source Songs filtering, selection, sorting, and grouped additions. The
-resolved-song viewer remains planned.
+Source Songs filtering, selection, sorting, and grouped additions. Increment 6D
+adds hierarchical Source Playlists browsing, live playlist inclusion, and
+recursive direct-song copying. The resolved-song viewer remains planned.
 Existing gameplay contracts, including Sections 16–20, 23, 42, and 48,
 continue to apply.
 
@@ -3506,9 +3507,9 @@ Increment 6B moves creation into the two-panel editor and adds editing and
 Save As. Section 60.11 describes what is implemented. The subsections below
 also describe planned capabilities for subsequent increments.
 
-Use a desktop two-panel editor with the source on the left and destination on
-the right. Once additional source views exist, preserve each view's browsing
-position and applicable filters when switching views. Playlist operations
+The desktop editor places Source on the left and Destination on the right.
+Each Source mode preserves its browsing position and applicable filters
+when switching modes. Playlist operations
 change references and metadata only. They never copy or delete physical
 music files.
 
@@ -3520,24 +3521,10 @@ with provenance visualization.
 
 #### Source Playlists view
 
-At the root, show every defined playlist. Opening one shows its immediate
-child playlists and direct songs. Child playlists can be opened recursively.
-Provide clickable breadcrumbs including the root, Up navigation, sortable
-columns, and conventional desktop selection that operates independently of
-opening. The breadcrumb represents the navigation route through the graph.
-
-Support mixed selections of songs and playlists, **Select All**, and
-**Add Selected Items**. Show playlist rows before song rows where appropriate.
-Select All covers only the currently displayed immediate members. Adding a
-selected playlist creates a live reference. Adding a selected song creates a
-direct track reference regardless of its location in the browser. Omit
-filtering controls from the initial Playlists view.
-
-Provide a way to browse and copy all recursively resolved songs from a source
-playlist into the destination as direct track references. This operation adds
-no playlist reference. Ordinary addition and removal cover replacement of a
-live reference with its current songs without a dedicated destination Expand,
-Flatten, or Convert operation.
+Section 60.13 documents the implemented saved playlist browser, including
+mixed selection, live playlist references, and recursive direct-song copying.
+Ordinary addition and removal can replace a live reference with its current
+songs using separate membership operations.
 
 #### Destination panel and saving
 
@@ -3694,10 +3681,12 @@ visualization comes later.
 7. Build playlist management (Increment 6A, implemented) and the two-panel
    composition editor foundation (Increment 6B, implemented).
 8. Add Source Songs filtering, selection, sorting, and bulk additions
-   (Increment 6C, all seven functional acceptance phases passed on 2026-12-10.
-   The v8 sortable headings and v9 alphabetical collation were physically
-   accepted. Final physical review of v10 search and help is pending).
-9. Implement Source Playlists navigation and advanced Destination controls.
+   (Increment 6C, all seven functional acceptance phases, including the v10
+   refinements, passed physical review on 2026-12-10).
+9. Implement Source Playlists navigation and working-composition additions
+   (Increment 6D, all eight functional acceptance phases passed on
+   2026-12-10. Final physical review of the v12 refinements is pending).
+   Advanced Destination controls remain planned.
 10. Implement resolved-song inspection.
 11. Add membership provenance visualization.
 12. Implement Administrative Song Preview as a separate increment after
@@ -3967,6 +3956,12 @@ opens the impact dialog and uses the ordinary gold style. Red button styling
 is reserved for enabled final destructive confirmations, including deletion
 and the editor's confirmed overwrite or discard of unsaved changes.
 
+Source mode selectors use the administrative navigation style on a light
+workspace. Dark text, a gold underline on the active mode, a subtle hover
+fill, and the standard blue keyboard-focus outline identify these selectors.
+The breadcrumb trail uses unboxed navigation links and a bold current
+location. The Up arrow and Refresh Source remain gold action buttons.
+
 Sortable table headings use the typography, background, and alignment of
 ordinary table headings. The heading contains a native button with no
 individual border or gold fill, subtle row-hover feedback, and the standard
@@ -4182,7 +4177,7 @@ editor entry and retries a failed load. Filtering, sorting, and selection
 use the loaded records and preserve exact track IDs, including SQLite IDs
 outside JavaScript's safe integer range. Disabled tracks and tracks with
 catalog problems remain available. The editor neither inspects files nor
-applies gameplay eligibility. The administrative assets use query version 10.
+applies gameplay eligibility. Increment 6C finished with administrative asset version 10.
 
 **Artist**, **Title**, **Directory**, and **Membership** combine with AND.
 **Clear Filters** restores the all-catalog view while retaining the sort
@@ -4363,9 +4358,164 @@ functional regression checks completed successfully on 2026-12-10.
 The temporary acceptance database was removed, and the regular development
 database remained untouched.
 
-Hierarchical Source Playlists browsing and child addition, advanced
-Destination filters and removal, resolved-song inspection, provenance
-visualization, and Administrative Song Preview remain planned.
+### 60.13 Hierarchical Source Playlists (Increment 6D)
+
+The Source mode selector switches between **Songs** and **Playlists**.
+Songs is the initial view in each editor session. The modes preserve their own
+sort settings, selection identities and range anchors, and scroll positions.
+Songs retains Artist and Title expressions, Directory and Membership choices,
+and Search help state. Playlists retains its route and remembers selections
+and scroll by breadcrumb path. Returning to a location reconciles selection
+with its currently displayed IDs. A shared descendant can have different
+saved browser selections under different parents.
+
+The **Playlists** root lists every saved playlist, including roots with
+integrity errors. Opening a playlist shows its immediate child playlists with
+folder indicators, followed by its direct songs with music indicators.
+Playlist names use the administrative case- and accent-insensitive collation
+with an ID tiebreaker. Song rows have sortable Artist, Title, and numeric
+Length columns. Double-click or Enter opens a playlist row. An ordinary
+double-click first replaces the selection with that row. Returning to the
+previous location restores the selection as it stood at navigation.
+Double-clicking a song adds only that song directly. Management table
+double-click continues to open the editor.
+
+Pointer and keyboard selection follow the Source Songs range and toggle
+conventions and can span both row types. Ctrl+A in the grid selects all
+immediate displayed rows. Selection identities distinguish playlist IDs from
+exact catalog track IDs. The pane shows the immediate item count, the selected
+playlist and song counts, and the current saved playlist's unique resolved
+song count when available. Navigation, sorting, filtering, selection, and mode
+switching leave the working composition, dirty state, and history untouched.
+
+#### Navigation trail and overflow
+
+Playlists uses a single horizontal breadcrumb trail with slash separators.
+The current location appears in bold. Ancestors and retained descendants
+are links. The gold arrow labeled **Up one level** goes to the actual
+parent along the current path and is disabled at the Playlists root.
+
+Caja-style navigation keeps the previously visited suffix when the operator
+uses Up or clicks an ancestor. The operator can click a retained descendant
+to return directly through that path. Reopening the next playlist already
+in the trail keeps the rest of the suffix. Opening a different branch
+replaces the suffix beyond the current location. Switching Source modes
+preserves both the retained trail and the current position.
+
+When the trail overflows, the left and right chevrons scroll the breadcrumb
+viewport, with each chevron disabled at its corresponding boundary.
+Native horizontal scrolling remains available. Navigation and resizing
+bring the current location into view. The Up arrow and Refresh Source sit
+outside the scrolling area.
+
+#### Saved reads and recovery
+
+The browser uses the playlist listing for names and integrity summaries, the
+saved edit state for immediate membership, and the saved resolved response for
+the copy action. Song metadata comes from the catalog loaded on editor entry.
+While browsing the Destination's saved identity, a notice directs the operator
+to Destination for working changes. Source reads have independent lifetimes
+from draft resolution. Every navigation gets a fresh request identity.
+Responses for earlier locations, hidden Source Playlists views, or closed
+editors are ignored.
+
+Before returning to a retained descendant, the browser reads saved edit
+states along the path and checks each required direct inclusion. Each read
+is a separate server snapshot. The browser checks only the selected route
+and uses the final edit-state response for the target source location's
+immediate rows. A missing inclusion or a playlist-not-found response
+trims the invalid suffix and leaves the current location in place when
+it is still valid. Otherwise, the browser returns to the deepest verified
+ancestor. A network or other read failure preserves the trail for retry.
+A newer navigation, refresh, or mode change invalidates pending path checks.
+
+Immediate and recursive reads run independently. A corrupt playlist can
+still show its saved direct references. Missing catalog metadata is labeled
+with the track ID. An unavailable playlist or failed read shows recovery
+guidance. **Refresh Source** retries the current location and refreshes the
+playlist listing. **Up** and breadcrumbs remain usable while reads are pending
+or failed. The copy action stays disabled until the current location and saved
+resolution are ready, and for an empty resolved set. The resolved count and
+copy use the same saved resolution response. The listing, immediate state, and
+resolution are separate server read snapshots. Refresh Source can retrieve
+changes saved since the latest read.
+
+#### Working membership and history
+
+**Add Selected** adds child playlists as live references and songs as direct
+members. Mixed selection is applied together. **Add All Resolved Songs**
+copies the recursively resolved unique song IDs from the current saved
+playlist as direct members and preserves the existing child references.
+Inherited songs can be added directly. The addition feedback identifies
+duplicates already directly included.
+
+The editor submits the whole proposed membership to the existing draft
+resolution endpoint before applying new child references. It also validates a
+changing mixed addition with selected child references and additions of
+individual songs with unavailable catalog records. Self-inclusion, indirect
+cycles, missing references, and reachable corruption reject the whole
+proposal. Composition edits, Save and Save As, and history actions are
+guarded during validation. A successful validation response supplies the
+new draft count and membership data. Save performs its own transactional
+validation against current committed descendants and retains the existing
+optimistic conflict workflow.
+
+A rejected direct self-inclusion displays **A playlist cannot include itself.
+No selected items were added.** The client recognizes this case from the
+two equal Destination IDs in the structured cycle path. Indirect rejection
+displays **Adding the selected playlist would create a circular reference.
+No selected items were added.** Multiple selected playlist references use
+the plural. The server's diagnostic path appears on a separate line in the
+same ERROR box.
+
+Membership-changing additions each create one entry in the 50-operation
+history. A redundant addition preserves Redo and avoids a draft-resolution
+request. Undo and Redo restore both recorded direct ID sets. Recorded copied
+song identities are restored independently of later source changes. Recorded
+child reference IDs keep their live behavior. Save and Save As remain the
+persistence boundaries.
+
+#### Verification and physical acceptance
+
+All eight Increment 6D physical functional acceptance phases passed on
+2026-12-10. The operator verified hierarchical navigation through both
+parents of a shared descendant, independent Source mode state, mixed
+selection, live inclusion, recursive direct-song copying, atomic cycle
+rejection, grouped history, and persistence. After editing a source playlist,
+the operator confirmed that the Destination's live contribution followed
+the saved source changes while its copied direct song membership stayed
+fixed. Ordinary double-click and selection restoration were also accepted.
+
+The administrative assets now use query version 12. JavaScript tests cover
+retained edge checks, deleted playlists, transient failures, obsolete reads,
+and structured cycle messages alongside the existing selection and history
+coverage. The administrative Firefox suite exercises selector styling and
+keyboard use, breadcrumb overflow and resizing, navigation in both trail
+directions, branch replacement, mode restoration, concurrent edits and
+deletion, stale responses, and atomic cycle rejection. Existing coverage
+includes a 4,100-song recursive copy through Save. Layout checks include
+1280×800, 1920×1080, 2560×1440, and 600×640. The v11 regression record was
+741 Python tests, 13 JavaScript files, Ruff, the whitespace check, and all
+three established Firefox suites. The v11 4,100-song recursive copy took
+90 ms in its synchronous click handler and 270 ms through two animation
+frames with the saved resolution already loaded. The test verified the
+complete copied ID set after Save. For v12, the complete administrative
+Firefox suite, all 13 JavaScript test files, the Python administrative
+asset smoke test, Ruff, and the whitespace check passed. The browser suite
+used a temporary RAM-backed database.
+
+Final physical acceptance of the v12 navigation and message refinements
+completed successfully on 2026-12-10. The operator accepted the underlined
+Source mode selectors, text-and-slash breadcrumbs, Up arrow control,
+overflow chevrons, retained horizontal scrolling, and Caja-style retained
+breadcrumb trails. Navigation and mode-state preservation worked as
+intended. Both revised cycle error messages were physically verified,
+with no changes to the working composition or membership history.
+The temporary acceptance database was removed, and the regular development
+database remained untouched.
+
+Advanced Destination filters and removal, resolved-song inspection,
+provenance visualization, and Administrative Song Preview remain planned.
 
 ### Deferred player-facing button-style harmonization
 

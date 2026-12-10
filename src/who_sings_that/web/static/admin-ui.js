@@ -1,4 +1,4 @@
-import { adminRequest, AdminApiError } from "./admin-api.js?v=10";
+import { adminRequest, AdminApiError } from "./admin-api.js?v=12";
 
 export const byId = (id) => document.getElementById(id);
 export const count = (value) => Number.isInteger(value) && value >= 0;
@@ -21,6 +21,32 @@ export function cell(row, value, { heading = false, numeric = false } = {}) {
 }
 
 export const playlistPath = (id) => `/playlists/${encodeURIComponent(id)}`;
+
+export const compositionRequest = (path, options) => adminRequest(path, { ...options, exactTrackIds: true });
+export const trackId = (id) => (typeof id === "bigint" || Number.isSafeInteger(id)) && id > 0;
+export const childId = (id) => typeof id === "string" && id.length > 0;
+
+export function validateEditState(state, id) {
+  const playlist = state?.playlist;
+  requireResponse(validPlaylist(playlist)
+    && (id === null || playlist.playlist_id === id)
+    && (playlist.description === null || typeof playlist.description === "string")
+    && typeof playlist.created_at === "string"
+    && typeof state.fingerprint === "string" && state.fingerprint.length > 0
+    && Array.isArray(state.direct_track_ids) && state.direct_track_ids.every(trackId)
+    && Array.isArray(state.direct_child_playlist_ids) && state.direct_child_playlist_ids.every(childId));
+  return state;
+}
+
+export async function readCompositionResolution(path, options) {
+  const result = await compositionRequest(path, options);
+  requireResponse(count(result.resolved_track_count) && Array.isArray(result.tracks)
+    && result.tracks.length === result.resolved_track_count
+    && result.tracks.every((entry) => trackId(entry?.track?.track_id)
+      && Array.isArray(entry.inherited_from_child_ids)
+      && entry.inherited_from_child_ids.every(childId)));
+  return result;
+}
 
 export async function readPlaylists() {
   const result = await adminRequest("/playlists");
@@ -53,5 +79,80 @@ export function bindRowSelection(body, select) {
     }
     event.preventDefault();
     if (next) select(next);
+  });
+}
+
+export const songColumns = [["artist", "Artist"], ["title", "Title"], ["duration_seconds", "Length"]];
+
+export function sortableHeadings(row, columns, onSort) {
+  return columns.map(([key, label]) => {
+    const length = key === "duration_seconds";
+    const header = cell(row, "", { heading: true, numeric: length });
+    header.scope = "col";
+    if (length) header.classList.add("song-length");
+    header.classList.add("sortable-heading");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    const indicator = document.createElement("span");
+    indicator.className = "sort-indicator";
+    indicator.setAttribute("aria-hidden", "true");
+    button.append(indicator);
+    header.append(button);
+    button.addEventListener("click", () => onSort(key));
+    return { key, header, button };
+  });
+}
+
+export function updateSortHeadings(headers, field, direction) {
+  for (const { key, header } of headers) {
+    if (key === field) header.setAttribute("aria-sort", direction === 1 ? "ascending" : "descending");
+    else header.removeAttribute("aria-sort");
+  }
+}
+
+export function bindMultiSelection(table, body, {
+  getSelection, focusedId, focusRow, paintSelection, openRow, enterRow,
+}) {
+  body.addEventListener("click", (event) => {
+    const row = event.target.closest("tr");
+    if (row?.parentElement !== body) return;
+    getSelection().select(row.selectionId, { toggle: event.ctrlKey, range: event.shiftKey });
+    focusRow(row, true);
+    paintSelection();
+  });
+  body.addEventListener("dblclick", (event) => {
+    const row = event.target.closest("tr");
+    if (row?.parentElement === body) openRow(row.selectionId);
+  });
+  table.addEventListener("keydown", (event) => {
+    if (event.altKey || event.metaKey) return;
+    if (event.ctrlKey && !event.shiftKey && event.key.toLowerCase() === "a") {
+      event.preventDefault();
+      getSelection().selectAll(focusedId());
+      paintSelection();
+      return;
+    }
+    const row = event.target;
+    if (row.parentElement !== body || event.ctrlKey && !event.shiftKey) return;
+    if (event.key === "Enter" && !event.shiftKey && enterRow?.(row.selectionId)) {
+      event.preventDefault();
+      return;
+    }
+    let next;
+    switch (event.key) {
+      case "ArrowUp": next = row.previousElementSibling; break;
+      case "ArrowDown": next = row.nextElementSibling; break;
+      case "Home": next = body.firstElementChild; break;
+      case "End": next = body.lastElementChild; break;
+      case "Enter":
+      case " ": next = row; break;
+      default: return;
+    }
+    event.preventDefault();
+    if (!next) return;
+    getSelection().select(next.selectionId, { toggle: event.ctrlKey, range: event.shiftKey, from: row.selectionId });
+    focusRow(next);
+    paintSelection();
   });
 }

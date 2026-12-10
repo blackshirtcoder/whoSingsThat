@@ -1,11 +1,10 @@
-import { showMessage } from "./admin-messages.js?v=10";
+import { showMessage } from "./admin-messages.js?v=12";
 import {
   compileSongExpression, matchingSongs, prepareSongSearch, songDirectories, songDirectoryFilter, songMembershipFilter,
   SongSelection, sortSongs,
-} from "./admin-song-query.js?v=10";
-import { byId, cell } from "./admin-ui.js?v=10";
+} from "./admin-song-query.js?v=12";
+import { bindMultiSelection, byId, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=12";
 
-const columns = [["artist", "Artist"], ["title", "Title"], ["duration_seconds", "Length"]];
 const unrestricted = compileSongExpression("");
 const format = new Intl.NumberFormat();
 
@@ -22,30 +21,14 @@ export function installSourceSongs(renderCells, updateActions, addOne) {
   const table = document.createElement("table");
   table.className = "selectable-table";
   table.setAttribute("role", "grid");
-  table.setAttribute("aria-labelledby", "source-songs-heading");
+  table.setAttribute("aria-labelledby", "mode-songs");
   table.setAttribute("aria-multiselectable", "true");
   const headings = table.createTHead().insertRow();
-  const headers = columns.map(([key, label]) => {
-    const length = key === "duration_seconds";
-    const header = cell(headings, "", { heading: true, numeric: length });
-    header.scope = "col";
-    if (length) header.classList.add("song-length");
-    const button = document.createElement("button");
-    button.type = "button";
-    header.classList.add("sortable-heading");
-    button.textContent = label;
-    const indicator = document.createElement("span");
-    indicator.className = "sort-indicator";
-    indicator.setAttribute("aria-hidden", "true");
-    button.append(indicator);
-    header.append(button);
-    button.addEventListener("click", () => {
-      sortDirection = sortField === key ? -sortDirection : 1;
-      sortField = key;
-      sortCatalog();
-      render();
-    });
-    return { key, header, button };
+  const headers = sortableHeadings(headings, songColumns, (key) => {
+    sortDirection = sortField === key ? -sortDirection : 1;
+    sortField = key;
+    sortCatalog();
+    render();
   });
   const body = table.createTBody();
   const empty = document.createElement("p");
@@ -67,10 +50,7 @@ export function installSourceSongs(renderCells, updateActions, addOne) {
 
   function sortCatalog() {
     ordered = sortSongs([...catalog.values()], sortField, sortDirection);
-    for (const { key, header } of headers) {
-      if (key === sortField) header.setAttribute("aria-sort", sortDirection === 1 ? "ascending" : "descending");
-      else header.removeAttribute("aria-sort");
-    }
+    updateSortHeadings(headers, sortField, sortDirection);
   }
 
   function updateCounts() {
@@ -122,7 +102,7 @@ export function installSourceSongs(renderCells, updateActions, addOne) {
         let row = rows.get(id);
         if (!row) {
           row = document.createElement("tr");
-          row.trackId = id;
+          row.selectionId = id;
           row.dataset.memberId = id;
           row.tabIndex = -1;
           row.setAttribute("aria-selected", "false");
@@ -132,7 +112,7 @@ export function installSourceSongs(renderCells, updateActions, addOne) {
         fragment.append(row);
       }
       rows = visible;
-      focusedRow = rows.get(previous?.trackId) ?? fragment.firstElementChild;
+      focusedRow = rows.get(previous?.selectionId) ?? fragment.firstElementChild;
       if (focusedRow) focusedRow.tabIndex = 0;
       body.replaceChildren(fragment);
       painted = new Set(selection.selected);
@@ -198,42 +178,8 @@ export function installSourceSongs(renderCells, updateActions, addOne) {
     render();
   });
 
-  body.addEventListener("click", (event) => {
-    const row = event.target.closest("tr");
-    if (row?.parentElement !== body) return;
-    selection.select(row.trackId, { toggle: event.ctrlKey, range: event.shiftKey });
-    focusRow(row, true);
-    paintSelection();
-  });
-  body.addEventListener("dblclick", (event) => {
-    const row = event.target.closest("tr");
-    if (row?.parentElement === body) addOne(row.trackId);
-  });
-  table.addEventListener("keydown", (event) => {
-    if (event.altKey || event.metaKey) return;
-    if (event.ctrlKey && !event.shiftKey && event.key.toLowerCase() === "a") {
-      event.preventDefault();
-      selection.selectAll(focusedRow?.trackId);
-      paintSelection();
-      return;
-    }
-    const row = event.target;
-    if (row.parentElement !== body || event.ctrlKey && !event.shiftKey) return;
-    let next;
-    switch (event.key) {
-      case "ArrowUp": next = row.previousElementSibling; break;
-      case "ArrowDown": next = row.nextElementSibling; break;
-      case "Home": next = body.firstElementChild; break;
-      case "End": next = body.lastElementChild; break;
-      case "Enter":
-      case " ": next = row; break;
-      default: return;
-    }
-    event.preventDefault();
-    if (!next) return;
-    selection.select(next.trackId, { toggle: event.ctrlKey, range: event.shiftKey, from: row.trackId });
-    focusRow(next);
-    paintSelection();
+  bindMultiSelection(table, body, {
+    getSelection: () => selection, focusedId: () => focusedRow?.selectionId, focusRow, paintSelection, openRow: addOne,
   });
 
   return {

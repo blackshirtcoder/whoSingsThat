@@ -1274,6 +1274,472 @@ def check_source_songs(page: Page, url: str, database: Path) -> None:
     print("PASS live Source Songs filtering, sorting, exact IDs, selection, membership resolution, and grouped addition")
 
 
+def check_source_playlists(page: Page, url: str, database: Path) -> None:
+    endpoint = urljoin(url, PLAYLISTS)
+    a, b, c, d = [track["track_id"] for track in read_state(page, urljoin(url, "/api/admin/catalog"))["tracks"][:4]]
+
+    def make(name, songs=(), children=()):
+        return create_state(page, url, name, direct_track_ids=list(songs),
+                            direct_child_playlist_ids=[child.rsplit("/", 1)[1] for child in children])
+
+    dest = make("6D Destination")
+    leaf = make("6D Leaf With A Long Display Name", [a])
+    middle = make("6D Middle Shared Path Reference", [b], [leaf])
+    branch = make("6D Beta", [c], [leaf])
+    root = make("6D Älbum", [a], [middle, branch])
+    intermediate = make("6D Intermediate", [], [dest])
+    cycle = make("6D Cycle Candidate", [b], [intermediate, leaf])
+    mixed_cycle = make("6D Mixed Cycle", [b], [cycle, leaf])
+    ordinary = make("6D Unrelated", [d])
+    missing = make("6D Deleted")
+    corrupt = make("6D Corrupt", [c], [leaf])
+    corrupt_peer = make("6D Corrupt Peer", [], [corrupt])
+    with sqlite_connect(database) as connection:
+        connection.execute("INSERT INTO playlist_inclusions VALUES (?, ?)",
+                           (corrupt.rsplit("/", 1)[1], corrupt_peer.rsplit("/", 1)[1]))
+    requests = []
+    page.on("request", lambda request: requests.append(request.url))
+    draft_url = f"{endpoint}/resolve-draft"
+    initial = read_state(page, dest)
+    button(page, "Refresh").click()
+    row(page, "6D Destination").dblclick()
+    draft_counts(page, 0, 0, 0)
+
+    songs = page.locator("#source-songs")
+    title = page.get_by_label("Title", exact=True)
+    title.fill("NOT unused6d")
+    page.locator("#source-directory").select_option("")
+    page.locator("#source-membership").select_option("absent")
+    songs.get_by_role("button", name="Length").click()
+    song_rows = songs.locator("tbody tr")
+    song_rows.nth(1).click()
+    song_rows.nth(2).click(modifiers=["Shift"])
+    song_selected = songs.locator('[aria-selected="true"]').evaluate_all("(rows) => rows.map(row => row.dataset.memberId)")
+
+    songs_mode = button(page, "Songs")
+    playlists_mode = button(page, "Playlists")
+    expect(songs_mode).to_have_attribute("aria-pressed", "true")
+    expect(playlists_mode).to_have_attribute("aria-pressed", "false")
+    for selector in (songs_mode, playlists_mode):
+        expect(selector).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+        expect(selector).to_have_css("border-top-width", "0px")
+        expect(selector).to_have_css("color", "rgb(23, 45, 83)")
+    expect(songs_mode).to_have_css("border-bottom-color", "rgb(255, 209, 102)")
+    expect(playlists_mode).to_have_css("border-bottom-color", "rgba(0, 0, 0, 0)")
+    playlists_mode.hover()
+    expect(playlists_mode).to_have_css("background-color", "rgb(239, 244, 250)")
+    songs_mode.focus()
+    page.keyboard.press("Tab")
+    expect(playlists_mode).to_be_focused()
+    expect(playlists_mode).to_have_css("outline-color", "rgb(36, 77, 136)")
+    expect(playlists_mode).to_have_css("outline-style", "solid")
+    page.keyboard.press("Enter")
+    expect(playlists_mode).to_have_attribute("aria-pressed", "true")
+    expect(songs_mode).to_have_attribute("aria-pressed", "false")
+    expect(playlists_mode).to_have_css("border-bottom-color", "rgb(255, 209, 102)")
+    mode = page.locator("#source-playlists-view")
+    browser_rows = mode.locator("tbody tr")
+    scroller = page.locator("#source-playlist-rows")
+    breadcrumbs = page.locator("#source-path")
+    status = page.locator("#source-playlist-status")
+    resolved = page.locator("#source-resolved-count")
+    feedback = page.locator("#source-playlist-add-feedback")
+    up = button(page, "Up one level")
+    current_crumb = breadcrumbs.locator("[aria-current]")
+    crumb_labels = breadcrumbs.locator("li > :is(a, [aria-current])")
+    path_status = page.locator("#source-path-status")
+    scroll_left = page.get_by_role("button", name="Scroll breadcrumbs left", include_hidden=True)
+    scroll_right = page.get_by_role("button", name="Scroll breadcrumbs right", include_hidden=True)
+    root_link = breadcrumbs.get_by_role("link", name="Playlists", exact=True)
+    leaf_name = "6D Leaf With A Long Display Name"
+    middle_name = "6D Middle Shared Path Reference"
+    copy = button(page, "Add All Resolved Songs")
+    add = button(page, "Add Selected")
+
+    def source_row(path):
+        return browser_rows.locator(f'xpath=self::tr[@data-source-key="playlist:{path.rsplit("/", 1)[1]}"]')
+
+    def song_row(id):
+        return browser_rows.locator(f'xpath=self::tr[@data-source-key="song:{id}"]')
+
+    def browse(path, crumbs, count):
+        source_row(path).dblclick()
+        expect(current_crumb).to_have_text(crumbs[-1])
+        expect(crumb_labels.nth(len(crumbs) - 1)).to_have_attribute("aria-current", "location")
+        assert crumb_labels.all_text_contents()[:len(crumbs)] == crumbs
+        expect(browser_rows).to_have_count(count)
+
+    def go_root():
+        if current_crumb.text_content() != "Playlists":
+            root_link.click()
+        expect(up).to_be_disabled()
+        expect(source_row(root)).to_be_visible()
+
+    def types():
+        return browser_rows.evaluate_all("(rows) => rows.map(row => row.dataset.sourceType)")
+
+    def selected():
+        return browser_rows.locator('xpath=self::tr[@aria-selected="true"]')
+
+    expect(up).to_be_disabled()
+    expect(up).to_have_text("↑")
+    expect(up).to_have_attribute("title", "Up one level")
+    expect(current_crumb).to_have_text("Playlists")
+    expect(scroll_left).to_be_hidden()
+    expect(scroll_right).to_be_hidden()
+    expect(copy).to_be_hidden()
+    expect(browser_rows.first.locator("th")).to_contain_text("6D Älbum")
+    assert all(row_type == "playlist" for row_type in types())
+    root_crumbs = ["Playlists", "6D Älbum"]
+    browse(root, root_crumbs, 3)
+    expect(up).to_have_css("background-color", "rgb(255, 212, 119)")
+    expect(current_crumb).to_have_css("font-weight", "700")
+    expect(root_link).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    expect(root_link).to_have_css("border-top-width", "0px")
+    expect(breadcrumbs.locator(".breadcrumb-separator")).to_have_text(["/"])
+    expect(breadcrumbs.locator(".breadcrumb-separator")).to_have_attribute("aria-hidden", "true")
+    assert types() == ["playlist", "playlist", "song"]
+    expect(resolved).to_have_text("3 resolved songs")
+    expect(browser_rows.first.locator("th")).to_contain_text("6D Beta")
+    source_row(branch).click()
+    song_row(a).click(modifiers=["Shift"])
+    expect(selected()).to_have_count(3)
+    source_row(middle).click()
+    page.keyboard.press("Shift+ArrowDown")
+    expect(selected()).to_have_count(2)
+    page.keyboard.press("Control+Shift+Home")
+    expect(selected()).to_have_count(3)
+    page.keyboard.press("Control+a")
+    expect(selected()).to_have_count(3)
+    expect(page.locator("#source-playlist-counts")).to_contain_text("2 playlists and 1 song selected")
+    source_row(middle).press("Enter")
+    expect(breadcrumbs.locator("[aria-current]")).to_have_text("6D Middle Shared Path Reference")
+    expect(browser_rows).to_have_count(2)
+    expect(selected()).to_have_count(0)
+    left_trail = [*root_crumbs, middle_name, leaf_name]
+    browse(leaf, left_trail, 1)
+    expect(resolved).to_have_text("1 resolved song")
+    song_row(a).click()
+    expect(scroll_left).to_be_visible()
+    expect(scroll_right).to_be_visible()
+    expect(scroll_left).to_be_enabled()
+    expect(scroll_right).to_be_disabled()
+    assert current_crumb.evaluate("""el => {
+        const bounds = el.getBoundingClientRect();
+        const viewport = el.closest('#source-path').getBoundingClientRect();
+        return bounds.left >= viewport.left && bounds.right <= viewport.right + 1;
+    }""")
+    start_scroll = breadcrumbs.evaluate("el => el.scrollLeft")
+    scroll_left.press("Enter")
+    expect(scroll_right).to_be_enabled()
+    assert breadcrumbs.evaluate("el => el.scrollLeft") < start_scroll
+    for _ in range(4):
+        if not scroll_left.is_enabled():
+            break
+        scroll_left.click()
+    expect(scroll_left).to_be_disabled()
+    assert breadcrumbs.evaluate("el => el.scrollLeft") == 0
+    for _ in range(4):
+        if not scroll_right.is_enabled():
+            break
+        scroll_right.click()
+    expect(scroll_right).to_be_disabled()
+    expect(current_crumb).to_have_text(leaf_name)
+    for width, height in ((2560, 1440), (600, 640), (1280, 800)):
+        page.set_viewport_size({"width": width, "height": height})
+        if width == 2560:
+            expect(scroll_left).to_be_hidden()
+            expect(scroll_right).to_be_hidden()
+        else:
+            expect(scroll_left).to_be_visible()
+            expect(scroll_right).to_be_disabled()
+        expect(up).to_be_in_viewport()
+        expect(button(page, "Refresh Source")).to_be_in_viewport()
+    up.click()
+    expect(current_crumb).to_have_text(middle_name)
+    expect(crumb_labels).to_have_text(left_trail)
+    breadcrumbs.get_by_role("link", name="6D Älbum").press("Enter")
+    expect(current_crumb).to_have_text("6D Älbum")
+    expect(crumb_labels).to_have_text(left_trail)
+    expect(browser_rows).to_have_count(3)
+    expect(selected()).to_have_count(3)
+
+    # A transient failure preserves the trail and a second attempt restores the leaf selection.
+    page.route(middle, lambda route: route.abort(), times=1)
+    breadcrumbs.get_by_role("link", name=leaf_name).click()
+    expect(path_status).to_contain_text("Network error")
+    expect(current_crumb).to_have_text("6D Älbum")
+    expect(crumb_labels).to_have_text(left_trail)
+    breadcrumbs.get_by_role("link", name=leaf_name).click()
+    expect(current_crumb).to_have_text(leaf_name)
+    expect(song_row(a)).to_have_attribute("aria-selected", "true")
+    breadcrumbs.get_by_role("link", name="6D Älbum").click()
+    browse(middle, [*root_crumbs, middle_name], 2)
+    expect(crumb_labels).to_have_text(left_trail)
+    up.click()
+    browse(branch, [*root_crumbs, "6D Beta"], 2)
+    expect(crumb_labels).to_have_text([*root_crumbs, "6D Beta"])
+    source_row(leaf).click()
+    page.keyboard.press("Enter")
+    right_trail = [*root_crumbs, "6D Beta", leaf_name]
+    expect(crumb_labels).to_have_text(right_trail)
+    expect(song_row(a)).to_have_attribute("aria-selected", "false")
+    up.click()
+    expect(current_crumb).to_have_text("6D Beta")
+    expect(source_row(leaf)).to_have_attribute("aria-selected", "true")
+    songs_mode.press("Space")
+    expect(title).to_have_value("NOT unused6d")
+    expect(page.locator("#source-membership")).to_have_value("absent")
+    expect(songs.locator("[aria-sort]")).to_have_text("Length")
+    assert songs.locator('[aria-selected="true"]').evaluate_all("(rows) => rows.map(row => row.dataset.memberId)") == song_selected
+    song_rows.nth(2).focus()
+    page.keyboard.press("Shift+ArrowDown")
+    expect(songs.locator('[aria-selected="true"]')).to_have_count(3)
+    playlists_mode.press("Space")
+    expect(current_crumb).to_have_text("6D Beta")
+    expect(crumb_labels).to_have_text(right_trail)
+    expect(source_row(leaf)).to_have_attribute("aria-selected", "true")
+    write_state(page, branch, direct_child_playlist_ids=[])
+    breadcrumbs.get_by_role("link", name=leaf_name).click()
+    expect(path_status).to_contain_text("no longer included by its parent")
+    expect(current_crumb).to_have_text("6D Beta")
+    expect(crumb_labels).to_have_text(right_trail[:-1])
+    expect(source_row(leaf)).to_have_count(0)
+    write_state(page, branch, direct_child_playlist_ids=[leaf.rsplit("/", 1)[1]])
+    draft_counts(page, 0, 0, 0)
+    history_counts(page, 0, 0)
+    assert initial == read_state(page, dest)
+    assert page.evaluate("window.dispatchEvent(new Event('beforeunload', {cancelable: true}))")
+
+    go_root()
+    for width, height in ((1280, 800), (1920, 1080), (2560, 1440), (600, 640)):
+        page.set_viewport_size({"width": width, "height": height})
+        expect(mode).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+        assert scroller.evaluate("(el) => el.clientHeight > 80")
+        if width > 700:
+            expect(scroller).to_be_in_viewport(ratio=0.99)
+            expect(page.locator("#destination-heading")).to_be_in_viewport()
+    page.set_viewport_size({"width": 1280, "height": 800})
+    source_row(ordinary).click()
+    scroll_top = scroller.evaluate("(el) => { el.scrollTop = el.scrollHeight; return el.scrollTop; }")
+    assert scroll_top > 0
+    button(page, "Songs").click()
+    button(page, "Playlists").click()
+    expect(source_row(ordinary)).to_have_attribute("aria-selected", "true")
+    assert scroller.evaluate("(el) => el.scrollTop") == scroll_top
+
+    browse(root, root_crumbs, 3)
+    source_row(middle).click()
+    song_row(a).click(modifiers=["Control"])
+    expect(selected()).to_have_count(2)
+    held = []
+    page.route(draft_url, lambda route: held.append(route), times=1)
+    with page.expect_request(draft_url):
+        add.click()
+    expect(button(page, "Save")).to_be_disabled()
+    draft_counts(page, 0, 0, 0)
+    history_counts(page, 0, 0)
+    assert held[0].request.post_data_json == {
+        "playlist_id": dest.rsplit("/", 1)[1],
+        "direct_track_ids": [a],
+        "direct_child_playlist_ids": [middle.rsplit("/", 1)[1]],
+    }
+    held.pop().continue_()
+    draft_counts(page, 1, 1, 2)
+    history_counts(page, 1, 0)
+    assert requests.count(draft_url) == 2  # Initial draft plus the validated candidate.
+    assert read_state(page, dest) == initial
+    button(page, "Undo (1)").click()
+    draft_counts(page, 0, 0, 0)
+    button(page, "Redo (1)").click()
+    draft_counts(page, 1, 1, 2)
+    go_root()
+    browse(branch, ["Playlists", "6D Beta"], 2)
+    source_row(leaf).click()
+    song_row(c).dispatch_event("dblclick")
+    draft_counts(page, 2, 1, 3)
+    history_counts(page, 2, 0)
+    song_row(c).dispatch_event("dblclick")
+    history_counts(page, 2, 0)
+    button(page, "Undo (2)").click()
+    draft_counts(page, 1, 1, 2)
+    go_root()
+    browse(root, root_crumbs, 3)
+    expect(selected()).to_have_count(2)
+    before_redundant = requests.count(draft_url)
+    add.click()
+    expect(feedback).to_contain_text("1 playlist and 1 song already directly included")
+    history_counts(page, 1, 1)
+    assert requests.count(draft_url) == before_redundant
+
+    go_root()
+    source_row(dest).click()
+    add.click()
+    expect(feedback).to_have_text("ERROR: A playlist cannot include itself. No selected items were added.")
+    expect(feedback.locator(".admin-message-detail")).to_have_count(0)
+    history_counts(page, 1, 1)
+    go_root()
+    browse(mixed_cycle, ["Playlists", "6D Mixed Cycle"], 3)
+    song_row(b).press("Control+a")
+    add.click()
+    expect(feedback).to_contain_text("Adding the selected playlists would create a circular reference. "
+                                    "No selected items were added.")
+    expect(feedback.locator(".admin-message-detail")).to_contain_text("6D Destination → 6D Cycle Candidate")
+    draft_counts(page, 1, 1, 2)
+    history_counts(page, 1, 1)
+    go_root()
+    source_row(cycle).click()
+    add.click()
+    expect(feedback).to_contain_text("ERROR: Adding the selected playlist would create a circular reference. "
+                                    "No selected items were added.")
+    expect(feedback.locator(".admin-message-detail")).to_have_text(
+        "6D Destination → 6D Cycle Candidate → 6D Intermediate → 6D Destination"
+    )
+    draft_counts(page, 1, 1, 2)
+    history_counts(page, 1, 1)
+
+    go_root()
+    source_row(leaf).click()
+    add.click()
+    draft_counts(page, 1, 2, 2)
+    history_counts(page, 2, 0)
+    browse(dest, ["Playlists", "6D Destination"], 0)
+    expect(page.locator("#source-saved-notice")).to_be_visible()
+    expect(resolved).to_have_text("0 resolved songs")
+    expect(copy).to_be_disabled()
+    go_root()
+    browse(leaf, ["Playlists", "6D Leaf With A Long Display Name"], 1)
+    expect(copy).to_be_enabled()
+    copy.click()
+    expect(feedback).to_contain_text("0 songs copied · 1 already directly included")
+    history_counts(page, 2, 0)
+    go_root()
+    browse(root, root_crumbs, 3)
+    copy.click()
+    draft_counts(page, 3, 2, 3)
+    history_counts(page, 3, 0)
+    button(page, "Undo (3)").click()
+    draft_counts(page, 1, 2, 2)
+    write_state(page, root, direct_child_playlist_ids=[middle.rsplit("/", 1)[1]])
+    button(page, "Refresh Source").click()
+    expect(resolved).to_have_text("2 resolved songs")
+    button(page, "Redo (1)").click()
+    draft_counts(page, 3, 2, 3)
+    history_counts(page, 3, 0)
+    assert read_state(page, dest) == initial
+
+    go_root()
+    page.route(f"{ordinary}/resolved", lambda route: held.append(route), times=1)
+    with page.expect_request(f"{ordinary}/resolved"):
+        browse(ordinary, ["Playlists", "6D Unrelated"], 1)
+    expect(resolved).to_contain_text("Resolving")
+    expect(copy).to_be_disabled()
+    held.pop().abort()
+    expect(page.locator("#source-resolved-status")).to_contain_text("Network error")
+    expect(song_row(d)).to_be_visible()
+    expect(copy).to_be_disabled()
+    button(page, "Refresh Source").click()
+    expect(copy).to_be_enabled()
+
+    go_root()
+    page.evaluate("""() => {
+        const fetchResponse = window.fetch;
+        window.staleSourceReads = 0;
+        window.fetch = async (...args) => {
+            const response = await fetchResponse(...args);
+            if (response.headers.has("X-WST-Test-Stale-Source")) {
+                const text = response.text.bind(response);
+                response.text = async () => {
+                    const body = await text();
+                    setTimeout(() => { window.staleSourceReads += 1; }, 0);
+                    return body;
+                };
+            }
+            return response;
+        };
+    }""")
+    browse(leaf, ["Playlists", leaf_name], 1)
+    go_root()
+    old_source = {path: read_state(page, path) for path in (ordinary, f"{ordinary}/resolved")}
+    for path in old_source:
+        page.route(path, lambda route: held.append(route), times=1)
+    source_row(ordinary).dblclick()
+    expect(status).to_contain_text("Loading")
+    go_root()
+    browse(leaf, ["Playlists", "6D Leaf With A Long Display Name"], 1)
+    expect(resolved).to_have_text("1 resolved song")
+    assert len(held) == 2
+    for route in held:
+        route.fulfill(json=old_source[route.request.url], headers={"X-WST-Test-Stale-Source": "yes"})
+    page.wait_for_function("window.staleSourceReads === 2")
+    expect(resolved).to_have_text("1 resolved song")
+    expect(song_row(a)).to_be_visible()
+    expect(song_row(d)).to_have_count(0)
+    held.clear()
+
+    go_root()
+    browse(root, root_crumbs, 2)
+    browse(middle, [*root_crumbs, middle_name], 2)
+    browse(leaf, [*root_crumbs, middle_name, leaf_name], 1)
+    go_root()
+    page.route(root, lambda route: held.append(route), times=1)
+    with page.expect_request(root):
+        breadcrumbs.get_by_role("link", name=leaf_name).click()
+    expect(path_status).to_contain_text("Checking the saved playlist path")
+    songs_mode.press("Space")
+    playlists_mode.press("Space")
+    expect(current_crumb).to_have_text("Playlists")
+    expect(crumb_labels).to_have_text(left_trail)
+    held.pop().fulfill(json=read_state(page, root), headers={"X-WST-Test-Stale-Source": "yes"})
+    page.wait_for_function("window.staleSourceReads === 3")
+    expect(current_crumb).to_have_text("Playlists")
+    expect(path_status).to_be_hidden()
+    expect(source_row(root)).to_be_visible()
+
+    doomed_parent = create_state(page, url, "6D Retained Parent", direct_child_playlist_ids=[missing.rsplit("/", 1)[1]])
+    button(page, "Refresh Source").click()
+    browse(doomed_parent, ["Playlists", "6D Retained Parent"], 1)
+    browse(missing, ["Playlists", "6D Retained Parent", "6D Deleted"], 0)
+    up.click()
+    expect(current_crumb).to_have_text("6D Retained Parent")
+    remove_elsewhere(page, url, doomed_parent.rsplit("/", 1)[1])
+    breadcrumbs.get_by_role("link", name="6D Deleted").click()
+    expect(path_status).to_contain_text("deleted or is unavailable")
+    expect(crumb_labels).to_have_text(["Playlists"])
+    expect(source_row(missing)).to_be_visible()
+
+    remove_elsewhere(page, url, missing.rsplit("/", 1)[1])
+    source_row(missing).dblclick()
+    expect(status).to_contain_text("no longer available")
+    expect(copy).to_be_disabled()
+    up.click()
+    expect(source_row(missing)).to_have_count(0)
+    expect(source_row(corrupt)).to_contain_text("Integrity error")
+    browse(corrupt, ["Playlists", "6D Corrupt"], 3)
+    expect(page.locator("#source-resolved-status")).to_contain_text("Could not resolve saved songs")
+    expect(copy).to_be_disabled()
+    expect(song_row(c)).to_be_visible()
+    browse(leaf, ["Playlists", "6D Corrupt", "6D Leaf With A Long Display Name"], 1)
+    expect(copy).to_be_enabled()
+    history_counts(page, 3, 0)
+    write_state(page, leaf, direct_child_playlist_ids=[dest.rsplit("/", 1)[1]])
+    button(page, "Save").click()
+    expect(page.locator("#editor-status")).to_contain_text("playlist inclusion cycle")
+    history_counts(page, 3, 0)
+    assert read_state(page, dest) == initial
+    write_state(page, leaf, direct_child_playlist_ids=[])
+    button(page, "Save").click()
+    expect(page.locator("#playlist-editor")).to_be_hidden()
+    saved = read_state(page, dest)
+    assert saved["direct_track_ids"] == sorted([a, b, c])
+    assert saved["direct_child_playlist_ids"] == sorted(child.rsplit("/", 1)[1] for child in [middle, leaf])
+    assert read_state(page, f"{dest}/resolved")["resolved_track_count"] == 3
+    write_state(page, leaf, direct_track_ids=[a, d])
+    assert read_state(page, f"{dest}/resolved")["resolved_track_count"] == 4
+    print("PASS hierarchical Sources, atomic validation, grouped copy/history, live references, and layout")
+
+
 def check_source_bulk(page: Page, url: str, database: Path) -> None:
     catalog_url = urljoin(url, "/api/admin/catalog")
     total = 4100
@@ -1364,6 +1830,50 @@ def check_source_bulk(page: Page, url: str, database: Path) -> None:
     assert len(final["direct_track_ids"]) == total and final["direct_child_playlist_ids"] == []
     assert [request.method for request in requests if request.url == path and request.method != "GET"] == ["PUT"]
     print(f"PASS 4,100-song Firefox bulk add, exact Undo/Redo, and Save ({save_ms:.0f} ms to close editor)")
+
+    ordered_ids = sorted(catalog_ids)
+    left = create_state(page, url, "Bulk nested left", direct_track_ids=ordered_ids[:3000])
+    right = create_state(page, url, "Bulk nested right", direct_track_ids=ordered_ids[2000:],
+                         direct_child_playlist_ids=[left.rsplit("/", 1)[1]])
+    create_state(page, url, "Bulk recursive root",
+                 direct_child_playlist_ids=[left.rsplit("/", 1)[1], right.rsplit("/", 1)[1]])
+    button(page, "Refresh").click()
+    button(page, "New Playlist").click()
+    draft_counts(page, 0, 0, 0)
+    page.get_by_label("Playlist name", exact=True).fill("Bulk recursive copy")
+    expect(rows).to_have_count(total)
+    rows.nth(15).click()
+    scroller = page.locator("#source-songs")
+    song_scroll = scroller.evaluate("(el) => { el.scrollTop = 600; return el.scrollTop; }")
+    button(page, "Playlists").click()
+    page.locator("#source-playlist-rows").get_by_role("rowheader", name=re.compile("Bulk recursive root")).dblclick()
+    expect(page.locator("#source-resolved-count")).to_have_text("4,100 resolved songs")
+    expect(page.locator("#source-playlist-rows tbody tr")).to_have_count(2)
+    button(page, "Songs").click()
+    assert scroller.evaluate("(el) => el.scrollTop") == song_scroll
+    expect(rows.nth(15)).to_have_attribute("aria-selected", "true")
+    button(page, "Playlists").click()
+    expect(button(page, "Add All Resolved Songs")).to_be_enabled()
+    before_copy = sum(request.url == resolve_url for request in requests)
+    copy_timings = page.evaluate(measure, ["#add-resolved-songs", "click", ""])
+    draft_counts(page, total, 0, total)
+    history_counts(page, 1, 0)
+    assert sum(request.url == resolve_url for request in requests) == before_copy + 1
+    page.locator("#source-path").get_by_role("link", name="Playlists", exact=True).click()
+    button(page, "Undo (1)").click()
+    draft_counts(page, 0, 0, 0)
+    button(page, "Redo (1)").click()
+    draft_counts(page, total, 0, total)
+    with page.expect_response(lambda result: result.url == urljoin(url, PLAYLISTS)
+                              and result.request.method == "POST", timeout=15000) as copied_response:
+        button(page, "Save").click()
+    assert copied_response.value.ok, copied_response.value.text()
+    expect(page.locator("#playlist-editor")).to_be_hidden()
+    copied_id = row(page, "Bulk recursive copy").get_attribute("data-playlist-id")
+    copied = read_state(page, urljoin(url, f"{PLAYLISTS}/{copied_id}"))
+    assert set(copied["direct_track_ids"]) == catalog_ids and copied["direct_child_playlist_ids"] == []
+    print(f"PASS 4,100-song recursive copy, grouped history and Save ({copy_timings[0]:.0f}/{copy_timings[1]:.0f} ms sync/two-frame)")
+
 
 
 def check_composite_deletion(page: Page, url: str, ids: dict[str, str], extra_track: int) -> None:
@@ -1629,6 +2139,7 @@ def run(browser: Browser, url: str, database: Path) -> None:
     check_deletion_failures(page, url, database, ids)
     check_long_impact(page, url)
     check_source_songs(page, url, database)
+    check_source_playlists(page, url, database)
     # Measure un-intercepted traffic in a fresh Firefox context. Earlier
     # recovery cases deliberately intercept or replace administrative responses.
     bulk_page = browser.new_page(viewport={"width": 1280, "height": 800})

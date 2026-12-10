@@ -165,7 +165,7 @@ export function matchingSongs(tracks, searchText, { artist, title, directory, me
   });
 }
 
-const alphabetical = new Intl.Collator("en-US", { sensitivity: "base" });
+export const alphabetical = new Intl.Collator("en-US", { sensitivity: "base" });
 
 export function sortSongs(tracks, field = "artist", direction = 1) {
   const columns = [field, ...["artist", "title"].filter((key) => key !== field)];
