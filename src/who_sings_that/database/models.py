@@ -108,7 +108,7 @@ class TrackRow(Base):
 
 
 class PlaylistRow(Base):
-    """One persistent named set of catalog track references."""
+    """One persistent named playlist."""
 
     __tablename__ = "playlists"
     __table_args__ = (
@@ -151,6 +151,38 @@ class PlaylistTrackRow(Base):
             "tracks.track_id",
             name="fk_playlist_tracks_track_id_tracks",
             ondelete="RESTRICT",
+        ),
+        primary_key=True,
+    )
+
+
+class PlaylistInclusionRow(Base):
+    """An unordered association from a parent playlist to a child playlist."""
+
+    __tablename__ = "playlist_inclusions"
+    __table_args__ = (
+        Index("ix_playlist_inclusions_child_playlist_id", "child_playlist_id"),
+        CheckConstraint(
+            "parent_playlist_id <> child_playlist_id",
+            name="ck_playlist_inclusions_no_self_reference",
+        ),
+    )
+
+    parent_playlist_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey(
+            "playlists.playlist_id",
+            name="fk_playlist_inclusions_parent_playlist_id_playlists",
+            ondelete="CASCADE",
+        ),
+        primary_key=True,
+    )
+    child_playlist_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey(
+            "playlists.playlist_id",
+            name="fk_playlist_inclusions_child_playlist_id_playlists",
+            ondelete="CASCADE",
         ),
         primary_key=True,
     )

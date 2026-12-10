@@ -23,6 +23,9 @@ from who_sings_that.database import (
     create_sqlite_engine,
     delete_playlist,
     get_completed_game_history,
+    get_playlist_children,
+    get_playlist_parents,
+    get_playlist_tracks,
     import_tracks,
     list_completed_games,
     list_playlists,
@@ -32,7 +35,14 @@ from who_sings_that.database import (
 )
 from who_sings_that.database import migration as migration_module
 from who_sings_that.database.engine import sqlite_url
-from who_sings_that.database.models import CompletedGameRow, PlaylistRow, TrackRow
+from who_sings_that.database.models import (
+    CompletedGameRow,
+    PlaybackPreferenceRow,
+    PlaylistInclusionRow,
+    PlaylistRow,
+    ScoringConfigurationRow,
+    TrackRow,
+)
 from who_sings_that.database.playback_preferences import (
     load_playback_preferences,
     save_remembered_playback_preferences,
@@ -301,6 +311,7 @@ def test_catalog_edits_and_deletes_cannot_rewrite_history(tmp_path: Path) -> Non
         ],
     )[0]
     playlist = create_playlist(engine, "Original Playlist")
+    parent = create_playlist(engine, "Parent Playlist")
     add_tracks_to_playlist(engine, playlist.playlist_id, [imported.track_id])
     base = history_snapshot()
     saved = replace(
@@ -326,6 +337,10 @@ def test_catalog_edits_and_deletes_cannot_rewrite_history(tmp_path: Path) -> Non
     save_completed_game_history(engine, saved)
 
     with Session(engine) as session, session.begin():
+        session.add(PlaylistInclusionRow(
+            parent_playlist_id=parent.playlist_id,
+            child_playlist_id=playlist.playlist_id,
+        ))
         track = session.get(TrackRow, imported.track_id)
         stored_playlist = session.get(PlaylistRow, playlist.playlist_id)
         assert track is not None and stored_playlist is not None
@@ -333,6 +348,7 @@ def test_catalog_edits_and_deletes_cannot_rewrite_history(tmp_path: Path) -> Non
         track.title = "Edited Title"
         stored_playlist.name = "Edited Playlist"
     delete_playlist(engine, playlist.playlist_id)
+    assert get_playlist_children(engine, parent.playlist_id) == ()
     with Session(engine) as session, session.begin():
         track = session.get(TrackRow, imported.track_id)
         assert track is not None
@@ -414,6 +430,87 @@ def test_scoring_migration_preserves_existing_installation(tmp_path: Path) -> No
         assert list_tracks(engine) == tracks
         assert list_playlists(engine) == (replace(playlist, song_count=1),)
         assert get_completed_game_history(engine, existing.game_session_id) == existing
+    finally:
+        engine.dispose()
+
+
+def test_playlist_inclusion_migration_preserves_installation(tmp_path: Path) -> None:
+    previous_revision = "0007_scoring_configuration"
+    database_path = tmp_path / "from-0007.sqlite3"
+    upgrade_to_revision(database_path, previous_revision)
+    engine = create_sqlite_engine(database_path)
+    try:
+        tracks = import_tracks(engine, [
+            TrackMetadata(
+                relative_path=Path("Artist - Title.mp3"),
+                artist="Artist",
+                title="Title",
+                duration_seconds=183.625,
+                file_size_bytes=123,
+                metadata_source=MetadataSource.FILENAME,
+                metadata_status=MetadataStatus.COMPLETE,
+                media_status=MediaStatus.VALID,
+            )
+        ])
+        parent = create_playlist(engine, "Parent")
+        child = create_playlist(engine, "Child", "Existing direct membership")
+        child = add_tracks_to_playlist(engine, child.playlist_id, [tracks[0].track_id])
+        playback = GameSettings(40, 35, Decimal("12.25"))
+        save_remembered_playback_preferences(engine, playback)
+        factory = load_playback_preferences(engine, "factory")
+        with Session(engine) as session, session.begin():
+            scoring = session.get(ScoringConfigurationRow, 1)
+            remembered = session.get(PlaybackPreferenceRow, "remembered")
+            assert scoring is not None and remembered is not None
+            scoring.artist_base_score = "25"
+            scoring.maximum_score_multiplier = "2.75"
+            remembered.playlist_id = child.playlist_id
+        scoring_configuration = load_scoring_configuration(engine)
+        base = history_snapshot()
+        existing = replace(
+            base,
+            selected_playlists=(
+                SelectedPlaylistSnapshot(child.playlist_id, child.name, child.created_at, 1),
+            ),
+            deck_entries=(
+                replace(base.deck_entries[0], track_id=tracks[0].track_id),
+                *base.deck_entries[1:],
+            ),
+        )
+        save_completed_game_history(engine, existing)
+        original_tables = set(inspect(engine).get_table_names())
+
+        upgrade_database(database_path)
+
+        assert set(inspect(engine).get_table_names()) == original_tables | {"playlist_inclusions"}
+        with Session(engine) as session, session.begin():
+            assert session.scalar(select(func.count()).select_from(PlaylistInclusionRow)) == 0
+            session.add(PlaylistInclusionRow(
+                parent_playlist_id=parent.playlist_id,
+                child_playlist_id=child.playlist_id,
+            ))
+        assert get_playlist_children(engine, parent.playlist_id) == (child,)
+        assert get_playlist_parents(engine, child.playlist_id) == (parent,)
+        assert list_tracks(engine) == tracks
+        assert list_playlists(engine) == (child, parent)
+        assert get_playlist_tracks(engine, child.playlist_id) == tracks
+        assert get_playlist_tracks(engine, parent.playlist_id) == ()
+        assert load_playback_preferences(engine, "remembered") == playback
+        assert load_playback_preferences(engine, "factory") == factory
+        assert load_scoring_configuration(engine) == scoring_configuration
+        assert get_completed_game_history(engine, existing.game_session_id) == existing
+        with Session(engine) as session:
+            remembered = session.get(PlaybackPreferenceRow, "remembered")
+            assert remembered is not None and remembered.playlist_id == child.playlist_id
+
+        command.downgrade(migration_config(database_path), previous_revision)
+
+        assert set(inspect(engine).get_table_names()) == original_tables
+        assert list_playlists(engine) == (child, parent)
+        assert get_playlist_tracks(engine, child.playlist_id) == tracks
+        assert get_completed_game_history(engine, existing.game_session_id) == existing
+        upgrade_database(database_path)
+        assert get_playlist_children(engine, parent.playlist_id) == ()
     finally:
         engine.dispose()
 

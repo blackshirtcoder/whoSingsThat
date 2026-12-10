@@ -68,6 +68,7 @@ def test_alembic_head_creates_versioned_catalog_schema(
         "completed_game_songmaster_events",
         "completed_games",
         "playback_preferences",
+        "playlist_inclusions",
         "playlist_tracks",
         "playlists",
         "scoring_configuration",
@@ -101,7 +102,7 @@ def test_alembic_head_creates_versioned_catalog_schema(
     )} == {"uq_tracks_relative_path"}
     with engine.connect() as connection:
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-            "0007_scoring_configuration"
+            "0008_playlist_inclusions"
         )
         create_statement = connection.scalar(
             text("SELECT sql FROM sqlite_master WHERE name = 'tracks'")

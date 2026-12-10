@@ -290,8 +290,9 @@ Curated playlists should not be casually destroyed merely because directories we
 
 In v0.1.0 a playlist is a named persistent set of direct catalog track
 references. A track may belong to any number of playlists. Playlist
-membership does not copy music files. Nested playlists were contemplated
-in the original design and are planned in Section 60.
+membership does not copy music files. The current database also supports
+storing direct references between playlists. Section 60 distinguishes the
+implemented persistence from planned composite editing and gameplay support.
 
 SQLite tables:
 
@@ -299,6 +300,7 @@ SQLite tables:
 tracks
 playlists
 playlist_tracks
+playlist_inclusions
 ```
 
 The Python database API creates, edits, and deletes playlists and manages their
@@ -3358,19 +3360,21 @@ irregular clap transients. No source recordings or samples were used. The
 clip can be redistributed with the application. Production HTML uses
 `Cache-Control: no-store`. See Section 55.2 for static asset versioning.
 
-## 60. Planned Administrative Playlist Design
+## 60. Administrative Playlist Design
 
-This section specifies the next playlist-management phase. Sections 8 and 10
-describe the v0.1.0 administrative and playlist baseline. Existing gameplay
-contracts, including Sections 16–20, 23, 42, and 48, continue to apply.
+The persistence foundation and immediate reads are implemented as described in
+Section 60.1. Recursive resolution, full cycle prevention, composite editing,
+deletion-impact confirmation, gameplay integration, and the administrative API
+and UI remain planned. Existing gameplay contracts, including Sections 16–20,
+23, 42, and 48, continue to apply.
 
 ### 60.1 Composite membership and persistence
 
 A playlist contains an unordered set of direct catalog track references and
-live references to other playlists. The inclusion graph is directed and
-acyclic. Multiple parents may include the same child, and nesting has no
-arbitrary user-facing depth limit. Self-references and cycles are invalid.
-Resolved membership is the recursive union of direct and inherited tracks,
+live references to other playlists. Multiple parents may include the same child.
+The planned composite editor will enforce an acyclic inclusion graph, with no
+arbitrary user-facing nesting depth limit. Planned resolved membership is the
+recursive union of direct and inherited tracks,
 deduplicated by stable track ID. A track may intentionally be both direct
 and inherited. Constituent edits affect every containing playlist on
 subsequent resolution. Inherited-track exclusions are outside scope.
@@ -3379,12 +3383,23 @@ Empty playlists are valid and cannot supply a playable deck. Preserve
 existing name normalization and validation, case-insensitive uniqueness,
 display capitalization, the 32-character limit, and optional descriptions.
 
-Add a `playlist_inclusions` association table with parent and child playlist
-UUIDs as a composite primary key, foreign keys to playlists, a reverse
-index for child-to-parent lookup, and a constraint against self-reference.
-Cascades remove association rows only. Migration must preserve existing
-playlist and track IDs, playlist metadata and creation timestamps, direct
-memberships, and completed-game history.
+Revision `0008_playlist_inclusions` adds `playlist_inclusions` with parent and
+child playlist UUIDs as a composite primary key, cascading foreign keys to
+playlists, an index on the child ID, and a check against self-reference.
+Playlist deletion removes incident associations and preserves neighboring
+playlists. Upgrade creates an empty inclusion table and preserves the catalog,
+playlist identities and metadata, direct memberships, playback preferences,
+scoring configuration, and completed history. Downgrading to revision 0007
+removes all playlist inclusion relationships.
+
+`get_playlist_tracks()` returns direct tracks by track ID.
+`get_playlist_children()` and `get_playlist_parents()` return immediate playlist
+summaries ordered by normalized name key and then playlist ID. Their
+`song_count` counts direct tracks. All three return detached tuples, return an
+empty tuple for an existing playlist with no matches, and raise
+`PlaylistNotFoundError` for an unknown ID. Indirect cycles remain possible
+through low-level database writes. Authoritative inclusion writes await
+cycle validation and atomic editing.
 
 ### 60.2 Shared resolution and count semantics
 
@@ -3412,7 +3427,8 @@ Keep these counts distinct:
 | Structurally usable deck entries | Entries prepared after gameplay structural validation and media inspection |
 | Duration-eligible deck entries | Prepared entries meeting the configured playback duration |
 
-The gameplay discovery API's `song_count` is the unique resolved stored count.
+With planned gameplay integration, the discovery API's `song_count` will be the
+unique resolved stored count.
 Administrative inspection includes all stored catalog members and relevant
 stored diagnostic status without needing a live media check for each song.
 
@@ -3575,8 +3591,8 @@ visualization comes later.
 
 ### 60.8 Planned delivery and verification
 
-1. Establish the documentation baseline.
-2. Add the playlist-inclusion migration and immediate-member persistence.
+1. Establish the documentation baseline (complete).
+2. Add the playlist-inclusion migration and immediate-member persistence (complete).
 3. Implement shared recursive resolution and atomic create/edit, including
    cycle prevention, draft resolution, provenance, and concurrency safeguards.
 4. Integrate composite resolution with gameplay discovery and selection.
@@ -3586,14 +3602,11 @@ visualization comes later.
 8. Implement resolved-song inspection.
 9. Add membership provenance visualization.
 
-Preserve existing gameplay behavior and avoid unrelated refactoring. Planned
-verification covers:
+Persistence tests cover upgrade and downgrade, existing data preservation,
+association integrity, and immediate-member reads. Planned verification covers:
 
-- Migration preservation of track and playlist identity, creation timestamps,
-  direct membership, and completed history.
-- Deep nesting, shared children, empty playlists, overlapping membership,
-  immediate members, unsaved overlays, and provenance via each immediate
-  child. Detect self-references and cycles, including corrupt stored
+- Deep nesting, shared children, overlapping membership, unsaved overlays, and
+  provenance via each immediate child. Detect cycles, including corrupt stored
   components, while leaving unrelated healthy playlists usable.
 - Atomic rollback on validation or write failures, concurrent edits and
   reciprocal inclusions, repeat conflicts after stale overwrite confirmation,

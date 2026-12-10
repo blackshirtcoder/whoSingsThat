@@ -7,12 +7,12 @@ from typing import Final
 from unicodedata import category, normalize
 from uuid import uuid4
 
-from sqlalchemy import Engine, delete, func, select
+from sqlalchemy import Engine, Select, delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .catalog import StoredTrack, _stored_track_from_row
-from .models import PlaylistRow, PlaylistTrackRow, TrackRow
+from .models import PlaylistInclusionRow, PlaylistRow, PlaylistTrackRow, TrackRow
 
 MAX_PLAYLIST_NAME_LENGTH: Final = 32
 _ALLOWED_PLAYLIST_NAME_PUNCTUATION: Final = frozenset(" -_'.")
@@ -31,7 +31,7 @@ class DuplicatePlaylistNameError(ValueError):
 
 
 class PlaylistNotFoundError(LookupError):
-    """Raised when a playlist mutation targets an unknown identity."""
+    """Raised when an operation requires a playlist with an unknown identity."""
 
     def __init__(self, playlist_id: str):
         super().__init__(f"playlist does not exist: {playlist_id}")
@@ -49,7 +49,7 @@ class TrackNotFoundError(LookupError):
 
 @dataclass(frozen=True, slots=True)
 class StoredPlaylist:
-    """A detached immutable view of one playlist and its current song count."""
+    """A detached immutable view of a playlist and its direct track count."""
 
     playlist_id: str
     name: str
@@ -145,20 +145,64 @@ def get_playlist_by_id(engine: Engine, playlist_id: str) -> StoredPlaylist | Non
 def list_playlists(engine: Engine) -> tuple[StoredPlaylist, ...]:
     """Return all playlists in normalized-name order with current song counts."""
 
+    with Session(engine) as session:
+        return _read_playlists(session, _playlist_summary_query())
+
+
+def get_playlist_children(engine: Engine, playlist_id: str) -> tuple[StoredPlaylist, ...]:
+    """Return immediate children in normalized-name order, with direct track counts.
+
+    Raises PlaylistNotFoundError if the given playlist does not exist.
+    """
+
+    return _get_related_playlists(
+        engine,
+        playlist_id,
+        select(PlaylistInclusionRow.child_playlist_id).where(
+            PlaylistInclusionRow.parent_playlist_id == playlist_id
+        ),
+    )
+
+
+def get_playlist_parents(engine: Engine, playlist_id: str) -> tuple[StoredPlaylist, ...]:
+    """Return immediate parents in normalized-name order, with direct track counts.
+
+    Raises PlaylistNotFoundError if the given playlist does not exist.
+    """
+
+    return _get_related_playlists(
+        engine,
+        playlist_id,
+        select(PlaylistInclusionRow.parent_playlist_id).where(
+            PlaylistInclusionRow.child_playlist_id == playlist_id
+        ),
+    )
+
+
+def _get_related_playlists(
+    engine: Engine, playlist_id: str, related_ids: Select[tuple[str]]
+) -> tuple[StoredPlaylist, ...]:
+    with Session(engine) as session:
+        _require_playlist(session, playlist_id)
+        return _read_playlists(
+            session, _playlist_summary_query().where(PlaylistRow.playlist_id.in_(related_ids))
+        )
+
+
+def _playlist_summary_query() -> Select[tuple[PlaylistRow, int]]:
     song_count = (
         select(func.count(PlaylistTrackRow.track_id))
         .where(PlaylistTrackRow.playlist_id == PlaylistRow.playlist_id)
         .correlate(PlaylistRow)
         .scalar_subquery()
     )
-    with Session(engine) as session:
-        rows = session.execute(
-            select(PlaylistRow, song_count)
-            .order_by(PlaylistRow.name_key, PlaylistRow.playlist_id)
-        ).all()
-        return tuple(
-            _stored_playlist_from_row(row, count) for row, count in rows
-        )
+    return select(PlaylistRow, song_count).order_by(PlaylistRow.name_key, PlaylistRow.playlist_id)
+
+
+def _read_playlists(
+    session: Session, query: Select[tuple[PlaylistRow, int]]
+) -> tuple[StoredPlaylist, ...]:
+    return tuple(_stored_playlist_from_row(row, count) for row, count in session.execute(query))
 
 
 def update_playlist(
@@ -275,7 +319,10 @@ def remove_tracks_from_playlist(
 
 
 def get_playlist_tracks(engine: Engine, playlist_id: str) -> tuple[StoredTrack, ...]:
-    """Return detached member tracks, including their current catalog statuses."""
+    """Return detached direct tracks by track ID, including current catalog statuses.
+
+    Raises PlaylistNotFoundError if the given playlist does not exist.
+    """
 
     with Session(engine) as session:
         _require_playlist(session, playlist_id)

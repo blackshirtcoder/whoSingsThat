@@ -7,7 +7,7 @@ from uuid import UUID
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Engine, inspect, text
+from sqlalchemy import Engine, insert, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 
 from who_sings_that.catalog import (
@@ -28,6 +28,8 @@ from who_sings_that.database import (
     create_sqlite_engine,
     delete_playlist,
     get_playlist_by_id,
+    get_playlist_children,
+    get_playlist_parents,
     get_playlist_tracks,
     get_track_by_id,
     import_tracks,
@@ -42,6 +44,7 @@ from who_sings_that.database import (
 from who_sings_that.database import migration as migration_module
 from who_sings_that.database.engine import sqlite_url
 from who_sings_that.database.migration import _alembic_config_value
+from who_sings_that.database.models import PlaylistInclusionRow
 
 
 @pytest.fixture
@@ -126,6 +129,7 @@ def test_playlist_migration_schema_constraints_and_indexes(tmp_path: Path) -> No
         "completed_game_songmaster_events",
         "completed_games",
         "playback_preferences",
+        "playlist_inclusions",
         "playlist_tracks",
         "playlists",
         "scoring_configuration",
@@ -158,6 +162,11 @@ def test_playlist_migration_schema_constraints_and_indexes(tmp_path: Path) -> No
     assert foreign_keys["playlist_id"]["options"] == {"ondelete": "CASCADE"}
     assert foreign_keys["track_id"]["referred_table"] == "tracks"
     assert foreign_keys["track_id"]["options"] == {"ondelete": "RESTRICT"}
+    assert database_inspector.get_pk_constraint("playlist_inclusions")[
+        "constrained_columns"
+    ] == ["parent_playlist_id", "child_playlist_id"]
+    (reverse_index,) = database_inspector.get_indexes("playlist_inclusions")
+    assert reverse_index["column_names"] == ["child_playlist_id"]
     engine.dispose()
 
 
@@ -187,7 +196,7 @@ def test_upgrade_from_track_only_schema_preserves_tracks_exactly(tmp_path: Path)
             text("SELECT * FROM tracks ORDER BY track_id")
         ).mappings().all()
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-            "0007_scoring_configuration"
+            "0008_playlist_inclusions"
         )
     assert upgraded_rows == original_rows
     assert list_playlists(upgraded_engine) == ()
@@ -405,7 +414,9 @@ def test_track_can_belong_to_multiple_playlists(
         lambda engine, playlist_id: delete_playlist(engine, playlist_id),
         lambda engine, playlist_id: add_tracks_to_playlist(engine, playlist_id, []),
         lambda engine, playlist_id: remove_tracks_from_playlist(engine, playlist_id, []),
-        lambda engine, playlist_id: get_playlist_tracks(engine, playlist_id),
+        get_playlist_tracks,
+        get_playlist_children,
+        get_playlist_parents,
     ],
 )
 def test_mutations_and_member_retrieval_reject_nonexistent_playlist(
@@ -552,3 +563,108 @@ def test_member_retrieval_uses_stored_metadata_and_preserves_ineligible_membersh
     assert member.is_catalog_eligible is False
     assert get_playlist_by_id(engine, playlist.playlist_id).song_count == 1  # type: ignore[union-attr]
     assert not source_path.exists()
+
+
+def insert_inclusions(engine: Engine, *edges: tuple[str, str]) -> None:
+    with engine.begin() as connection:
+        connection.execute(
+            insert(PlaylistInclusionRow),
+            [
+                {"parent_playlist_id": parent, "child_playlist_id": child}
+                for parent, child in edges
+            ],
+        )
+
+
+def test_immediate_members_of_flat_empty_and_composite_playlists(
+    migrated_database: tuple[Path, Engine],
+) -> None:
+    _, engine = migrated_database
+    first_id, second_id, third_id = import_three_tracks(engine)
+    root = create_playlist(engine, "Root")
+    other = create_playlist(engine, "other")
+    child = create_playlist(engine, "z Child", "Includes a grandchild")
+    second_child = create_playlist(engine, "A Child")
+    leaf = create_playlist(engine, "Leaf")
+    empty = create_playlist(engine, "Empty")
+    add_tracks_to_playlist(engine, root.playlist_id, [second_id, first_id])
+    updated_child = add_tracks_to_playlist(engine, child.playlist_id, [third_id])
+    add_tracks_to_playlist(engine, leaf.playlist_id, [first_id])
+    insert_inclusions(
+        engine,
+        (root.playlist_id, child.playlist_id),
+        (root.playlist_id, second_child.playlist_id),
+        (other.playlist_id, child.playlist_id),
+        (child.playlist_id, leaf.playlist_id),
+    )
+
+    assert get_playlist_children(engine, root.playlist_id) == (second_child, updated_child)
+    assert get_playlist_parents(engine, child.playlist_id) == (
+        other,
+        get_playlist_by_id(engine, root.playlist_id),
+    )
+    assert get_playlist_parents(engine, leaf.playlist_id) == (updated_child,)
+    assert get_playlist_children(engine, leaf.playlist_id) == ()
+    assert get_playlist_parents(engine, root.playlist_id) == ()
+    tracks = list_tracks(engine)
+    assert get_playlist_tracks(engine, root.playlist_id) == tracks[:2]
+    assert get_playlist_tracks(engine, child.playlist_id) == tracks[2:]
+    assert get_playlist_tracks(engine, leaf.playlist_id) == tracks[:1]
+    assert get_playlist_tracks(engine, empty.playlist_id) == ()
+    assert get_playlist_children(engine, empty.playlist_id) == ()
+    assert get_playlist_parents(engine, empty.playlist_id) == ()
+
+
+@pytest.mark.parametrize(
+    ("endpoints", "error_message"),
+    [
+        (("parent", "child"), "UNIQUE constraint failed"),
+        (("parent", "parent"), "CHECK constraint failed"),
+        (("missing", "child"), "FOREIGN KEY constraint failed"),
+        (("parent", "missing"), "FOREIGN KEY constraint failed"),
+    ],
+)
+def test_invalid_playlist_inclusions_are_rejected(
+    migrated_database: tuple[Path, Engine],
+    endpoints: tuple[str, str],
+    error_message: str,
+) -> None:
+    _, engine = migrated_database
+    ids = {name: create_playlist(engine, name).playlist_id for name in ("parent", "child")}
+    insert_inclusions(engine, (ids["parent"], ids["child"]))
+    parent, child = endpoints
+
+    with pytest.raises(IntegrityError, match=error_message):
+        insert_inclusions(engine, (ids.get(parent, parent), ids.get(child, child)))
+
+
+@pytest.mark.parametrize("deleted_name", ["parent", "child", "middle"])
+def test_delete_playlist_only_removes_its_associations(
+    migrated_database: tuple[Path, Engine],
+    deleted_name: str,
+) -> None:
+    _, engine = migrated_database
+    track_ids = import_three_tracks(engine)
+    playlists = {
+        name: add_tracks_to_playlist(
+            engine, create_playlist(engine, name).playlist_id, track_ids
+        )
+        for name in ("parent", "middle", "child", "other")
+    }
+    parent, middle, child, other = (
+        playlists[name].playlist_id for name in ("parent", "middle", "child", "other")
+    )
+    edges = {(parent, middle), (middle, child), (parent, other)}
+    insert_inclusions(engine, *edges)
+    original_tracks = list_tracks(engine)
+    deleted_id = playlists[deleted_name].playlist_id
+
+    delete_playlist(engine, deleted_id)
+
+    with engine.connect() as connection:
+        remaining_edges = set(connection.execute(select(
+            PlaylistInclusionRow.parent_playlist_id, PlaylistInclusionRow.child_playlist_id
+        )))
+    assert remaining_edges == {edge for edge in edges if deleted_id not in edge}
+    assert set(list_playlists(engine)) == set(playlists.values()) - {playlists[deleted_name]}
+    assert list_tracks(engine) == original_tracks
