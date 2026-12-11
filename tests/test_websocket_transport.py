@@ -2,6 +2,7 @@ import asyncio
 import json
 import socket
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from copy import deepcopy
 from dataclasses import dataclass
 from decimal import Decimal
@@ -62,6 +63,19 @@ class RunningServer:
     controllers: list[GameController]
 
 
+class _FixtureServer(uvicorn.Server):
+    def __init__(self, config: uvicorn.Config) -> None:
+        super().__init__(config)
+        self.startup_finished = asyncio.Event()
+
+    async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+        try:
+            await super().startup(sockets=sockets)
+        except SystemExit as error:
+            raise RuntimeError("WebSocket test server startup failed") from error
+        self.startup_finished.set()
+
+
 def _inspect_synthetic_track(
     _music_root: str | Path,
     relative_path: str | Path,
@@ -80,6 +94,12 @@ def _inspect_synthetic_track(
 
 @pytest_asyncio.fixture
 async def running_server(tmp_path: Path) -> AsyncIterator[RunningServer]:
+    async with _run_server(tmp_path) as server:
+        yield server
+
+
+@asynccontextmanager
+async def _run_server(tmp_path: Path) -> AsyncIterator[RunningServer]:
     music_root = tmp_path / "music"
     music_root.mkdir()
     settings = ServerSettings(
@@ -99,36 +119,41 @@ async def running_server(tmp_path: Path) -> AsyncIterator[RunningServer]:
         return controller
 
     app = create_app(settings, controller_factory=controller_factory)
-    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    listener.bind(("127.0.0.1", 0))
-    listener.listen()
-    port = listener.getsockname()[1]
-    server = uvicorn.Server(
-        uvicorn.Config(
-            app,
-            log_level="warning",
-            lifespan="on",
-            # Keep the listener cap above the advertised application cap so
-            # this suite also exercises the structured Phase A size rejection.
-            ws_max_size=settings.max_websocket_message_bytes * 2,
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        server = _FixtureServer(
+            uvicorn.Config(
+                app,
+                log_level="warning",
+                lifespan="on",
+                # Keep the listener cap above the advertised application cap so
+                # this suite also exercises the structured Phase A size rejection.
+                ws_max_size=settings.max_websocket_message_bytes * 2,
+            )
         )
-    )
-    task = asyncio.create_task(server.serve(sockets=[listener]))
-    try:
-        await _eventually(lambda: server.started)
-        yield RunningServer(
-            app=app,
-            server=server,
-            task=task,
-            websocket_url=f"ws://127.0.0.1:{port}/ws",
-            http_url=f"http://127.0.0.1:{port}",
-            controllers=controllers,
-        )
-    finally:
-        server.should_exit = True
-        await asyncio.wait_for(task, timeout=5)
-        assert all(not controller.is_running for controller in controllers)
+        task = asyncio.create_task(server.serve(sockets=[listener]))
+        # Wake setup on an early exit as well as after Uvicorn starts accepting.
+        task.add_done_callback(lambda _: server.startup_finished.set())
+        try:
+            await server.startup_finished.wait()
+            if not task.done():
+                yield RunningServer(
+                    app=app,
+                    server=server,
+                    task=task,
+                    websocket_url=f"ws://127.0.0.1:{port}/ws",
+                    http_url=f"http://127.0.0.1:{port}",
+                    controllers=controllers,
+                )
+                return
+        finally:
+            server.should_exit = True
+            await asyncio.wait_for(task, timeout=5)
+            assert all(not controller.is_running for controller in controllers)
+        raise RuntimeError("WebSocket test server exited before it was ready")
 
 
 async def _connect(server: RunningServer) -> tuple[ClientConnection, dict]:
@@ -326,6 +351,45 @@ async def _create_two_player_game(
     )
     assert joined["ok"] is True
     return songmaster, contestant, songmaster_token, contestant_token, game_id
+
+
+@pytest.mark.asyncio
+async def test_server_fixture_waits_for_startup_after_event_loop_stall(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    loop = asyncio.get_running_loop()
+    loop_time = loop.time
+    start_controller = GameController.start
+
+    async def start_after_stall(controller: GameController) -> None:
+        # Model blocking lifespan startup crossing the old two-second poll deadline.
+        monkeypatch.setattr(loop, "time", lambda: loop_time() + 2.1)
+        await start_controller(controller)
+
+    monkeypatch.setattr(GameController, "start", start_after_stall)
+    async with _run_server(tmp_path) as server:
+        assert server.server.started
+        assert server.controllers[0].is_running
+        async with websockets.connect(server.websocket_url) as client:
+            connected = json.loads(await asyncio.wait_for(client.recv(), timeout=2))
+            assert connected["type"] == "transport_connected"
+
+    assert server.task.done()
+    assert not server.controllers[0].is_running
+
+
+@pytest.mark.asyncio
+async def test_server_fixture_surfaces_startup_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    async def fail_start(_controller: GameController) -> None:
+        raise RuntimeError("injected controller startup failure")
+
+    monkeypatch.setattr(GameController, "start", fail_start)
+    with pytest.raises(RuntimeError, match="WebSocket test server startup failed"):
+        async with _run_server(tmp_path):
+            pytest.fail("server fixture yielded after startup failed")
+    assert "injected controller startup failure" in capsys.readouterr().err
 
 
 @pytest.mark.asyncio

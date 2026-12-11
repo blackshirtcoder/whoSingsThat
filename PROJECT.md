@@ -2,13 +2,39 @@
 
 ## Status
 
-**v0.1.0 implementation reference and developer handoff.**
+**v0.2.0 implementation reference and developer handoff.**
 
 This document describes the current web game and its architectural invariants.
 Sections labeled by implementation phase describe facilities that now work
-together. The older Android application is a conceptual predecessor. The
-playlist design in Section 60 distinguishes implemented persistence, gameplay
-integration, and administrative HTTP APIs from the planned browser interface.
+together. The older Android application is a conceptual predecessor.
+
+Core gameplay and playlist administration are implemented and physically
+accepted. Section 60 documents composite playlist persistence, gameplay
+integration, administrative HTTP APIs, the playlist management and editing
+interface, resolved-song inspection, membership provenance, and independent
+administrative song preview.
+
+### Release milestones
+
+| Version | Milestone | Status |
+|---|---|---|
+| v0.1.0 | Feature-complete core gameplay | Released 2026-12-08 |
+| v0.2.0 | Complete playlist administration | Accepted 2026-12-11 |
+| v0.3.0 | Complete remaining administrative functionality | Planned |
+| v1.0.0 | Production readiness and final acceptance | Planned |
+
+The v0.2.0 milestone completes playlist administration through Increment 9,
+with administrative assets v22, Alembic head `0008_playlist_inclusions`,
+763 passing Python tests, 114 passing JavaScript cases across 15 files,
+and all three Firefox regression suites passing.
+
+All playlist administration increments have completed physical acceptance.
+No outstanding defects were identified.
+
+The remaining administrative development includes catalog maintenance,
+scanning and reconciliation, Playback Defaults, Scoring, and Game History.
+Deferred player-facing button-style harmonization and final release
+readiness work remain to be addressed.
 
 ## 1. Product Summary
 
@@ -2288,6 +2314,48 @@ The production fixture covers desktop (1280×800) and touch-sized mobile
 generates MP3 fixtures, and uses three Firefox contexts across a server
 restart. These suites leave the development database and playlists alone.
 Physical speaker verification requires an audible check on the intended device.
+
+#### Pre-v0.2.0 WebSocket fixture investigation
+
+Two full Python runs reported setup errors against different WebSocket tests.
+The retained temporary databases reached Alembic head. In both errors, the
+last database write was more than two seconds after fixture setup created the
+temporary music directory. The failed solo playback run had no seeded
+playlist or synthetic media, which its test body creates before playback.
+Older full-run tracebacks identify the same two-second readiness poll in the
+shared fixture.
+
+The old poll counted synchronous SQLite migration time against the readiness
+deadline. After a long startup delay, the poll could resume and fail while
+the controller and Uvicorn still had startup work queued on the same event
+loop. Advancing the event-loop clock just after migration reproduced the
+setup error for both reported cases on the baseline fixture. In both
+reproductions, Uvicorn reached readiness while the failed fixture was
+shutting it down. The instrumented baseline full run passed with startup
+below 0.44 seconds across all 50 WebSocket cases. The process held 12 to 13
+file descriptors after each case.
+The module-level unsolicited-message buffer retained entries from closed
+clients. Each new client resets its entry, and the fixture error occurred
+before any client used the buffer. The original source of the extra startup
+latency remains unknown.
+
+The fixture now waits for Uvicorn to finish lifespan startup and register the
+listener. Server task completion also wakes setup so an early exit reports
+the startup failure. The fixture uses ephemeral loopback ports, per-test
+SQLite databases, and bounded graceful shutdown. Two regressions
+cover successful WebSocket connection after simulated startup delay and
+failure reporting when application startup raises. The change is confined to
+the test fixture and its coverage. A server task that hangs during startup
+can hold setup open because the fixture waits for readiness or task exit.
+
+The baseline passed 10 ordinary runs of each affected test and one complete
+761-test Python run. With the fixture change, both affected tests passed the
+controlled startup-delay reproduction. All four targeted cases passed in 15
+consecutive runs, and the complete WebSocket module passed 52 tests.
+Two consecutive full Python runs passed 763 tests each (111.08 and 109.79
+seconds).
+JavaScript passed 114 cases across 15 files. Ruff, the Git whitespace check,
+and the offline lockfile and installed-environment consistency checks passed.
 
 ### 51.2 Endpoint, identity, and membership
 
