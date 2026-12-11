@@ -1,20 +1,40 @@
-import { showMessage } from "./admin-messages.js?v=16";
+import { showMessage } from "./admin-messages.js?v=18";
 import {
   compileSongExpression, matchingSongs, songDirectoryFilter, songInheritance, songMembershipFilter,
-  SongSelection, sortSongs,
-} from "./admin-song-query.js?v=16";
-import { bindMultiSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=16";
+  naturalSongOrder, SongSelection, sortSongs,
+} from "./admin-song-query.js?v=18";
+import { bindMultiSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=18";
 
 const unrestricted = compileSongExpression("");
 const format = new Intl.NumberFormat();
 
-export function installSongTable(panel, renderCells, updateActions, openRow) {
+export function trackCells(row, id, track, { showCatalogNotes = true } = {}) {
+  cell(row, track?.artist || "—");
+  const title = cell(row, track ? track.title || track.relative_path : `Unavailable track (ID ${id})`, { heading: true });
+  title.classList.add("song-title");
+  if (track) title.title = track.relative_path;
+  if (showCatalogNotes && track && (!track.enabled || track.problems.length)) {
+    const note = document.createElement("small");
+    note.className = "track-status muted";
+    note.textContent = [track.enabled ? "" : "Disabled", ...track.problems.map(({ message }) => message)]
+      .filter(Boolean).join(" · ");
+    title.append(note);
+  }
+  const seconds = track?.duration_seconds;
+  const rounded = Math.round(seconds);
+  const length = seconds == null ? "—"
+    : `${Math.floor(rounded / 60)}:${String(rounded % 60).padStart(2, "0")}`;
+  cell(row, length, { numeric: true }).classList.add("song-length");
+}
+
+export function installSongTable(panel, renderCells, updateActions, openRow, { statusMatches } = {}) {
+  const isResolved = panel === "resolved";
   const isDestination = panel === "destination";
-  const container = byId(isDestination ? "direct-songs" : "source-songs");
+  const container = byId(isResolved ? "resolved-songs" : isDestination ? "direct-songs" : "source-songs");
   const counts = byId(`${panel}-counts`);
-  const feedback = byId(isDestination ? "destination-removal-feedback" : "source-add-feedback");
+  const feedback = isResolved ? null : byId(isDestination ? "destination-removal-feedback" : "source-add-feedback");
   const directory = byId(`${panel}-directory`);
-  const membership = byId(`${panel}-membership`);
+  const category = byId(isResolved ? "resolved-status-filter" : `${panel}-membership`);
   const help = byId(`${panel}-search-help`);
   help.querySelector(".shared-search-help").replaceWith(byId("shared-song-search-help").content.cloneNode(true));
   const errors = byId(`${panel}-filter-errors`);
@@ -25,10 +45,11 @@ export function installSongTable(panel, renderCells, updateActions, openRow) {
   const table = document.createElement("table");
   table.className = "selectable-table";
   table.setAttribute("role", "grid");
-  table.setAttribute("aria-labelledby", isDestination ? "direct-songs-heading" : "mode-songs");
+  table.setAttribute("aria-labelledby", isResolved ? "resolved-heading" : isDestination ? "direct-songs-heading" : "mode-songs");
   table.setAttribute("aria-multiselectable", "true");
   const headings = table.createTHead().insertRow();
-  const headers = sortableHeadings(headings, songColumns, (key) => {
+  const columns = isResolved ? [...songColumns, ["status_order", "Status"]] : songColumns;
+  const headers = sortableHeadings(headings, columns, (key) => {
     sortDirection = sortField === key ? -sortDirection : 1;
     sortField = key;
     sortRecords();
@@ -62,14 +83,15 @@ export function installSongTable(panel, renderCells, updateActions, openRow) {
   let directIds = [];
 
   function sortRecords() {
-    ordered = sortSongs(records, sortField, sortDirection);
+    ordered = sortSongs(records, sortField, sortDirection, isResolved ? naturalSongOrder : undefined);
     updateSortHeadings(headers, sortField, sortDirection);
   }
 
   function updateCounts() {
     const matching = resultStatus === "ready" ? format.format(selection.ids.length) : "—";
     const totalLabel = isDestination ? "direct songs" : "catalog songs";
-    const text = `${format.format(records.length)} ${totalLabel} · ${matching} matching · ${format.format(selection.selected.size)} selected`;
+    const total = isResolved ? "" : `${format.format(records.length)} ${totalLabel} · `;
+    const text = `${total}${matching} matching · ${format.format(selection.selected.size)} selected`;
     if (counts.textContent !== text) counts.textContent = text;
     updateActions();
   }
@@ -113,7 +135,9 @@ export function installSongTable(panel, renderCells, updateActions, openRow) {
       updateInheritance = inheritance !== next && (inheritance?.status !== next.status || next.status === "ready");
       inheritance = next;
     }
-    const member = songMembershipFilter(membership.value, draft, resolution);
+    const member = isResolved
+      ? { status: "ready", matches: (id) => statusMatches(catalog.get(id), category.value) }
+      : songMembershipFilter(category.value, draft, resolution);
     const [artist, title] = fields.map(({ matches }) => matches);
     resultStatus = !artist || !title ? "invalid" : member.status;
     const ids = resultStatus === "ready" ? matchingSongs(ordered, searchText, {
@@ -161,7 +185,9 @@ export function installSongTable(panel, renderCells, updateActions, openRow) {
       invalid: "Correct the search expression to see matching songs.",
       pending: "Calculating membership for this filter…",
       unavailable: "Membership is unavailable. Retry the draft count in Destination.",
-      ready: records.length ? "No matching songs." : isDestination ? "No direct songs." : "No catalog songs.",
+      ready: records.length ? "No matching songs." : {
+        resolved: "This composition contains no songs.", destination: "No direct songs.", source: "No catalog songs.",
+      }[panel],
     }[resultStatus];
     if (empty.textContent !== message) empty.textContent = message;
     updateCounts();
@@ -189,20 +215,20 @@ export function installSongTable(panel, renderCells, updateActions, openRow) {
       readExpression(field);
     }
     directory.value = "";
-    membership.value = "all";
-    showMessage(feedback);
+    category.value = "all";
+    if (feedback) showMessage(feedback);
   }
 
   for (const field of fields) {
     field.input.addEventListener("input", () => {
       readExpression(field);
-      showMessage(feedback);
+      if (feedback) showMessage(feedback);
       render();
     });
   }
-  for (const control of [directory, membership]) {
+  for (const control of [directory, category]) {
     control.addEventListener("change", () => {
-      showMessage(feedback);
+      if (feedback) showMessage(feedback);
       render();
     });
   }

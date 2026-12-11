@@ -428,3 +428,52 @@ body:has(#playlist-editor:not([hidden])) main {
 #source-playlist-rows tbody { user-select: none; }
 .source-row-icon { display: inline-block; min-width: 1.4em; }
 .source-row-warning { margin-inline-start: .6rem; color: #952632; font-weight: 600; }
+
+.destination-toolbar { margin: 0; }
+.destination-toolbar > button { min-height: 1.9rem; padding: .15rem .55rem; }
+#resolved-dialog {
+  width: min(94vw, calc(100% - 1.25rem));
+  height: calc(100dvh - clamp(1.25rem, 6vh, 6rem));
+  max-height: calc(100dvh - 1.25rem);
+  overflow: hidden;
+}
+#resolved-dialog[open], .resolved-body, #resolved-content {
+  display: flex;
+  flex-direction: column;
+}
+.resolved-heading {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .65rem;
+}
+.resolved-heading .panel-title { align-self: center; }
+.resolved-body { flex: 1; min-height: 0; }
+#retry-resolved { align-self: flex-start; margin-top: .35rem; }
+#resolved-content { flex: 1; min-height: 0; }
+#resolved-summary { margin: 0 0 .35rem; }
+#resolved-content > :is(.draft-counts, .song-filters, .song-filter-toolbar) { flex: none; }
+#resolved-content > .song-filter-toolbar:has(#resolved-search-help[open]) { flex: 0 1 auto; }
+#resolved-songs {
+  flex: 1 1 0;
+  min-height: 3rem;
+  max-height: none;
+  overscroll-behavior: contain;
+}
+#resolved-content:has(#resolved-search-help[open]) #resolved-songs { min-height: 0; }
+#resolved-songs tbody { user-select: none; }
+.resolved-catalog-status { width: 30%; font-weight: 600; }
+.resolved-catalog-status[data-severity="error"] { color: #952632; }
+.resolved-catalog-status[data-severity="warning"] { color: #775009; }
+.resolved-catalog-status[data-severity="success"] { color: #23683e; }
+.resolved-catalog-status[data-severity="muted"] { color: var(--muted); }
+
+@media (min-width: 1000px) {
+  #resolved-content .song-filters {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr);
+  }
+}
+@media (max-height: 320px) {
+  #resolved-content > .song-filter-toolbar:has(#resolved-search-help[open]) { min-height: 6rem; }
+}

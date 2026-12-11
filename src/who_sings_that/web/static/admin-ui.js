@@ -1,4 +1,4 @@
-import { adminRequest, AdminApiError } from "./admin-api.js?v=16";
+import { adminRequest, AdminApiError } from "./admin-api.js?v=18";
 
 export const byId = (id) => document.getElementById(id);
 export const count = (value) => Number.isInteger(value) && value >= 0;
@@ -25,6 +25,15 @@ export const playlistPath = (id) => `/playlists/${encodeURIComponent(id)}`;
 export const compositionRequest = (path, options) => adminRequest(path, { ...options, exactTrackIds: true });
 export const trackId = (id) => (typeof id === "bigint" || Number.isSafeInteger(id)) && id > 0;
 export const childId = (id) => typeof id === "string" && id.length > 0;
+
+export function validCatalogTrack(track) {
+  return trackId(track?.track_id)
+    && typeof track.relative_path === "string"
+    && (track.artist === null || typeof track.artist === "string")
+    && (track.title === null || typeof track.title === "string")
+    && (track.duration_seconds === null || Number.isFinite(track.duration_seconds))
+    && typeof track.enabled === "boolean" && Array.isArray(track.problems);
+}
 
 export function validateEditState(state, id) {
   const playlist = state?.playlist;

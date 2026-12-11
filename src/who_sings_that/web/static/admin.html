@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Who Sings That? — Administration</title>
     <link rel="icon" href="/favicon.ico">
-    <link rel="stylesheet" href="/static/admin.css?v=16">
-    <script type="module" src="/static/admin.js?v=16"></script>
+    <link rel="stylesheet" href="/static/admin.css?v=18">
+    <script type="module" src="/static/admin.js?v=18"></script>
   </head>
   <body>
     <header class="admin-header">
@@ -23,6 +23,7 @@
           <div class="actions">
             <button id="new-playlist" type="button">New Playlist</button>
             <button id="edit-playlist" type="button" disabled>Edit</button>
+            <button id="view-saved-resolved" type="button" aria-haspopup="dialog" disabled>View Resolved Songs</button>
             <button id="delete-playlist" type="button" disabled>Delete…</button>
             <button id="refresh" type="button">Refresh</button>
           </div>
@@ -188,7 +189,10 @@
               </div>
             </section>
             <section class="editor-panel destination-column" aria-labelledby="destination-heading">
-              <h3 id="destination-heading" class="panel-title">Destination</h3>
+              <div class="panel-toolbar destination-toolbar">
+                <h3 id="destination-heading" class="panel-title">Destination</h3>
+                <button id="view-draft-resolved" type="button" aria-haspopup="dialog" disabled>View Resolved Songs</button>
+              </div>
               <p id="draft-counts" class="draft-counts" role="status"></p>
               <p id="resolution-status" class="admin-message" role="status"></p>
               <button id="retry-resolution" type="button" hidden>Retry count</button>
@@ -313,6 +317,67 @@
         <code>Rockabilly</code> is a separate folder. <strong>All directories</strong> searches everywhere.
         <strong>Catalog root only</strong>, when available, searches only songs stored at the top level.</p>
     </template>
+
+    <dialog id="resolved-dialog" aria-labelledby="resolved-heading">
+      <header class="dialog-heading resolved-heading">
+        <h2 id="resolved-heading" class="panel-title"></h2>
+        <button id="close-resolved" type="button" autofocus>Close</button>
+      </header>
+      <div class="dialog-body resolved-body">
+        <p id="resolved-notice" class="admin-message" role="status"></p>
+        <button id="retry-resolved" type="button" hidden>Retry Resolution</button>
+        <div id="resolved-content" hidden>
+          <p id="resolved-summary" class="draft-counts" role="status"></p>
+          <div class="song-filters">
+            <div>
+              <label for="resolved-artist">Artist</label>
+              <input id="resolved-artist" type="search" aria-describedby="resolved-artist-error" autocomplete="off">
+            </div>
+            <div>
+              <label for="resolved-title">Title</label>
+              <input id="resolved-title" type="search" aria-describedby="resolved-title-error" autocomplete="off">
+            </div>
+            <div>
+              <label for="resolved-directory">Directory</label>
+              <select id="resolved-directory"></select>
+            </div>
+            <div>
+              <label for="resolved-status-filter">Status</label>
+              <select id="resolved-status-filter">
+                <option value="all">All songs</option>
+                <option value="available">Available</option>
+                <option value="disabled">Disabled</option>
+                <option value="media">Media problems</option>
+              </select>
+            </div>
+            <div id="resolved-filter-errors" class="admin-message filter-errors" data-severity="error" role="status" hidden>
+              <strong>ERROR:</strong>
+              <div>
+                <div id="resolved-artist-error"></div>
+                <div id="resolved-title-error"></div>
+              </div>
+            </div>
+          </div>
+          <div class="song-filter-toolbar">
+            <p id="resolved-counts" class="song-counts muted" role="status"></p>
+            <button id="clear-resolved-filters" class="clear-song-filters" type="button">Clear Filters</button>
+            <details id="resolved-search-help" class="song-search-help">
+              <summary>Search help</summary>
+              <div class="search-help-content" role="region" aria-label="Resolved song search reference" tabindex="0">
+                <div class="shared-search-help"></div>
+                <p>Songs must match all active filters.</p>
+                <h5>Status</h5>
+                <p>Status reflects stored catalog information. Opening this viewer does not check files or
+                  determine gameplay eligibility. Available means enabled with a valid recorded media status and
+                  no recorded media problem. Disabled songs can also match Media problems. Metadata review
+                  messages alone do not indicate a media problem.</p>
+              </div>
+            </details>
+          </div>
+          <div class="table-scroll member-scroll" id="resolved-songs"></div>
+        </div>
+      </div>
+    </dialog>
 
     <dialog id="leave-editor-dialog" aria-labelledby="leave-editor-title">
       <header class="dialog-heading"><h2 id="leave-editor-title">Unsaved Playlist Changes</h2></header>

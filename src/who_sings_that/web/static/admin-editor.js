@@ -1,43 +1,19 @@
-import { DraftResolution, PlaylistDraft } from "./admin-draft.js?v=16";
-import { installSourcePlaylists, sourceCycleMessage, sourceItemCount } from "./admin-source-playlists.js?v=16";
-import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=16";
-import { installSongTable } from "./admin-song-table.js?v=16";
-import { showMessage } from "./admin-messages.js?v=16";
+import { DraftResolution, PlaylistDraft } from "./admin-draft.js?v=18";
+import { installSourcePlaylists, sourceCycleMessage, sourceItemCount } from "./admin-source-playlists.js?v=18";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=18";
+import { installSongTable, trackCells } from "./admin-song-table.js?v=18";
+import { showMessage } from "./admin-messages.js?v=18";
 import {
   bindRowSelection, byId, cell, childId, compositionRequest, playlistPath, readCompositionResolution,
-  readPlaylists, requireResponse, trackId, validateEditState,
-} from "./admin-ui.js?v=16";
+  readPlaylists, requireResponse, validCatalogTrack, validateEditState,
+} from "./admin-ui.js?v=18";
 
 const format = new Intl.NumberFormat();
 
 async function readCatalog() {
   const { tracks } = await compositionRequest("/catalog");
-  requireResponse(Array.isArray(tracks) && tracks.every((track) => trackId(track?.track_id)
-    && typeof track.relative_path === "string"
-    && (track.artist === null || typeof track.artist === "string")
-    && (track.title === null || typeof track.title === "string")
-    && (track.duration_seconds === null || Number.isFinite(track.duration_seconds))
-    && typeof track.enabled === "boolean" && Array.isArray(track.problems)));
+  requireResponse(Array.isArray(tracks) && tracks.every(validCatalogTrack));
   return new Map(tracks.map((track) => [track.track_id, track]));
-}
-
-function trackCells(row, id, track) {
-  cell(row, track?.artist || "—");
-  const title = cell(row, track ? track.title || track.relative_path : `Unavailable track (ID ${id})`, { heading: true });
-  title.classList.add("song-title");
-  if (track) title.title = track.relative_path;
-  if (track && (!track.enabled || track.problems.length)) {
-    const note = document.createElement("small");
-    note.className = "track-status muted";
-    note.textContent = [track.enabled ? "" : "Disabled", ...track.problems.map(({ message }) => message)]
-      .filter(Boolean).join(" · ");
-    title.append(note);
-  }
-  const seconds = track?.duration_seconds;
-  const rounded = Math.round(seconds);
-  const length = seconds == null ? "—"
-    : `${Math.floor(rounded / 60)}:${String(rounded % 60).padStart(2, "0")}`;
-  cell(row, length, { numeric: true }).classList.add("song-length");
 }
 
 function memberTable(id, columns, emptyText, renderCells, updateActions) {
@@ -150,13 +126,14 @@ function showSavedComposition(container, state, workflow) {
 
 const nameErrors = new Set(["invalid_playlist_name", "duplicate_playlist_name"]);
 
-export function installPlaylistEditor(onReturn) {
+export function installPlaylistEditor(onReturn, resolvedViewer) {
   const view = byId("playlist-editor");
   const management = byId("playlist-management");
   const heading = byId("editor-heading");
   const workspace = byId("editor-workspace");
   const status = byId("editor-status");
   const counts = byId("draft-counts");
+  const viewResolved = byId("view-draft-resolved");
   const resolutionStatus = byId("resolution-status");
   const retryResolution = byId("retry-resolution");
   const retry = byId("retry-editor");
@@ -214,6 +191,7 @@ export function installPlaylistEditor(onReturn) {
     const draft = current?.draft;
     const pending = current?.pending || current?.validating;
     const blocked = !draft || pending || current?.uncertain?.needsCheck;
+    viewResolved.disabled = !draft || Boolean(pending);
     save.disabled = blocked || current?.deleted;
     saveAs.disabled = blocked || !draft?.id;
     cancel.disabled = name.readOnly = description.readOnly = Boolean(pending);
@@ -631,6 +609,13 @@ export function installPlaylistEditor(onReturn) {
   });
   cancel.addEventListener("click", leave);
   retry.addEventListener("click", () => void load(current));
+  viewResolved.addEventListener("click", () => {
+    if (!canEditMembership()) return;
+    const workflow = current;
+    const members = workflow.draft.members();
+    resolvedViewer.open(viewResolved, workflow.draft.name.trim() || "Unnamed Playlist",
+      () => resolveMembers(workflow, members));
+  });
   retryResolution.addEventListener("click", () => {
     counts.tabIndex = -1;
     counts.focus();

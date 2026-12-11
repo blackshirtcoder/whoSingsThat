@@ -28,7 +28,7 @@ def test_admin_page_and_assets_work_without_game_membership(tmp_path: Path) -> N
         assert style and script
         stylesheet, entrypoint = style[1], script[1]
         version = urlsplit(stylesheet).query
-        assert version.startswith("v=") and urlsplit(entrypoint).query == version
+        assert version == "v=18" and urlsplit(entrypoint).query == version
         css = client.get(stylesheet)
         assert css.status_code == 200 and css.headers["content-type"].startswith("text/css")
         module = client.get(entrypoint)
@@ -48,7 +48,7 @@ def test_admin_page_and_assets_work_without_game_membership(tmp_path: Path) -> N
                 pending.append((url, asset.text))
         assert {urlsplit(url).path for url in dependencies} == {
             f"/static/admin-{name}.js"
-            for name in ("api", "messages", "editor", "draft", "ui", "song-query", "song-table", "source-playlists")
+            for name in ("api", "messages", "editor", "draft", "ui", "song-query", "song-table", "source-playlists", "resolved")
         }
 
         assert client.get("/api/admin/playlists").json() == {"playlists": []}

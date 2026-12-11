@@ -1,10 +1,11 @@
-import { adminRequest } from "./admin-api.js?v=16";
-import { showMessage } from "./admin-messages.js?v=16";
+import { adminRequest } from "./admin-api.js?v=18";
+import { showMessage } from "./admin-messages.js?v=18";
 
-import { installPlaylistEditor } from "./admin-editor.js?v=16";
+import { installResolvedViewer } from "./admin-resolved.js?v=18";
+import { installPlaylistEditor } from "./admin-editor.js?v=18";
 import {
-  bindRowSelection, byId, cell, count, playlistPath, readPlaylists, requireResponse, validPlaylist,
-} from "./admin-ui.js?v=16";
+  bindRowSelection, byId, cell, count, playlistPath, readCompositionResolution, readPlaylists, requireResponse, validPlaylist,
+} from "./admin-ui.js?v=18";
 
 const listing = byId("listing");
 const rows = byId("playlist-rows");
@@ -13,6 +14,7 @@ const feedback = byId("feedback");
 const refresh = byId("refresh");
 const newPlaylist = byId("new-playlist");
 const editPlaylist = byId("edit-playlist");
+const viewResolved = byId("view-saved-resolved");
 const deletePlaylist = byId("delete-playlist");
 
 let playlists = new Map();
@@ -22,6 +24,7 @@ let listingRequest = 0;
 
 function updateActions() {
   editPlaylist.disabled = !listingReady || !playlists.has(selectedId);
+  viewResolved.disabled = editPlaylist.disabled;
   deletePlaylist.disabled = !listingReady || playlists.get(selectedId)?.integrity_status !== "ok";
 }
 
@@ -96,6 +99,7 @@ refresh.addEventListener("click", () => {
   void refreshPlaylists();
 });
 
+const resolvedViewer = installResolvedViewer();
 const editor = installPlaylistEditor(({ result, id, refreshListing }) => {
   if (result) {
     selectedId = result.playlist.playlist_id;
@@ -104,6 +108,13 @@ const editor = installPlaylistEditor(({ result, id, refreshListing }) => {
   if (refreshListing) void refreshPlaylists();
   const returnedRow = Array.from(rows.children).find((row) => row.dataset.playlistId === id);
   (result ? refresh : returnedRow ?? newPlaylist).focus();
+}, resolvedViewer);
+
+viewResolved.addEventListener("click", () => {
+  if (viewResolved.disabled) return;
+  const id = selectedId;
+  resolvedViewer.open(viewResolved, playlists.get(id).playlist.name,
+    () => readCompositionResolution(`${playlistPath(id)}/resolved`), { saved: true });
 });
 
 newPlaylist.addEventListener("click", () => {

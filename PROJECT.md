@@ -3381,7 +3381,9 @@ implements the composition editor and membership history. Increment 6C adds
 Source Songs filtering, selection, sorting, and grouped additions. Increment 6D
 adds hierarchical Source Playlists browsing, live playlist inclusion, and
 recursive direct-song copying. Increment 6E adds advanced Destination
-direct-song controls. The resolved-song viewer remains planned.
+direct-song controls. Increment 6F verifies integrated editor workflows.
+Increment 7 implements the shared resolved-song viewer described in
+Section 60.16.
 Existing gameplay contracts, including Sections 16–20, 23, 42, and 48,
 continue to apply.
 
@@ -3652,12 +3654,11 @@ in Section 60.9. Each operation ends its transaction before operator review.
 
 ### 60.7 Resolved-song viewer
 
-Provide a read-only viewer from playlist management and from the editor.
-Show all deduplicated resolved songs with normal song filtering and sorting
-and counts for direct songs, immediate included playlists, and unique
-resolved songs. From the editor, inspect the unsaved composition without
-saving it. Prefer a large overlay over the editor initially. Preserve the
-working composition, selections, filters, navigation, and scroll positions.
+The shared read-only viewer opens as a large modal from playlist management
+or the editor's Destination. It shows the authoritative direct song, immediate
+playlist, and unique resolved song counts, with a filterable and sortable grid
+of all resolved tracks. Destination inspection uses its unsaved working
+composition. See Section 60.16 for the implemented contract.
 
 Provenance visualization is an agreed follow-on in this phase. The basic
 editor and viewer can ship before it. Assign distinct local presentation
@@ -3692,9 +3693,11 @@ visualization comes later.
     The v14 presentation refinements and v15 Destination layout passed
     physical review).
 11. Verify the integrated editor workflows (Increment 6F, Section 60.15).
-    Physical integration acceptance is pending.
-12. Implement resolved-song inspection.
-13. Add membership provenance visualization.
+    Physical integration acceptance passed on 2026-12-10.
+12. Implement resolved-song inspection (Increment 7, Section 60.16).
+    All six v17 functional acceptance phases passed. Final v18 presentation
+    acceptance is pending.
+13. Add membership provenance visualization (Increment 8, planned).
 14. Implement Administrative Song Preview as a separate increment after
     the playlist editor and resolved-song viewer are complete and before
     playlist administration is considered feature-complete.
@@ -4804,9 +4807,158 @@ No additional defects were discovered during physical acceptance.
 The temporary acceptance database was removed, and the regular development
 database remained untouched.
 
-Resolved-song inspection, detailed provenance visualization, Administrative
-Song Preview, deferred player-facing button-style harmonization, and
-remaining administrative functionality remain planned.
+### 60.16 Resolved-song inspection (Increment 7)
+
+Administrative assets v18 provide a gold **View Resolved Songs** action
+for the selected playlist in management and for the overall Destination
+composition in the editor. The actions share a native modal with a compact
+dark blue title, gold Close control, authoritative composition summary,
+filters, counts, Clear Filters, expandable Search help, and an independently
+scrolling song grid. At viewport widths of at least 1,000 CSS pixels, the
+viewer filters share a single row in a 3:3:2:2 ratio. Narrower views use the
+two-by-two layout. Consolidated syntax errors span all columns. The editor's
+Source and Destination filters retain their accepted layouts. An unnamed draft is titled
+**Resolved Songs — Unnamed Playlist**. A corrupt saved playlist can be
+selected for inspection so the authoritative error is visible in the modal.
+
+On each open, management reads `GET /api/admin/playlists/{playlist_id}/resolved`.
+Destination POSTs a snapshot of the working direct track and child IDs to
+`/api/admin/playlists/resolve-draft` using the existing draft identity rules.
+A new draft has no persistent ID. A draft retained after the editor learns
+its saved destination was deleted uses the new-draft identity, as it does
+for other draft resolution. Both paths use the existing recursive resolver.
+The browser preserves exact track IDs, rejects duplicate identities in a
+resolution response, and retains the original direct-membership flags,
+immediate child IDs, and child summaries for Increment 8.
+
+The grid reuses administrative row rendering, sorting, selection, search
+syntax diagnostics, physical directory choices, and Search help. It shows
+Artist, Title, Length, and Status. Natural textual ordering uses numeric
+collation within names and titles, with case and accents ignored. Length
+sorts numerically, missing values sort last, and exact track ID breaks
+remaining ties. Ascending Status starts with available and metadata review,
+then unknown, disabled, invalid, inaccessible, and missing. The most severe
+recorded media condition determines the sort position for a song with more
+than one condition, and the cell lists the applicable conditions. Artist,
+Title, Directory, and Status combine with AND. Invalid Boolean input
+shows consolidated field-specific errors and an unavailable matching count.
+Selection survives sorting and intersects with each new valid result.
+Keyboard ranges and Ctrl+A operate on the matching rows. Activation has no
+membership or playback action.
+
+Resolved membership is the recursive union of stored references. It includes
+disabled tracks and tracks with recorded problems. **Available** in the
+viewer means enabled with recorded `valid` media status and no recorded
+media problem. A valid record with metadata-only problems can still match
+Available. Media states `missing`, `unreadable`, and `invalid`, and the
+corresponding stored `file_missing`, `file_unreadable`, and `invalid_mp3`
+problem codes, produce Missing, Inaccessible, or Invalid MP3 labels. Stored
+problem messages are visible in the Status cell. Disabled and Media problems
+may both match the same song. An unrecognized or absent media state without
+a known media problem is shown as Availability unknown. Catalog status
+reflects prior inspection. Gameplay eligibility is evaluated separately when
+preparing a deck, using media inspection and the configured playback rules.
+
+The modal isolates interaction, starts focus on Close, restores focus to the
+launch button, and handles Escape independently of editor discard. It starts
+each opening with fresh filters, sort, selection, and scroll. The resolution
+request has its own session identity. Closing invalidates that identity, so
+late success or failure is ignored even after switching entry points. A
+failed resolution shows no membership rows and can be retried in place.
+Viewer operations leave the editor and management models alone and do not
+perform playlist or catalog writes, create history entries, check media
+files, or prepare a deck.
+
+#### Verification and physical acceptance
+
+Work started from `master` at `9a7ae37` with administrative assets v16
+and Alembic head `0008_playlist_inclusions`. The Python suite passed all
+741 tests. The Node suite passed all 14 files, with 108 individual cases
+confirmed in in-process mode. Ruff and the Git whitespace check passed.
+Production UI Firefox passed at 1280×800 and 360×640. The live lifecycle
+suite passed across three browser contexts and a server restart, including
+the cross-game name collision and rejoin checks.
+
+The complete administrative Firefox suite passed. Its viewer regressions
+exercise nested and overlapping contributions,
+tracks with IDs above JavaScript's safe integer range, empty and unsaved
+compositions, catalog statuses, combined filters and syntax errors,
+desktop keyboard selection, state preservation, corruption and concurrent
+deletion, retries, and stale responses between viewer sessions. The bulk
+fixture exercises the viewer at 1280×800, 1920×1080, 2560×1440, and 600×640.
+Opening a 4,100-song saved composition through ready rows took 693–889 ms
+across the four viewports. Closing took 673–753 ms. These wall times include
+Playwright interactions and assertions. At 1280×800, synchronous handler
+times and elapsed times through two animation frames were 63/213 ms for a
+Boolean filter, 38/49 ms for Directory, 3/24 ms for Status, 88/303 ms for
+Clear Filters, 87/304 ms for Status sort, 13/72 ms for Ctrl+A, and
+0/97 ms and 0/69 ms (rounded) for opening and closing Search help. The automation
+checked keyboard focus and layout. Physical assistive-technology review
+remains outside this automated coverage.
+
+The default sandbox denied local sockets, and the online dependency lookup
+could not resolve DNS. Verification used the cached locked dependencies
+offline, local loopback access, and isolated RAM-backed databases.
+The development database and its backup retained their original SHA-256
+checksums.
+
+#### v17 physical acceptance and v18 refinements
+
+The operator passed all six v17 functional acceptance phases. These covered
+saved resolution and recursive deduplication, catalog statuses and overlapping
+filters, Boolean search and desktop selection, empty and unsaved drafts,
+editor state and membership history, and large compositions with fresh
+viewer sessions. The 4,101-song view opened in less than one second. Other
+tested interactions also took less than one second and often felt faster than
+half a second. Selecting all 4,101 songs, filtering to 67, and clearing the
+filter left those 67 songs selected.
+
+Firefox restored actual focus to the launch button after Escape from both
+management and Destination. After a pointer launch the button had focus
+without matching `:focus-visible`. After a keyboard launch it matched
+`:focus-visible` and showed the established outline. Tab continued from the
+launch button. This matches Firefox's focus indication behavior. The focus
+implementation and styles are unchanged.
+
+The operator confirmed independent scrolling at 600×640. At the additional
+640×480 viewport, Firefox reproduced the reported v17 behavior. A 175-pixel
+wheel gesture over the rows moved the modal body by 175 pixels and left the
+table's scroll offset at zero. The short-height minimum-content rule let the
+song pane grow to the full height of its rows. In v18 the song pane takes the
+remaining height, with outer scrolling reserved for exceptionally short
+views. Expanded Search help uses the available height and can displace the
+table. Help scrolls internally when its content exceeds that space. Closing
+help restores the table's height and preserves filters, sort, and selection.
+
+The complete v18 administrative Firefox suite passed. Viewer checks passed
+at the four established viewports and
+at 640×480. Tests use actual wheel and Page Down input, verify sticky
+headings and stationary controls, and exercise Search help with short and
+long content. The 4,100-song viewer opened in 709–1,009 ms in the full-suite
+run across the five sizes, including Playwright interactions and assertions.
+The JavaScript suite passed all 14 files and 108 individual cases. The
+Python administrative asset smoke test, Ruff, and Git whitespace check
+passed.
+
+Final physical acceptance of the v18 refinements completed successfully
+on 2026-12-10. The operator accepted the single-row desktop filter proportions
+and verified full-width consolidated syntax errors. Expanded Search help
+occupied only the vertical space required by its content, and collapsing
+help restored the song table to its original dimensions.
+
+Independent song-table scrolling was physically verified at both 600×640
+and 640×480, with the two-by-two filter arrangement, filter controls, and
+column headings remaining stationary. The existing two-by-two Source and
+Destination editor filter arrangements were also verified.
+
+All six functional acceptance phases and the final presentation refinements
+are accepted. No outstanding defects were identified. The temporary
+acceptance database was removed, and the regular development database
+remained untouched.
+
+Increment 8 adds detailed membership provenance and the child-playlist
+color legend. Administrative Song Preview follows as a separate increment.
+
 
 ### Deferred player-facing button-style harmonization
 
