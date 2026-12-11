@@ -1,9 +1,9 @@
-import { showMessage } from "./admin-messages.js?v=15";
+import { showMessage } from "./admin-messages.js?v=16";
 import {
   compileSongExpression, matchingSongs, songDirectoryFilter, songInheritance, songMembershipFilter,
   SongSelection, sortSongs,
-} from "./admin-song-query.js?v=15";
-import { bindMultiSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=15";
+} from "./admin-song-query.js?v=16";
+import { bindMultiSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=16";
 
 const unrestricted = compileSongExpression("");
 const format = new Intl.NumberFormat();
@@ -156,7 +156,6 @@ export function installSongTable(panel, renderCells, updateActions, openRow) {
     if (updateInheritance) {
       for (const row of rows.values()) paintInheritance(row);
     }
-    if (reset) container.scrollTop = 0;
     empty.hidden = Boolean(ids.length);
     const message = {
       invalid: "Correct the search expression to see matching songs.",

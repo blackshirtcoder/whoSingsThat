@@ -1,9 +1,9 @@
-import { showMessage } from "./admin-messages.js?v=15";
-import { alphabetical, SongSelection, sortSongs } from "./admin-song-query.js?v=15";
+import { showMessage } from "./admin-messages.js?v=16";
+import { alphabetical, SongSelection, sortSongs } from "./admin-song-query.js?v=16";
 import {
   bindMultiSelection, byId, cell, compositionRequest, playlistPath, readCompositionResolution,
   readPlaylists, requireResponse, songColumns, sortableHeadings, updateSortHeadings, validateEditState,
-} from "./admin-ui.js?v=15";
+} from "./admin-ui.js?v=16";
 
 const format = new Intl.NumberFormat();
 export const sourceItemCount = (n, label) => `${format.format(n)} ${label}${n === 1 ? "" : "s"}`;

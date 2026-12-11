@@ -3689,9 +3689,10 @@ visualization comes later.
    2026-12-10).
 10. Implement advanced Destination direct-song controls (Increment 6E,
     all eight functional phases physically accepted on 2026-12-10.
-    The v14 presentation refinements passed physical review. Final physical
-    review of the v15 Destination layout is pending).
-11. Complete physical integration verification of the editor workflows.
+    The v14 presentation refinements and v15 Destination layout passed
+    physical review).
+11. Verify the integrated editor workflows (Increment 6F, Section 60.15).
+    Physical integration acceptance is pending.
 12. Implement resolved-song inspection.
 13. Add membership provenance visualization.
 14. Implement Administrative Song Preview as a separate increment after
@@ -4658,6 +4659,154 @@ All 105 JavaScript tests, the Python administrative asset smoke test, Ruff,
 and the whitespace check also passed.
 Resolved-song inspection, detailed provenance visualization, and Administrative
 Song Preview remain planned.
+
+### 60.15 Integrated playlist editor verification (Increment 6F)
+
+Verification started on `master` at `2e8737d` with administrative assets v15
+and Alembic head `0008_playlist_inclusions`. The existing regression baseline
+was 741 Python tests and 105 JavaScript cases across 13 files.
+
+Both song grids use the same query, directory, sorting, and selection
+implementation with independent table state. The editor owns one working
+composition and one membership history per session. One authoritative draft
+resolution feeds the summary and both song grids. A successful mixed-add
+validation supplies that result directly. Saved Source navigation and its
+recursive-copy input use separate saved reads. Draft tickets, Source navigation
+identities, and write guards cover requests that complete after a newer
+operation, mode switch, or editor closure. The page installs its persistent
+editor controls once and removes the unload guard after a clean return.
+The route smoke tests and the static import graph verify the administrative
+asset version.
+
+The 4,100-track workflow reproduced a scroll offset carrying over into a
+reopened editor. Firefox retained the previous position because the editor
+reset the tables while the workspace was hidden. The editor now resets
+Source Songs, Destination Direct songs, and Included playlists after the
+workspace becomes visible. Source mode switches still restore the browsing
+position within the current session. The browser suite covers both behaviors.
+The static asset references advance together to v16 for this fix.
+
+The administrative Firefox suite now constructs a playlist from an empty
+draft. It combines Boolean Artist and Title search, directory selection,
+selected and matching-song additions, a double-click addition, nested Source
+navigation, live child references, one mixed addition, and recursive copying.
+Both grids use active membership filters as a song becomes direct and then
+inherited-only again. Removing overlapping children, removing selected and
+filtered direct memberships, and replaying grouped history verify exact
+request and row identities, including adjacent IDs above JavaScript's safe
+integer range. The sequence checks one resolution per changing operation,
+metadata and exact membership on reopen, reset table state and history, and
+management and gameplay discovery counts. A concurrent child edit changes
+resolution without invalidating the parent's saved fingerprint or removing
+the songs it copied. Held draft and saved Source responses leave the next
+new editor's composition and navigation intact when delivered after closure.
+
+The 4,100-track Firefox workflow now combines a recursive Source copy and a
+filtered Destination removal before the first Save. It replays both groups
+after changing the Destination filter, checks selection reconciliation and
+the exact remaining IDs, and reopens the saved result. A headless Firefox
+sample measured the recursive copy at 92 ms in the handler and 339 ms
+through two animation frames, excluding authoritative HTTP resolution.
+Existing recovery tests cover repeated conflicts during confirmed overwrite,
+deletion and Save As recovery, uncertain writes and Check saved state,
+transient and invalidated Source paths, obsolete draft responses, and atomic
+rejection of mixed cycle proposals. Existing lifecycle tests cover dirty
+Cancel with both dialog choices, clean Cancel after Undo, Edit, Save As, and
+successive editor sessions.
+
+The live gameplay lifecycle suite builds its overlapping media-backed root
+through the administrative editor before preparing and playing the deck.
+It verifies current discovery and preservation of the already prepared deck
+after a constituent edit. The existing controller and HTTP/WebSocket suites
+also verify exact deck deduplication, explicit re-preparation, media and
+duration eligibility, and completed-history isolation.
+
+The administrative Firefox layout checks cover 1280×800, 1920×1080,
+2560×1440, and 600×640. They check structural headings, separate Destination
+panels, filter layout and full-width diagnostics, operational message styles,
+button and navigation conventions, keyboard behavior, grid focus, and
+native text shortcuts. Repeated sessions exercise action counts, scroll
+restoration, and unload guard cleanup. Browser heap usage and assistive
+technology were outside automated measurement.
+
+#### Regression results
+
+The full Python suite passed all 741 tests. The Node suite passed all 13
+files, with 105 individual cases confirmed using the runner's in-process
+mode. Ruff and the Git whitespace check passed. The administrative Firefox
+suite passed all four viewport checks and the integrated construction,
+recovery, and 4,100-track workflows. Production UI Firefox checks passed
+at 1280×800 and 360×640. The live Firefox lifecycle suite
+passed across three browser contexts and a server restart, including the
+cross-game name collision and rejoin checks.
+
+The default sandbox could not write the standard uv cache or open local
+sockets. Verification used a writable cached dependency set, local socket
+access for the live tests, and isolated RAM-backed fixture directories.
+The initial v15 Firefox run reproduced the scroll defect. An intermediate
+v16 run stopped in the delayed-response test when Firefox's Playwright
+interception reported that a held route was already handled. The test now
+keeps both interceptors installed through response delivery.
+The development database and its backup retained their original SHA-256
+checksums.
+
+#### Recommended physical acceptance
+
+Use one isolated catalog with about six stored tracks, including at least
+two playable files long enough for the configured round, a nested directory,
+a similarly named sibling directory, and titles suitable for Boolean
+filtering. Seed two child playlists with an overlapping song and a parent
+Source playlist with those children and a direct song. Create the acceptance
+Destination and its copy through the interface.
+
+1. Start a new Destination. Filter Source Songs by Artist, Title, and
+   Directory and add selected and matching rows. Browse the saved hierarchy,
+   add one child live, and select the other child with a direct song as a
+   mixed addition. Check both panes and the retained trail after switching
+   modes.
+2. Use membership filters while making an inherited song direct. Remove
+   selected direct songs, the matches for a filter, and an included child.
+   Undo across the different operations, change the filter, and Redo.
+   Keep at least one child included. Save and reopen to verify metadata,
+   memberships, and management counts with fresh history.
+3. Copy the saved Source's recursive songs into a working composition and
+   Save As. Edit a constituent to remove a copied song and add an uncopied
+   song. Reopen the playlists and verify that the live reference contributes
+   the new song and the copied direct membership persists. Compare gameplay
+   discovery with management and explicitly prepare a fresh deck if the
+   fixture media is available.
+4. Make a temporary edit, choose Cancel in the discard dialog, and verify
+   the retained filter, selection, and history. Then discard and open
+   another playlist or start a new one. In a separate clean session undo an
+   edit back to the saved composition and close without a discard prompt.
+
+All five physical integration acceptance phases passed on 2026-12-10.
+Using an isolated copy of the development catalog, the operator verified
+composite playlist construction through both Source modes, mixed membership
+addition, selected and filtered removal, grouped Undo and Redo, persistence,
+and fresh editor history upon reopening.
+
+Recursive song copying and Save As preserved independent direct membership
+while live references propagated subsequent constituent changes.
+
+Editor lifecycle testing verified dirty Cancel, continued editing after
+canceling the discard dialog, discarded changes, clean closure after Undo,
+and new-session state isolation. The v16 scroll-position correction was
+physically accepted, including within-session Source scroll restoration
+and scroll reset upon reopening an editor.
+
+Gameplay integration verified that a constituent edit increased the
+available resolved composition from six to seven songs without altering
+the existing six-song prepared deck. Explicit re-preparation produced
+a seven-song deck, and actual song playback succeeded.
+
+No additional defects were discovered during physical acceptance.
+The temporary acceptance database was removed, and the regular development
+database remained untouched.
+
+Resolved-song inspection, detailed provenance visualization, Administrative
+Song Preview, deferred player-facing button-style harmonization, and
+remaining administrative functionality remain planned.
 
 ### Deferred player-facing button-style harmonization
 

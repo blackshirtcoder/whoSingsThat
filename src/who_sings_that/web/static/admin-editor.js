@@ -1,12 +1,12 @@
-import { DraftResolution, PlaylistDraft } from "./admin-draft.js?v=15";
-import { installSourcePlaylists, sourceCycleMessage, sourceItemCount } from "./admin-source-playlists.js?v=15";
-import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=15";
-import { installSongTable } from "./admin-song-table.js?v=15";
-import { showMessage } from "./admin-messages.js?v=15";
+import { DraftResolution, PlaylistDraft } from "./admin-draft.js?v=16";
+import { installSourcePlaylists, sourceCycleMessage, sourceItemCount } from "./admin-source-playlists.js?v=16";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=16";
+import { installSongTable } from "./admin-song-table.js?v=16";
+import { showMessage } from "./admin-messages.js?v=16";
 import {
   bindRowSelection, byId, cell, childId, compositionRequest, playlistPath, readCompositionResolution,
   readPlaylists, requireResponse, trackId, validateEditState,
-} from "./admin-ui.js?v=15";
+} from "./admin-ui.js?v=16";
 
 const format = new Intl.NumberFormat();
 
@@ -95,7 +95,6 @@ function memberTable(id, columns, emptyText, renderCells, updateActions) {
       if (container.firstChild !== (ids.length ? table : empty)) {
         container.replaceChildren(ids.length ? table : empty);
       }
-      if (reset) container.scrollTop = 0;
       if (focusedId !== undefined) {
         (focusedRow ?? body.querySelector('[tabindex="0"]'))?.focus({ preventScroll: true });
       }
@@ -351,6 +350,11 @@ export function installPlaylistEditor(onReturn) {
       renderChildren(childIds, playlists, true);
       showMessage(status);
       workspace.hidden = false;
+      // The browser can retain scroll offsets while the workspace is hidden.
+      songScrollTop = 0;
+      for (const scroller of [songsScroll, byId("direct-playlists"), byId("direct-songs")]) {
+        scroller.scrollTop = 0;
+      }
       updateActions();
       name.focus();
       void resolve(workflow);

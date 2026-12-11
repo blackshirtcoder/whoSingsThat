@@ -1065,6 +1065,9 @@ def check_editor_layout(page: Page, url: str, database: Path) -> None:
     conflict.get_by_role("button", name="Cancel", exact=True).click()
     page.locator("#cancel-editor").click()
     page.set_viewport_size({"width": 1280, "height": 800})
+    open_editor(page, state.playlist.name)
+    assert included.evaluate("(el) => el.scrollTop") == 0
+    page.locator("#cancel-editor").click()
 
 
 def check_source_songs(page: Page, url: str, database: Path) -> None:
@@ -2076,6 +2079,229 @@ def check_source_playlists(page: Page, url: str, database: Path) -> None:
     print("PASS hierarchical Sources, atomic validation, grouped copy/history, live references, and layout")
 
 
+def check_integrated_composition(page: Page, game: Page, url: str) -> None:
+    first, second, third, fourth = range(2**53, 2**53 + 4)
+    endpoint = urljoin(url, PLAYLISTS)
+    left = create_state(page, url, "6F Left", direct_track_ids=[second, third])
+    right = create_state(page, url, "6F Right", direct_track_ids=[second])
+    left_id, right_id = (path.rsplit("/", 1)[1] for path in (left, right))
+    saved_source = create_state(page, url, "6F Source", direct_track_ids=[fourth],
+                                direct_child_playlist_ids=[left_id, right_id])
+    name, description = "6F Composite", "Live children and a recursive copy"
+    source = page.locator("#source-songs")
+    destination = page.locator("#direct-songs")
+    children = page.locator("#direct-playlists")
+    browser = page.locator("#source-playlist-rows")
+    breadcrumbs = page.locator("#source-path")
+    resolve_url = f"{endpoint}/resolve-draft"
+    requests = []
+
+    def record(request) -> None:
+        if request.url == resolve_url:
+            requests.append(request)
+
+    def member_ids(table, attribute="memberId") -> set:
+        return set(table.locator("tbody tr").evaluate_all(
+            "(rows, attribute) => rows.map(row => row.dataset[attribute])", attribute,
+        ))
+
+    def composition(tracks, includes, resolved) -> None:
+        draft_counts(page, len(tracks), len(includes), resolved)
+        request = requests[-1]
+        assert set(request.post_data_json["direct_track_ids"]) == set(tracks)
+        assert set(request.post_data_json["direct_child_playlist_ids"]) == set(includes)
+        assert member_ids(children) == set(includes)
+        inherited = {left_id: {second, third}, right_id: {second}}
+        expected = set(tracks).union(*(inherited[id] for id in includes))
+        response = request.response()
+        assert response is not None and response.ok
+        actual = response.json()["tracks"]
+        assert {item["track"]["track_id"] for item in actual} == expected
+
+    page.on("request", record)
+    button(page, "New Playlist").click()
+    composition([], [], 0)
+    page.get_by_label("Playlist name", exact=True).fill(name)
+    page.get_by_label("Description").fill(description)
+    page.locator("#source-artist").fill("(Atlas OR Zenith) NOT Live")
+    title = page.locator("#source-title")
+    title.fill('"First Light" OR "Third Light" OR "Fourth Light"')
+    directory = page.locator("#source-directory")
+    directory.select_option("Rock")
+    source_member = page.locator("#source-membership")
+    source_member.select_option("absent")
+    assert member_ids(source) == {str(first), str(third)}
+    source.get_by_role("rowheader", name="First Light").click()
+    source.get_by_role("rowheader", name="Third Light").click(modifiers=["Control"])
+    button(page, "Add Selected").click()
+    composition([first, third], [], 2)
+    assert member_ids(source) == set()
+    page.locator("#clear-source-filters").click()
+    title.fill('"Song A" OR "Song B"')
+    button(page, "Add All Matching").click()
+    direct = [1, 2, first, third]
+    composition(direct, [], 4)
+
+    button(page, "Playlists").click()
+    browser.get_by_role("rowheader", name="6F Right").click()
+    button(page, "Add Selected").click()
+    composition(direct, [right_id], 5)
+    browser.get_by_role("rowheader", name="6F Source").dblclick()
+    browser.get_by_role("rowheader", name="6F Left").dblclick()
+    expect(breadcrumbs.locator("[aria-current]")).to_have_text("6F Left")
+    button(page, "Up one level").click()
+    expect(breadcrumbs.get_by_role("link", name="6F Left")).to_be_visible()
+    browser.get_by_role("rowheader", name="6F Left").click()
+    browser.get_by_role("rowheader", name="Fourth Light").click(modifiers=["Control"])
+    button(page, "Add Selected").click()
+    direct.append(fourth)
+    includes = [left_id, right_id]
+    composition(direct, includes, 6)
+    history_counts(page, 4, 0)
+    assert len(requests) == 5
+
+    button(page, "Songs").click()
+    expect(title).to_have_value('"Song A" OR "Song B"')
+    title.fill("Light")
+    source_member.select_option("inherited")
+    destination_member = page.locator("#destination-membership")
+    destination_member.select_option("both")
+    assert member_ids(source) == {str(second)}
+    assert member_ids(destination) == {str(third)}
+    source.get_by_role("rowheader", name="Second Light").dblclick()
+    composition([*direct, second], includes, 6)
+    assert member_ids(source) == set()
+    assert member_ids(destination) == {str(second), str(third)}
+    destination.get_by_role("rowheader", name="Second Light").click()
+    button(page, "Remove Selected").click()
+    composition(direct, includes, 6)
+    assert member_ids(source) == {str(second)}
+    assert member_ids(destination) == {str(third)}
+
+    # Destination changes while Source Playlists retains its route and mixed selection.
+    button(page, "Playlists").click()
+    expect(breadcrumbs.locator("[aria-current]")).to_have_text("6F Source")
+    expect(browser.locator('tr[aria-selected="true"]')).to_have_count(2)
+    destination_member.select_option("all")
+    destination_title = page.locator("#destination-title")
+    destination_title.fill('"Song A" OR "Song B"')
+    button(page, "Remove All Matching").click()
+    remaining = [first, third, fourth]
+    composition(remaining, includes, 4)
+    for child, retained, count in (("6F Left", [right_id], 4), ("6F Right", [], 3)):
+        children.get_by_role("rowheader", name=child).click()
+        button(page, "Remove Playlist").click()
+        composition(remaining, retained, count)
+    expect(browser.locator('tr[aria-selected="true"]')).to_have_count(2)
+    button(page, "Songs").click()
+    expect(source_member).to_have_value("inherited")
+    assert member_ids(source) == set()
+    button(page, "Undo (9)").click()
+    composition(remaining, [right_id], 4)
+    assert member_ids(source) == {str(second)}
+    button(page, "Undo (8)").click()
+    composition(remaining, includes, 4)
+    button(page, "Undo (7)").click()
+    composition(direct, includes, 6)
+    destination_title.fill("Light")
+    button(page, "Redo (3)").click()
+    composition(remaining, includes, 4)
+    assert member_ids(destination) == {str(id) for id in remaining}
+
+    button(page, "Playlists").click()
+    button(page, "Add All Resolved Songs").click()
+    final = [*remaining, second]
+    composition(final, includes, 4)
+    history_counts(page, 8, 0)
+    assert len(requests) == 15
+    button(page, "Save").click()
+    result = row(page, name)
+    expect(result.locator(".number")).to_have_text(["4", "2", "4"])
+    path = f"{endpoint}/{result.get_attribute('data-playlist-id')}"
+    saved = read_state(page, path)
+    assert saved["direct_track_ids"] == sorted(final)
+    assert saved["direct_child_playlist_ids"] == sorted(includes)
+    assert {entry["track"]["track_id"] for entry in read_state(page, f"{path}/resolved")["tracks"]} == set(final)
+    open_editor(page, name)
+    draft_counts(page, 4, 2, 4)
+    history_counts(page, 0, 0)
+    expect(page.get_by_label("Playlist name", exact=True)).to_have_value(name)
+    notes = page.get_by_label("Description")
+    expect(notes).to_have_value(description)
+    expect(button(page, "Songs")).to_have_attribute("aria-pressed", "true")
+    for field in (title, destination_title):
+        expect(field).to_have_value("")
+    for field in (source_member, destination_member):
+        expect(field).to_have_value("all")
+    for table in (source, destination):
+        expect(table.locator('[aria-sort="ascending"]')).to_have_text("Artist")
+        expect(table.locator('tr[aria-selected="true"]')).to_have_count(0)
+    expect(page.locator("#destination-removal-feedback")).to_be_hidden()
+    assert member_ids(destination) == {str(id) for id in final}
+
+    controls = button(game, "Controls")
+    choice = game.locator(".playlist-choice").filter(has=game.get_by_text(name, exact=True)).locator("small")
+    controls.click()
+    expect(choice).to_have_text("4 songs")
+    button(game, "Back to Lobby").click()
+    write_state(page, left, direct_track_ids=[1])
+    assert read_state(page, path) == saved
+    notes.fill("Saved after a concurrent child edit")
+    button(page, "Save").click()
+    expect(result.locator(".number")).to_have_text(["4", "2", "5"])
+    resolved = read_state(page, f"{path}/resolved")["tracks"]
+    assert {entry["track"]["track_id"] for entry in resolved} == {1, *final}
+    copied = next(entry for entry in resolved if entry["track"]["track_id"] == third)
+    assert copied["is_direct"] and copied["inherited_from_child_ids"] == []
+    controls.click()
+    expect(choice).to_have_text("5 songs")
+    button(game, "Back to Lobby").click()
+
+    # Deliver outstanding draft and saved Source reads after a new session
+    # has opened, with its own authoritative result and Source navigation.
+    held: dict[str, Route] = {}
+    source_resolution = f"{saved_source}/resolved"
+
+    def hold_first(route: Route) -> None:
+        if route.request.url in held:
+            route.continue_()
+        else:
+            held[route.request.url] = route
+
+    page.route(resolve_url, hold_first)
+    page.route(source_resolution, hold_first)
+    open_editor(page, name)
+    draft_counts(page, 4, 2, "Calculating…")
+    button(page, "Playlists").click()
+    with page.expect_request(source_resolution):
+        browser.get_by_role("rowheader", name="6F Source").dblclick()
+    expect(breadcrumbs.locator("[aria-current]")).to_have_text("6F Source")
+    page.locator("#cancel-editor").click()
+    expect(page.locator("#playlist-editor")).to_be_hidden()
+    expect(page.locator("dialog[open]")).to_have_count(0)
+    button(page, "New Playlist").click()
+    composition([], [], 0)
+    history_counts(page, 0, 0)
+    expect(button(page, "Songs")).to_have_attribute("aria-pressed", "true")
+    expect(notes).to_have_value("")
+    button(page, "Playlists").click()
+    expect(breadcrumbs.locator("li")).to_have_text(["Playlists"])
+    expect(page.locator("#source-playlist-add-feedback")).to_be_hidden()
+    assert set(held) == {resolve_url, source_resolution}
+    for route in held.values():
+        page.evaluate("window.oldDraftRead = false")
+        route.fulfill(response=route.fetch(), headers={"X-WST-Test-Old-Draft": "1"})
+        page.wait_for_function("window.oldDraftRead === true")
+    draft_counts(page, 0, 0, 0)
+    expect(breadcrumbs.locator("[aria-current]")).to_have_text("Playlists")
+    expect(page.locator("#source-resolved-count")).to_be_empty()
+    page.locator("#cancel-editor").click()
+    page.unroute(resolve_url, hold_first)
+    page.unroute(source_resolution, hold_first)
+    page.remove_listener("request", record)
+    print("PASS integrated composition, shared resolution, persistence, and live gameplay discovery")
+
+
 def measure_song_operation(page: Page, selector: str, event: str, value: str = "") -> list[float]:
     measure = """async ([selector, event, value]) => {
         const element = document.querySelector(selector);
@@ -2199,11 +2425,43 @@ def check_source_bulk(page: Page, url: str, database: Path) -> None:
     draft_counts(page, total, 0, total)
     history_counts(page, 1, 0)
     assert sum(request.url == resolve_url for request in requests) == before_copy + 1
+    direct = page.locator("#direct-songs tbody tr")
+    destination_title = page.locator("#destination-title")
+    destination_title.fill('"Bulk Song 00"')
+    selected_for_removal = {int(value) for value in direct.evaluate_all(
+        "(rows) => rows.map(row => row.dataset.memberId)",
+    )}
+    expected_removal = {
+        track["track_id"] for track in read_state(page, catalog_url)["tracks"]
+        if (track["title"] or "").startswith("Bulk Song 00")
+    }
+    assert selected_for_removal == expected_removal and expected_removal
+    direct.first.click()
+    direct.first.press("Control+a")
+    button(page, "Remove All Matching").click()
+    remaining = catalog_ids - expected_removal
+    draft_counts(page, len(remaining), 0, len(remaining))
+    history_counts(page, 2, 0)
+    expect(direct).to_have_count(0)
+    expect(page.locator("#destination-counts")).to_contain_text("0 selected")
     page.locator("#source-path").get_by_role("link", name="Playlists", exact=True).click()
+    button(page, "Undo (2)").click()
+    draft_counts(page, total, 0, total)
+    expect(direct).to_have_count(len(expected_removal))
+    expect(page.locator("#destination-counts")).to_contain_text("0 selected")
     button(page, "Undo (1)").click()
     draft_counts(page, 0, 0, 0)
-    button(page, "Redo (1)").click()
+    destination_title.fill("not a catalog song")
+    button(page, "Redo (2)").click()
     draft_counts(page, total, 0, total)
+    button(page, "Redo (1)").click()
+    draft_counts(page, len(remaining), 0, len(remaining))
+    history_counts(page, 2, 0)
+    assert sum(request.url == resolve_url for request in requests) == before_copy + 6
+    destination_title.fill("")
+    expect(direct).to_have_count(len(remaining))
+    destination_scroll = page.locator("#direct-songs")
+    assert destination_scroll.evaluate("(el) => { el.scrollTop = 600; return el.scrollTop; }") > 0
     with page.expect_response(lambda result: result.url == urljoin(url, PLAYLISTS)
                               and result.request.method == "POST", timeout=15000) as copied_response:
         button(page, "Save").click()
@@ -2211,8 +2469,18 @@ def check_source_bulk(page: Page, url: str, database: Path) -> None:
     expect(page.locator("#playlist-editor")).to_be_hidden(timeout=15000)
     copied_id = row(page, "Bulk recursive copy").get_attribute("data-playlist-id")
     copied = read_state(page, urljoin(url, f"{PLAYLISTS}/{copied_id}"))
-    assert set(copied["direct_track_ids"]) == catalog_ids and copied["direct_child_playlist_ids"] == []
-    print(f"PASS 4,100-song recursive copy, grouped history and Save ({copy_timings[0]:.0f}/{copy_timings[1]:.0f} ms sync/two-frame)")
+    assert set(copied["direct_track_ids"]) == remaining and copied["direct_child_playlist_ids"] == []
+    open_editor(page, "Bulk recursive copy", timeout=15000)
+    draft_counts(page, len(remaining), 0, len(remaining))
+    history_counts(page, 0, 0)
+    expect(destination_title).to_have_value("")
+    assert {int(value) for value in direct.evaluate_all("(rows) => rows.map(row => row.dataset.memberId)")} == remaining
+    for table_scroll in (scroller, destination_scroll):
+        assert table_scroll.evaluate("(el) => el.scrollTop") == 0
+    assert page.evaluate("window.dispatchEvent(new Event('beforeunload', {cancelable: true}))")
+    page.locator("#cancel-editor").click()
+    print(f"PASS 4,100-song recursive copy and filtered removal, grouped history and reopen "
+          f"({copy_timings[0]:.0f}/{copy_timings[1]:.0f} ms copy sync/two-frame)")
 
 
 
@@ -2580,6 +2848,7 @@ def run(browser: Browser, url: str, database: Path) -> None:
     check_source_songs(page, url, database)
     check_destination_songs(page, url)
     check_source_playlists(page, url, database)
+    check_integrated_composition(page, game, url)
     # Measure each bulk workflow in a fresh context with un-intercepted traffic.
     for check_bulk in (lambda bulk_page: check_source_bulk(bulk_page, url, database),
                        lambda bulk_page: check_destination_bulk(bulk_page, url)):

@@ -37,12 +37,8 @@ tracks = [
     for track in sorted((root / "music").iterdir())
 ]
 leaf = create_playlist_with_composition(engine, "Nested Songs", track_ids=tracks)
-branch = create_playlist_with_composition(
-    engine, "Middle Songs", child_playlist_ids=[leaf.playlist.playlist_id],
-)
 create_playlist_with_composition(
-    engine, "Lifecycle Songs", track_ids=tracks[:1],
-    child_playlist_ids=[branch.playlist.playlist_id, leaf.playlist.playlist_id],
+    engine, "Middle Songs", child_playlist_ids=[leaf.playlist.playlist_id],
 )
 engine.dispose()
 """
@@ -163,6 +159,27 @@ def score_round(songmaster: Page, player: Page) -> None:
     expect(button(songmaster, "Play Song")).to_be_visible()
 
 
+def create_composite(browser: Browser, url: str) -> None:
+    with browser.new_page(viewport={"width": 1280, "height": 800}) as admin:
+        admin.goto(f"{url}admin")
+        button(admin, "New Playlist").click()
+        admin.get_by_label("Playlist name", exact=True).fill("Lifecycle Songs")
+        admin.locator('#source-songs [title="Artist - Song A.mp3"]').dblclick()
+        button(admin, "Playlists").click()
+        playlists = admin.locator("#source-playlist-rows")
+        playlists.get_by_role("rowheader", name="Middle Songs").click()
+        playlists.get_by_role("rowheader", name="Nested Songs").click(modifiers=["Control"])
+        button(admin, "Add Selected").click()
+        expect(admin.locator("#draft-counts")).to_have_text(
+            "Direct songs: 1 · Included playlists: 2 · Resolved songs: 2"
+        )
+        button(admin, "Save").click()
+        composition = admin.locator("#playlist-rows tr").filter(
+            has=admin.get_by_role("rowheader", name="Lifecycle Songs", exact=True)
+        )
+        expect(composition.locator(".number")).to_have_text(["1", "2", "2"])
+
+
 def run(browser: Browser, root: Path, port: int) -> None:
     contexts = [browser.new_context(viewport={"width": 1280, "height": 800}) for _ in range(3)]
     steve, barney, windows = [context.new_page() for context in contexts]
@@ -171,6 +188,7 @@ def run(browser: Browser, root: Path, port: int) -> None:
     windows_frames = capture(windows)
     try:
         with server(root, port) as url:
+            create_composite(browser, url)
             steve.goto(url)
             connect(steve)
             identify(steve, "Steve")
