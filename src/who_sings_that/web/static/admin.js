@@ -1,13 +1,15 @@
-import { adminRequest } from "./admin-api.js?v=18";
-import { showMessage } from "./admin-messages.js?v=18";
+import { adminRequest } from "./admin-api.js?v=21";
+import { showMessage } from "./admin-messages.js?v=21";
 
-import { installResolvedViewer } from "./admin-resolved.js?v=18";
-import { installPlaylistEditor } from "./admin-editor.js?v=18";
+import { installResolvedViewer } from "./admin-resolved.js?v=21";
+import { installPlaylistEditor } from "./admin-editor.js?v=21";
 import {
   bindRowSelection, byId, cell, count, playlistPath, readCompositionResolution, readPlaylists, requireResponse, validPlaylist,
-} from "./admin-ui.js?v=18";
+} from "./admin-ui.js?v=21";
 
 const listing = byId("listing");
+const playlistCount = byId("playlist-count");
+const countFormat = new Intl.NumberFormat();
 const rows = byId("playlist-rows");
 const listingStatus = byId("listing-status");
 const feedback = byId("feedback");
@@ -55,6 +57,7 @@ function renderListing() {
   }
   rows.replaceChildren(fragment);
   listing.hidden = playlists.size === 0;
+  playlistCount.textContent = ` (${countFormat.format(playlists.size)})`;
   if (restoreFocus) restoreFocus.focus({ preventScroll: true });
   else if (focusedId) refresh.focus();
 }
@@ -87,7 +90,7 @@ async function refreshPlaylists() {
     showMessage(listingStatus, playlists.size ? "" : "No playlists yet.");
   } catch (error) {
     if (request !== listingRequest) return;
-    const retained = playlists.size ? " Showing the last loaded listing." : "";
+    const retained = playlistCount.textContent ? " Showing the last loaded listing." : "";
     showMessage(listingStatus, `Could not load playlists. ${error.message}${retained} Use Refresh to retry.`, "error");
   } finally {
     if (request === listingRequest) updateActions();

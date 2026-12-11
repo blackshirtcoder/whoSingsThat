@@ -3519,8 +3519,8 @@ music files.
 #### Source Songs view
 
 Section 60.12 documents the implemented Source Songs filters, sorting,
-selection, and addition controls. Colored membership indicators are planned
-with provenance visualization.
+selection, and addition controls. Increment 8 scopes colored membership
+indicators to the resolved-song viewer (Section 60.17).
 
 #### Source Playlists view
 
@@ -3660,15 +3660,10 @@ playlist, and unique resolved song counts, with a filterable and sortable grid
 of all resolved tracks. Destination inspection uses its unsaved working
 composition. See Section 60.16 for the implemented contract.
 
-Provenance visualization is an agreed follow-on in this phase. The basic
-editor and viewer can ship before it. Assign distinct local presentation
-colors to immediate child playlists and list their names in a legend. Use
-neutral gray for direct membership. Each track can display multiple source
-indicators, including direct and inherited sources. Hover identifies the
-source. If E includes D and D includes B, a song reaching E through B is
-attributed to D in E's viewer. Only immediate child playlists appear in the
-legend. The resolution interface must supply that provenance even though the
-visualization comes later.
+Membership provenance appears in the resolved grid and its legend. Each song
+can show direct membership and one dot per contributing immediate child.
+If E includes D and D includes B, a song reaching E through B is attributed
+to D in E's viewer. See Section 60.17 for display and count rules.
 
 ### 60.8 Delivery and verification
 
@@ -3695,9 +3690,11 @@ visualization comes later.
 11. Verify the integrated editor workflows (Increment 6F, Section 60.15).
     Physical integration acceptance passed on 2026-12-10.
 12. Implement resolved-song inspection (Increment 7, Section 60.16).
-    All six v17 functional acceptance phases passed. Final v18 presentation
-    acceptance is pending.
-13. Add membership provenance visualization (Increment 8, planned).
+    All six v17 functional acceptance phases and final v18 presentation
+    acceptance passed.
+13. Add membership provenance visualization (Increment 8, Section 60.17).
+    All six v19 functional physical acceptance phases and the v20
+    presentation checks passed. Final v21 physical acceptance is pending.
 14. Implement Administrative Song Preview as a separate increment after
     the playlist editor and resolved-song viewer are complete and before
     playlist administration is considered feature-complete.
@@ -4661,7 +4658,7 @@ sizes, including the sibling panel spacing and the 4,100-song workflows.
 All 105 JavaScript tests, the Python administrative asset smoke test, Ruff,
 and the whitespace check also passed.
 Resolved-song inspection, detailed provenance visualization, and Administrative
-Song Preview remain planned.
+Song Preview were planned at the end of Increment 6E.
 
 ### 60.15 Integrated playlist editor verification (Increment 6F)
 
@@ -4959,6 +4956,218 @@ remained untouched.
 Increment 8 adds detailed membership provenance and the child-playlist
 color legend. Administrative Song Preview follows as a separate increment.
 
+
+### 60.17 Detailed membership provenance (Increment 8)
+
+Administrative assets v19 add a rightmost, non-sortable **Membership** column
+to the resolved-song viewer. Saved playlists and unsaved working compositions
+use the same read-only viewer, with fresh authoritative resolution on open.
+The viewer uses the response's direct-track flag, immediate child IDs per
+track, and child summaries. It preserves exact track and playlist identities.
+A descendant's contribution is attributed to its immediate child in the
+inspected composition. Multiple paths through one child count once for that
+child. Direct membership and all contributing children may appear together.
+
+The table and legend share solid unnumbered circles, 14 CSS pixels in
+diameter including a 1-pixel dark border, with a 4-pixel gap. CSS custom
+properties control diameter and gap. The column targets 15% of the table
+width, bounded by 6.5rem and 12rem. Dots center vertically and wrap into
+additional lines as needed. The gray direct dot (#808080) comes first.
+Child entries follow English alphabetical name order, ignoring case and
+accents, with exact playlist ID as the tie-breaker. The centralized child
+palette cycles in this order.
+
+| Order | Color | Value |
+| --- | --- | --- |
+| 1 | Red | `#F00000` |
+| 2 | Blue | `#0055FF` |
+| 3 | Green | `#00B000` |
+| 4 | Yellow | `#FFDF00` |
+| 5 | Violet | `#8500D0` |
+| 6 | Orange | `#FF8000` |
+| 7 | Cyan | `#00DCE8` |
+| 8 | Black | `#151515` |
+| 9 | Pink | `#FF87AC` |
+| 10 | Dark green | `#006030` |
+| 11 | White | `#FFFFFF` |
+| 12 | Brown | `#854214` |
+| 13 | Magenta | `#F000C8` |
+| 14 | Light blue | `#80BFFF` |
+| 15 | Maroon | `#800020` |
+
+The lightly bordered legend follows the filters and matching count. Entries
+wrap, and the legend scrolls internally when its viewport-relative height
+limit is reached. Long names can break within an entry. At viewport heights
+up to 500 CSS pixels, expanded Search help uses tighter vertical spacing so
+short help content can leave more room for the table. The legend lists direct
+membership and every immediate child, including zero counts. Each count
+represents unique resolved songs contributed by that source over the full
+response. Overlap can make the sum greater than the unique resolved total.
+Colors and counts are local to the viewer session and remain stable through
+filtering, sorting, selection, and Search help.
+
+Each dot's native hover title gives its full source name. A row's accessible
+description lists all its sources in display order. With a row focused,
+press **I** to reveal or hide the names in the cell. Moving focus collapses
+the text. Dots retain ordinary row selection and add no Tab stops. Search
+help explains the provenance, keyboard inspection, and overlapping counts.
+Interactive legend filtering is deferred. The four filters, accepted table
+scrolling and headings, and editor song-table presentation are preserved.
+Administrative Song Preview remains the next planned increment.
+
+#### Verification
+
+Work started on clean `master` at `17e3cdf` with administrative assets
+v18 and Alembic head `0008_playlist_inclusions`. The locked Python suite
+passed all 741 tests. Node passed all 14 files and 110 individual cases,
+including the two new provenance tests. Ruff and the Git whitespace check
+passed. Production UI Firefox passed at 1280×800 and 360×640. The live
+lifecycle suite passed across three browser contexts and a server restart,
+including the cross-game name collision and rejoin checks. The development
+database and its backup retained their original SHA-256 checksums.
+
+The complete administrative Firefox suite passed. The viewer passed at
+1280×800, 1920×1080, 2560×1440, 600×640, and 640×480. Coverage includes
+saved and working compositions, nested and overlapping sources, exact
+identities, hover and keyboard descriptions, zero counts, reused colors,
+wrapped rows, and independent legend and table scrolling. At 640×480, the
+4,100-song fixture left 87 pixels for the song table when the short help
+reference fit. The full reference scrolled internally.
+
+In the complete run, which overlapped with the Python suite, the large
+viewer opened in 1,126–1,969 ms and closed in 843–1,320 ms across the five
+sizes. These wall times include Playwright actions and assertions. At
+1280×800, elapsed times through two animation frames were 591 ms for a
+Boolean filter, 95 ms for Directory, 20 ms for Status, 711 ms for Clear
+Filters, 903 ms for Status sort, and 196 ms for Ctrl+A.
+
+A separate viewer-only run of the same size passed at all five viewports.
+Opening took 998–1,325 ms and closing took 744–811 ms. At 1280×800,
+elapsed times through two animation frames were 313 ms for a Boolean filter,
+62 ms for Directory, 25 ms for Status, 506 ms for Clear Filters, 84 ms for
+Status sort, 77 ms for Ctrl+A, and 121/136 ms for opening and closing help.
+
+The default sandbox denied loopback sockets. The browser runs used local
+loopback access, cached offline dependencies, and disposable RAM-backed
+directories for test databases. The matching Firefox build was available
+in the existing local Playwright browser cache outside the default browser
+path.
+
+#### Operator physical acceptance
+
+Use an isolated acceptance database. The administrative browser suite
+defines both fixtures below and a separate 4,100-song composition.
+
+1. Open **Inspect Root**. It directly contains the shared track and includes
+   **Inspect Left** and **Inspect Right**. Right also includes Left and
+   directly contains the shared track. Expect five unique tracks and legend
+   counts of 1 direct, 3 Left, and 5 Right. The shared track shows three dots.
+   Inspect a shared row by hover and with **I**, then filter, sort, and open
+   Search help to confirm that colors and counts stay stable. Open the same
+   composition from Destination after an unsaved edit and check provenance
+   and editor-state preservation. Also inspect a flat or empty draft.
+2. Open **Inspect Wide Palette**, with 32 immediate children named
+   **Palette 00** through **Palette 31** plus a long suffix. The first 31
+   contribute the same directly included track. The last is empty. Check
+   all 32 dots, palette reuse with distinct hover names, natural row
+   wrapping, and the zero entry at the end of the scrollable legend.
+3. Evaluate dot size, differentiation, Membership column width, ordinary
+   row spacing, and overall visual balance at 1280×800, 1920×1080,
+   2560×1440, 600×640, and 640×480. At the two smaller sizes, verify
+   Close, filter controls, independent table scrolling, sticky headings,
+   and expanded Search help. Repeat filter, sort, selection, and open/close
+   interactions on the 4,100-song composition.
+
+#### v19 physical acceptance and v20 refinements
+
+All six v19 functional physical acceptance phases passed. The operator
+accepted immediate-child attribution, saved and unsaved inspection, the
+14-pixel solid unnumbered dots with dark borders and 4-pixel spacing, the
+gray direct dot, the 15-color palette and assignment order, and the legend
+counts and ordering. Hover titles and the **I** keyboard inspection passed,
+including palette reuse. Responsive layouts and large-composition
+inspection also passed. The 4,101-song viewer opened in about one second or
+less. Sorting took about one second and sometimes slightly longer. Other
+interactions remained responsive. The operator accepted the slight slowdown
+relative to Increment 7.
+
+Administrative assets v20 give only the resolved grid a fixed table layout.
+The v19 automatic table layout treated the Membership heading's clamp as a
+width hint and resolved competing content sizes across rows. The dot
+collections and expanded provenance could widen that column, and other
+columns could squeeze its heading. The fixed layout reserves 140 CSS pixels
+of content plus cell padding at desktop widths. The stress row wraps to
+four lines of eight dots. Below 620 CSS pixels, the column allows seven
+dots per line. The heading stays on one line. The Length and Status columns
+have their own widths, and Artist and Title share the remaining room.
+Expanded names wrap within the cell and increase only the affected row's
+height.
+
+The legend grows naturally up to 11rem on tall displays, about twice the
+v19 cap. The cap decreases at shorter heights and internal scrolling
+remains available. The resolved dialog's presence locks document scrolling,
+with scroll chaining contained inside the dialog. Closing the viewer
+releases the document lock. The isolated scroll regions continue to scroll
+independently during inspection. In Firefox with the v19 stylesheet, a
+420-pixel wheel gesture at the bottom of Search help moved the underlying
+listing page by 420 pixels. With v20, wheel input at the table, legend, and
+help boundaries, over short help, and over Close preserved the scroll
+positions for both launch points.
+
+The Playlists workspace heading displays the count from the last successful
+authoritative listing, including rows with integrity errors. An initial
+failure leaves the heading uncounted. A failed refresh retains the previous
+count and shows that the listing could not be refreshed. The workflow's
+existing refreshes after creation, Save As, and deletion update the count.
+The previous listing had no vertical size constraint, so its rows expanded
+the document and carried the workspace controls off-screen. At heights of
+at least 420 CSS pixels the listing fits the remaining workspace, with
+independent row scrolling and sticky headings. The toolbar and operational
+messages stay above it. Below that height, the workspace can scroll as a
+whole.
+
+The complete v20 administrative Firefox regression passed at 1280×800,
+1920×1080, 2560×1440, 600×640, and 640×480. It also exercised the management
+document-scroll fallback at 640×400. The 4,100-song viewer opened in
+1,776–2,083 ms across the five sizes, including Playwright actions and
+assertions. At 1280×800, status sorting took 192 ms synchronously and
+478 ms through two animation frames. The JavaScript suite passed all
+14 files and 110 cases. The Python administrative asset smoke test, Ruff,
+and Git whitespace checks passed. Firefox and the Python smoke test used
+isolated RAM-backed databases.
+
+#### v20 physical acceptance and v21 final provenance presentation
+
+All v20 physical checks passed. The operator accepted the fixed Membership
+column, four lines of eight dots in the desktop stress test, the expanded
+legend height, modal wheel isolation, the playlist count, independent
+management-table scrolling, and the reduced viewport layouts.
+
+The operator approved removing inline textual provenance expansion because
+songs with many contributing playlists produced excessively tall rows and
+difficult-to-read text. Administrative assets v21 remove the **I** shortcut,
+inline expansion, and shortcut instructions in Search help. Rows retain
+their complete accessible descriptions, and each dot retains its individual
+hover title. The accepted v20 layouts and scrolling behavior carry forward.
+
+The administrative Firefox regression passed at all five established
+viewport sizes. The 32-dot stress test confirmed that pressing **I** leaves
+row height and column widths unchanged, while accessible descriptions and
+hover titles remain complete. The JavaScript suite (14 files, 110 cases),
+administrative asset smoke test, Ruff, and Git whitespace checks passed.
+
+Final physical acceptance of v21 completed successfully on 2026-12-11.
+The operator verified four lines of eight membership dots in the desktop
+stress test, removal of the I shortcut and inline expansion, preservation
+of individual dot hover descriptions, and the revised Search help.
+
+All six functional acceptance phases, the v20 presentation and usability
+refinements, and the final v21 provenance presentation are accepted.
+No outstanding defects were identified. The temporary acceptance database
+was removed, and the regular development database remained untouched.
+
+Increment 8 completes the composite playlist development sequence.
+Administrative Song Preview remains next.
 
 ### Deferred player-facing button-style harmonization
 

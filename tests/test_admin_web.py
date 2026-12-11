@@ -28,7 +28,7 @@ def test_admin_page_and_assets_work_without_game_membership(tmp_path: Path) -> N
         assert style and script
         stylesheet, entrypoint = style[1], script[1]
         version = urlsplit(stylesheet).query
-        assert version == "v=18" and urlsplit(entrypoint).query == version
+        assert version == "v=21" and urlsplit(entrypoint).query == version
         css = client.get(stylesheet)
         assert css.status_code == 200 and css.headers["content-type"].startswith("text/css")
         module = client.get(entrypoint)

@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Who Sings That? — Administration</title>
     <link rel="icon" href="/favicon.ico">
-    <link rel="stylesheet" href="/static/admin.css?v=18">
-    <script type="module" src="/static/admin.js?v=18"></script>
+    <link rel="stylesheet" href="/static/admin.css?v=21">
+    <script type="module" src="/static/admin.js?v=21"></script>
   </head>
   <body>
     <header class="admin-header">
@@ -19,7 +19,7 @@
     <main>
       <section id="playlist-management" aria-labelledby="playlist-heading">
         <div class="toolbar">
-          <h2 id="playlist-heading">Playlists</h2>
+          <h2 id="playlist-heading">Playlists<span id="playlist-count"></span></h2>
           <div class="actions">
             <button id="new-playlist" type="button">New Playlist</button>
             <button id="edit-playlist" type="button" disabled>Edit</button>
@@ -371,9 +371,14 @@
                   determine gameplay eligibility. Available means enabled with a valid recorded media status and
                   no recorded media problem. Disabled songs can also match Media problems. Metadata review
                   messages alone do not indicate a media problem.</p>
+                <h5>Membership</h5>
+                <p>Gray marks direct membership. Other dots identify immediate included playlists, even when a
+                  song comes from deeper in the composition. Hover over a dot for its name. Legend counts cover
+                  the whole composition, and a song counts once for each membership it has.</p>
               </div>
             </details>
           </div>
+          <ul id="resolved-membership-legend" aria-label="Membership legend" role="list"></ul>
           <div class="table-scroll member-scroll" id="resolved-songs"></div>
         </div>
       </div>

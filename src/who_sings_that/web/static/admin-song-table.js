@@ -1,9 +1,9 @@
-import { showMessage } from "./admin-messages.js?v=18";
+import { showMessage } from "./admin-messages.js?v=21";
 import {
   compileSongExpression, matchingSongs, songDirectoryFilter, songInheritance, songMembershipFilter,
   naturalSongOrder, SongSelection, sortSongs,
-} from "./admin-song-query.js?v=18";
-import { bindMultiSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=18";
+} from "./admin-song-query.js?v=21";
+import { bindMultiSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=21";
 
 const unrestricted = compileSongExpression("");
 const format = new Intl.NumberFormat();
@@ -55,11 +55,11 @@ export function installSongTable(panel, renderCells, updateActions, openRow, { s
     sortRecords();
     render();
   });
-  if (isDestination) {
+  if (isDestination || isResolved) {
     const header = cell(headings, "Membership", { heading: true });
     header.scope = "col";
-    header.className = "direct-membership";
-    header.title = "Whether a direct song is also inherited through an included playlist";
+    header.className = isResolved ? "resolved-membership" : "direct-membership";
+    if (isDestination) header.title = "Whether a direct song is also inherited through an included playlist";
   }
   const body = table.createTBody();
   const empty = document.createElement("p");

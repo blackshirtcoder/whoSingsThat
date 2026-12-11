@@ -1,7 +1,7 @@
-import { showMessage } from "./admin-messages.js?v=18";
-import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=18";
-import { installSongTable, trackCells } from "./admin-song-table.js?v=18";
-import { byId, cell, count, requireResponse, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=18";
+import { showMessage } from "./admin-messages.js?v=21";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=21";
+import { installSongTable, trackCells } from "./admin-song-table.js?v=21";
+import { byId, cell, count, requireResponse, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=21";
 
 const format = new Intl.NumberFormat();
 const labeledCount = (value, noun) => `${format.format(value)} ${noun}${value === 1 ? "" : "s"}`;
@@ -10,6 +10,59 @@ const mediaConditions = [
   ["unreadable", "file_unreadable", "Inaccessible"],
   ["missing", "file_missing", "Missing"],
 ];
+
+const directColor = "#808080";
+const childColors = [
+  "#F00000", "#0055FF", "#00B000", "#FFDF00", "#8500D0",
+  "#FF8000", "#00DCE8", "#151515", "#FF87AC", "#006030",
+  "#FFFFFF", "#854214", "#F000C8", "#80BFFF", "#800020",
+];
+const playlistNames = new Intl.Collator("en", { sensitivity: "base" });
+
+export function resolvedMembership({ direct_children, tracks }) {
+  const direct = { label: "Direct membership", color: directColor, count: 0, order: 0 };
+  const children = direct_children.map(({ playlist }) => playlist).sort((a, b) =>
+    playlistNames.compare(a.name, b.name)
+    || (a.playlist_id > b.playlist_id) - (a.playlist_id < b.playlist_id));
+  const childEntries = new Map(children.map(({ playlist_id, name }, index) => [
+    playlist_id, { label: name, color: childColors[index % childColors.length], count: 0, order: index + 1 },
+  ]));
+  requireResponse(childEntries.size === children.length);
+
+  const byTrack = new Map();
+  for (const { track, is_direct, inherited_from_child_ids } of tracks) {
+    const inherited = [...new Set(inherited_from_child_ids)].map((id) => childEntries.get(id));
+    requireResponse(inherited.every(Boolean) && (is_direct || inherited.length > 0));
+    inherited.sort((a, b) => a.order - b.order);
+    const entries = is_direct ? [direct, ...inherited] : inherited;
+    for (const entry of entries) entry.count += 1;
+    byTrack.set(track.track_id, entries);
+  }
+  requireResponse(byTrack.size === tracks.length);
+  return { legend: [direct, ...childEntries.values()], byTrack };
+}
+
+function membershipDot({ label, color }) {
+  const dot = document.createElement("span");
+  dot.className = "membership-dot";
+  dot.style.setProperty("--membership-color", color);
+  dot.title = label;
+  dot.setAttribute("aria-hidden", "true");
+  return dot;
+}
+
+function renderLegend(container, entries) {
+  const fragment = document.createDocumentFragment();
+  for (const entry of entries) {
+    const item = document.createElement("li");
+    const text = document.createElement("span");
+    text.textContent = `${entry.label} (${format.format(entry.count)})`;
+    item.append(membershipDot(entry), text);
+    fragment.append(item);
+  }
+  container.replaceChildren(fragment);
+  container.scrollTop = 0;
+}
 
 export function resolvedSongStatus(track) {
   const codes = new Set(track.problems.map(({ code }) => code));
@@ -53,6 +106,16 @@ function resolvedCells(row, id, track) {
     detail.textContent = track.problems.map(({ message }) => message).join(" · ");
     status.append(detail);
   }
+  const membership = cell(row, "");
+  const dots = document.createElement("div");
+  dots.className = "membership-dots";
+  const description = document.createElement("span");
+  description.id = `resolved-membership-${id}`;
+  description.className = "membership-description";
+  description.textContent = track.membership.map(({ label }) => label).join(" · ");
+  row.setAttribute("aria-describedby", description.id);
+  dots.append(...track.membership.map(membershipDot));
+  membership.append(dots, description);
 }
 
 function resolvedCatalog(result) {
@@ -62,12 +125,13 @@ function resolvedCatalog(result) {
     && result.tracks.every(({ track, is_direct }) => typeof is_direct === "boolean" && validCatalogTrack(track)
       && track.problems.every((problem) => typeof problem?.code === "string" && typeof problem.message === "string"))
     && result.tracks.filter(({ is_direct }) => is_direct).length === result.direct_track_count);
+  const { legend, byTrack } = resolvedMembership(result);
   const catalog = new Map(result.tracks.map(({ track }) => {
     const status = resolvedSongStatus(track);
-    return [track.track_id, { ...track, status, status_order: status.rank }];
+    return [track.track_id, { ...track, status, status_order: status.rank, membership: byTrack.get(track.track_id) }];
   }));
   requireResponse(catalog.size === result.resolved_track_count);
-  return catalog;
+  return { catalog, legend };
 }
 
 export function installResolvedViewer() {
@@ -78,6 +142,7 @@ export function installResolvedViewer() {
   const notice = byId("resolved-notice");
   const content = byId("resolved-content");
   const summary = byId("resolved-summary");
+  const legendList = byId("resolved-membership-legend");
   const scroll = byId("resolved-songs");
   const table = installSongTable("resolved", resolvedCells, () => {}, undefined,
     { statusMatches: matchesResolvedStatus });
@@ -93,10 +158,9 @@ export function installResolvedViewer() {
     try {
       const result = await workflow.resolve();
       if (session !== workflow) return;
-      const catalog = resolvedCatalog(result);
+      const { catalog, legend } = resolvedCatalog(result);
+      renderLegend(legendList, legend);
       table.open(catalog, prepareSongSearch(catalog.values()), songDirectories(catalog.values()));
-      // Preserve the original membership flags and immediate-child provenance.
-      workflow.resolution = result;
       if (workflow.saved && validPlaylist(result.playlist)) {
         title.textContent = `Resolved Songs — ${result.playlist.name}`;
       }
@@ -123,6 +187,7 @@ export function installResolvedViewer() {
     session = null;
     dialog.close();
     content.hidden = true;
+    legendList.replaceChildren();
     table.open(new Map(), new Map(), []);
     opener.focus({ preventScroll: true });
   }

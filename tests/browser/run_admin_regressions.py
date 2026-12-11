@@ -18,6 +18,7 @@ from who_sings_that.database import (
 )
 
 PLAYLISTS = "/api/admin/playlists"
+ADMIN_VIEWPORTS = [(1280, 800), (1920, 1080), (2560, 1440), (600, 640), (640, 480)]
 
 
 def seed(database: Path) -> tuple[dict[str, str], int]:
@@ -90,6 +91,11 @@ def open_admin(page: Page, url: str) -> None:
     expect(page.get_by_role("heading", name="Who Sings That? Administration")).to_be_visible()
 
 
+def expect_playlist_count(page: Page, count: int) -> None:
+    expect(page.locator("#playlist-heading")).to_have_text(f"Playlists ({count:,})")
+    expect(page.get_by_role("navigation", name="Administration").get_by_role("link")).to_have_text("Playlists")
+
+
 def check_listing(page: Page, url: str, database: Path) -> tuple[dict[str, str], int]:
     load = page.locator("#listing-status")
     page.add_init_script("""
@@ -118,6 +124,7 @@ def check_listing(page: Page, url: str, database: Path) -> tuple[dict[str, str],
     page.route(f"**{PLAYLISTS}", lambda route: route.abort())
     open_admin(page, url)
     expect(load).to_contain_text("ERROR: Could not load playlists. Network error")
+    expect(page.locator("#playlist-heading")).to_have_text("Playlists")
     expect(load).to_have_attribute("role", "status")
     check_message(load, "ERROR", "rgb(181, 41, 53)")
     page.set_viewport_size({"width": 360, "height": 640})
@@ -128,6 +135,7 @@ def check_listing(page: Page, url: str, database: Path) -> tuple[dict[str, str],
     page.unroute(f"**{PLAYLISTS}")
     button(page, "Refresh").click()
     expect(load).to_have_text("INFO: No playlists yet.")
+    expect_playlist_count(page, 0)
     check_message(load, "INFO", "rgb(65, 107, 156)")
 
     ids, extra_track = seed(database)
@@ -136,6 +144,7 @@ def check_listing(page: Page, url: str, database: Path) -> tuple[dict[str, str],
         "Backing", "Composite", "Cycle AERROR: Integrity error", "Cycle BERROR: Integrity error",
         "Direct parent", "Empty", "Indirect parent", "Ordinary", "Retains both",
     ])
+    expect_playlist_count(page, len(ids))
     for empty_message in (load, page.locator("#feedback")):
         expect(empty_message).to_be_hidden()
         expect(empty_message).to_have_css("margin-top", "0px")
@@ -207,6 +216,7 @@ def check_listing(page: Page, url: str, database: Path) -> tuple[dict[str, str],
     remove_elsewhere(page, url, ids["Empty"])
     button(page, "Refresh").click()
     expect(empty).to_have_count(0)
+    expect_playlist_count(page, len(ids) - 1)
     expect(page.get_by_role("row", selected=True)).to_have_count(0)
     held[0].fulfill(json=old, headers={"X-WST-Test-Stale": "1"})
     page.wait_for_function("window.staleListingRead === true")
@@ -356,6 +366,7 @@ def check_creation(page: Page, url: str) -> None:
     check_message(feedback, "SUCCESS", "rgb(37, 131, 75)")
     expect(row(page, "New Composition").locator(".number")).to_have_text(["1", "0", "1"])
     expect(row(page, "New Composition")).to_have_attribute("aria-selected", "true")
+    expect_playlist_count(page, len(before["playlists"]) + 1)
     assert len(read_state(page, endpoint)["playlists"]) == len(before["playlists"]) + 1
     assert len(submissions) == 1
 
@@ -659,11 +670,13 @@ def check_editor_recovery(page: Page, url: str) -> None:
     expect(new_name).to_have_value("Recovery backing")
     dialog.get_by_role("button", name="Cancel").click()
     expect(description).to_have_value("Copied working notes")
+    before_copy = len(read_state(page, endpoint)["playlists"])
     copy.click()
     new_name.fill("Working copy")
     submit.click()
     working_copy = row(page, "Working copy")
     expect(working_copy).to_have_attribute("aria-selected", "true")
+    expect_playlist_count(page, before_copy + 1)
     copy_id = working_copy.get_attribute("data-playlist-id")
     assert copy_id != saved["playlist"]["playlist_id"]
     copied = read_state(page, f"{endpoint}/{copy_id}")
@@ -2677,9 +2690,11 @@ def check_composite_deletion(page: Page, url: str, ids: dict[str, str], extra_tr
     expect(dialog).to_be_visible()
     assert len(posts) == 3
     assert len({post["confirmed_fingerprint"] for post in posts}) == 3
+    before_delete = len(read_state(page, urljoin(url, PLAYLISTS))["playlists"])
     held[0].continue_()
     expect(dialog).to_be_hidden()
     expect(page.locator("#feedback")).to_have_text("SUCCESS: Deleted “Composite revised twice”.")
+    expect_playlist_count(page, before_delete - 1)
     expect(row(page, "Direct parent").locator(".number")).to_have_text(["1", "0", "1"])
     expect(row(page, "Indirect parent").locator(".number")).to_have_text(["0", "1", "1"])
     expect(row(page, "Retains both").locator(".number")).to_have_text(["2", "0", "2"])
@@ -2834,6 +2849,21 @@ def editor_inspection_state(page: Page) -> dict:
     }""")
 
 
+def membership_column_widths(page: Page, capacity: int) -> list[float]:
+    headings = page.locator("#resolved-songs thead th")
+    membership = headings.last
+    expect(membership).to_have_text("Membership")
+    assert membership.evaluate("""(el, capacity) => {
+        const style = getComputedStyle(el);
+        const width = el.getBoundingClientRect().width;
+        const content = width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return Math.abs(content - (18 * capacity - 4)) < 1 && range.getClientRects().length === 1;
+    }""", capacity)
+    return headings.evaluate_all("(cells) => cells.map(cell => cell.getBoundingClientRect().width)")
+
+
 def check_resolved_viewer(page: Page, url: str, database: Path) -> None:
     first = 2**60
     tracks = [
@@ -2854,7 +2884,7 @@ def check_resolved_viewer(page: Page, url: str, database: Path) -> None:
         )
     left = create_state(page, url, "Inspect Left", direct_track_ids=[first, first + 1, first + 2])
     left_id = left.rsplit("/", 1)[1]
-    right = create_state(page, url, "Inspect Right", direct_track_ids=[first + 3, first + 4],
+    right = create_state(page, url, "Inspect Right", direct_track_ids=[first, first + 3, first + 4],
                          direct_child_playlist_ids=[left_id])
     right_id = right.rsplit("/", 1)[1]
     root = create_state(page, url, "Inspect Root", direct_track_ids=[first],
@@ -2899,6 +2929,8 @@ def check_resolved_viewer(page: Page, url: str, database: Path) -> None:
     assert shared["is_direct"] and set(shared["inherited_from_child_ids"]) == {left_id, right_id}
     expect(summary).to_have_text("1 direct song · 2 included playlists · 5 unique resolved songs")
     expect(songs).to_have_count(5)
+    membership_column_widths(page, 8)
+    assert viewer.locator("#resolved-membership-legend").evaluate("(el) => el.clientHeight < 40")
     page.keyboard.press("Tab")
     expect(artist).to_be_focused()
     assert ids() == [first, first + 1, first + 2, first + 4, first + 3]
@@ -2910,7 +2942,28 @@ def check_resolved_viewer(page: Page, url: str, database: Path) -> None:
     expect(page.locator("#playlist-editor")).to_be_hidden()
     assert not [request for request in requests if request.url.endswith("/api/admin/catalog")]
 
-    songs.first.click()
+    legend = viewer.locator("#resolved-membership-legend li")
+    expect(legend).to_have_text(["Direct membership (1)", "Inspect Left (3)", "Inspect Right (5)"])
+    expect(viewer.get_by_role("columnheader").last).to_have_text("Membership")
+    assert viewer.get_by_role("columnheader").last.get_by_role("button").count() == 0
+    dots = songs.first.locator(".membership-dot")
+    expect(dots).to_have_count(3)
+    assert dots.evaluate_all("(dots) => dots.map(dot => dot.title)") == [
+        "Direct membership", "Inspect Left", "Inspect Right",
+    ]
+    expect(dots.first).to_have_css("width", "14px")
+    expect(dots.first).to_have_css("height", "14px")
+    expect(dots.first).to_have_css("border-top-width", "1px")
+    colors = [dot.evaluate("(el) => getComputedStyle(el).backgroundColor") for dot in dots.all()]
+    assert colors == legend.locator(".membership-dot").evaluate_all(
+        "(dots) => dots.map(dot => getComputedStyle(dot).backgroundColor)",
+    )
+    expect(songs.first).to_have_accessible_description("Direct membership · Inspect Left · Inspect Right")
+    expect(songs.nth(1)).to_have_accessible_description("Inspect Left · Inspect Right")
+    dots.last.hover()
+    expect(dots.last).to_have_attribute("title", "Inspect Right")
+    dots.last.click()
+    expect(songs.first).to_be_focused()
     songs.nth(1).click(modifiers=["Control"])
     assert selected() == [first, first + 1]
     songs.nth(2).click(modifiers=["Shift"])
@@ -2940,6 +2993,8 @@ def check_resolved_viewer(page: Page, url: str, database: Path) -> None:
     status.select_option("available")
     assert ids() == [first]
     expect(counts).to_have_text("1 matching · 0 selected")
+    expect(legend).to_have_text(["Direct membership (1)", "Inspect Left (3)", "Inspect Right (5)"])
+    assert [dot.evaluate("(el) => getComputedStyle(el).backgroundColor") for dot in dots.all()] == colors
     directory.select_option(".")
     expect(viewer.get_by_text("No matching songs.")).to_be_visible()
     artist.fill("alva OR")
@@ -3008,6 +3063,7 @@ def check_resolved_viewer(page: Page, url: str, database: Path) -> None:
     }
     expect(viewer.get_by_role("heading")).to_have_text("Resolved Songs — Unnamed Playlist")
     expect(viewer.get_by_text("This composition contains no songs.")).to_be_visible()
+    expect(legend).to_have_text(["Direct membership (0)"])
     with page.expect_response(saved_url) as obsolete:
         held[0].fulfill(response=held[0].fetch())
     assert obsolete.value.finished() is None
@@ -3034,6 +3090,11 @@ def check_resolved_viewer(page: Page, url: str, database: Path) -> None:
     }
     expect(summary).to_have_text("1 direct song · 1 included playlist · 6 unique resolved songs")
     expect(songs).to_have_count(6)
+    expect(legend).to_have_text(["Direct membership (1)", "Inspect Right (5)"])
+    expect(songs.locator(f'xpath=self::tr[@data-member-id="{first}"]')).to_have_accessible_description("Inspect Right")
+    expect(songs.locator(f'xpath=self::tr[@data-member-id="{first + 5}"]')).to_have_accessible_description(
+        "Direct membership",
+    )
     close.click()
     history_counts(page, 2, 0)
     page.locator("#cancel-editor").click()
@@ -3085,6 +3146,171 @@ def check_resolved_viewer(page: Page, url: str, database: Path) -> None:
     print("PASS saved, empty, new and modified resolved-song inspection, exact IDs, filters, selection and retries")
 
 
+def check_resolved_membership_overflow(page: Page, url: str) -> None:
+    track_id = 2**60
+    names = [f"Palette {index:02} " + "W" * 21 for index in range(32)]
+    children = [
+        create_state(page, url, name, direct_track_ids=[track_id] if index < 31 else []).rsplit("/", 1)[1]
+        for index, name in enumerate(names)
+    ]
+    create_state(page, url, "Inspect Wide Palette", direct_track_ids=[track_id],
+                 direct_child_playlist_ids=list(reversed(children)))
+    button(page, "Refresh").click()
+    select(page, "Inspect Wide Palette")
+    launch = page.locator("#view-saved-resolved")
+    legend = page.locator("#resolved-membership-legend")
+    table = page.locator("#resolved-songs")
+    dots = table.locator("td .membership-dot")
+    song = table.locator("tbody tr")
+    close = page.locator("#close-resolved")
+    heights = {}
+    for width, height in ADMIN_VIEWPORTS:
+        page.set_viewport_size({"width": width, "height": height})
+        launch.click()
+        expect(legend.locator("li")).to_have_text(
+            ["Direct membership (1)", *(f"{name} (1)" for name in names[:-1]), f"{names[-1]} (0)"],
+        )
+        heights[width] = legend.evaluate("(el) => el.clientHeight")
+        assert legend.evaluate("(el) => el.scrollWidth === el.clientWidth")
+        assert table.evaluate("(el) => el.clientHeight > 80")
+        capacity = 7 if width == 600 else 8
+        widths = membership_column_widths(page, capacity)
+        expect(dots).to_have_count(32)
+        assert dots.evaluate_all("""(dots) => [...Map.groupBy(dots, dot => dot.offsetTop).values()]
+            .map(line => line.length)""") == [capacity] * (32 // capacity) + ([32 % capacity] if 32 % capacity else [])
+        if width == 1280:
+            expect(song).to_have_accessible_description(" · ".join(["Direct membership", *names[:-1]]))
+            expect(dots.first).to_have_attribute("title", "Direct membership")
+            assert dots.evaluate_all("(dots) => dots.map(dot => dot.title)") == ["Direct membership", *names[:-1]]
+            assert dots.evaluate_all("""(dots) => {
+                const color = dot => dot.style.getPropertyValue('--membership-color');
+                return color(dots[1]) === color(dots[16]);
+            }""")
+            row_height = song.bounding_box()["height"]
+            song.press("i")
+            expect(song).to_be_focused()
+            expect(song).not_to_have_attribute("aria-keyshortcuts", "I")
+            assert song.bounding_box()["height"] == row_height
+            assert song.locator(".membership-description").evaluate("(el) => el.offsetHeight === 1")
+            assert membership_column_widths(page, capacity) == widths
+        if width == 640:
+            assert legend.evaluate("(el) => el.scrollHeight > el.clientHeight")
+            legend.hover()
+            page.mouse.wheel(0, 1000)
+            page.wait_for_function("document.querySelector('#resolved-membership-legend').scrollTop > 0")
+            expect(legend.locator("li").last).to_be_in_viewport()
+            expect(page.locator("#clear-resolved-filters")).to_be_in_viewport()
+        expect(close).to_be_in_viewport()
+        close.click()
+    assert 120 < heights[1280] <= 165, heights
+    assert 0 < heights[2560] <= heights[1920] <= 165, heights
+    assert heights[640] < heights[600] < heights[1280], heights
+    page.set_viewport_size({"width": 1280, "height": 800})
+    print("PASS fixed membership widths, eight-dot desktop wrapping, accessible descriptions without row expansion, and responsive legend growth")
+
+
+def check_management_scrolling(page: Page, url: str) -> None:
+    endpoint = urljoin(url, PLAYLISTS)
+    expected = len(read_state(page, endpoint)["playlists"])
+    expect_playlist_count(page, expected)
+    heading = page.locator("#playlist-heading")
+    listing = page.locator("#listing")
+    table_heading = listing.locator("thead")
+    refresh = button(page, "Refresh")
+    page.route(endpoint, lambda route: route.abort(), times=1)
+    refresh.click()
+    status = page.locator("#listing-status")
+    expect(status).to_contain_text("Showing the last loaded listing.")
+    expect_playlist_count(page, expected)
+    for width, height in ADMIN_VIEWPORTS:
+        page.set_viewport_size({"width": width, "height": height})
+        listing.evaluate("(el) => { el.scrollTop = 0; }")
+        assert listing.evaluate("(el) => el.scrollHeight > el.clientHeight")
+        stationary = [element.bounding_box()["y"] for element in (heading, refresh, status, table_heading)]
+        listing.hover(position={"x": 40, "y": 110})
+        page.mouse.wheel(0, 420)
+        page.wait_for_function("document.getElementById('listing').scrollTop > 200")
+        assert [element.bounding_box()["y"] for element in (heading, refresh, status, table_heading)] == stationary
+        assert page.evaluate("scrollY") == 0
+    refresh.click()
+    expect(status).to_be_hidden()
+    expect_playlist_count(page, expected)
+    select(page, "Inspect Wide Palette")
+    listing.evaluate("(el) => { el.scrollTop = 200; }")
+    offset = listing.evaluate("(el) => el.scrollTop")
+    assert offset > 0
+    page.locator("#view-saved-resolved").click()
+    close = page.locator("#close-resolved")
+    close.hover()
+    page.mouse.wheel(0, 420)
+    page.wait_for_timeout(200)  # Let Firefox deliver any asynchronous wheel scroll.
+    close.click()
+    assert listing.evaluate("(el) => el.scrollTop") == offset
+    listing.hover(position={"x": 40, "y": 110})
+    page.mouse.wheel(0, -420)
+    page.wait_for_function("(offset) => document.getElementById('listing').scrollTop < offset", arg=offset)
+    print("PASS management count and independent scrolling with stationary controls, messages, and headings")
+
+
+def check_resolved_scroll_isolation(page: Page) -> None:
+    viewer = page.locator("#resolved-dialog")
+    close = page.locator("#close-resolved")
+    table = page.locator("#resolved-songs")
+    legend = page.locator("#resolved-membership-legend")
+    help_toggle = page.locator("#resolved-search-help summary")
+    help_panel = page.locator("#resolved-search-help .search-help-content")
+
+    def positions() -> list:
+        return page.evaluate("""() => [scrollX, scrollY, ...['listing', 'source-songs', 'direct-songs']
+            .map(id => {const el = document.getElementById(id); return [el.scrollLeft, el.scrollTop];})]""")
+
+    for editor in (False, True):
+        # Management falls back to document scrolling below 420 px.
+        page.set_viewport_size({"width": 640, "height": 480 if editor else 400})
+        if editor:
+            open_editor(page, "Inspect Wide Palette")
+            launch = page.locator("#view-draft-resolved")
+        else:
+            select(page, "Inspect Wide Palette")
+            launch = page.locator("#view-saved-resolved")
+        launch.scroll_into_view_if_needed()
+        if not editor:
+            page.evaluate("window.scrollTo(0, 40)")
+        before = positions()
+        assert before[1] > 0
+        launch.click()
+        expect(viewer).to_be_visible()
+        expect(legend.locator("li")).to_have_count(33)
+        assert positions() == before
+        # Send wheel input at scroll boundaries and over the non-scrolling Close control.
+        for region in (table, legend, close, help_panel):
+            if region == help_panel:
+                help_toggle.click()
+            if region in (legend, help_panel):
+                assert region.evaluate("(el) => el.scrollHeight > el.clientHeight")
+            if region != close:
+                region.evaluate("(el) => { el.scrollTop = el.scrollHeight; }")
+            region.hover()
+            page.mouse.wheel(0, 410)
+        help_panel.evaluate("(el) => [...el.children].slice(1).forEach(child => child.hidden = true)")
+        assert help_panel.evaluate("(el) => el.scrollHeight <= el.clientHeight + 1")
+        help_panel.hover()
+        page.mouse.wheel(0, 410)
+        page.wait_for_timeout(200)  # Let Firefox deliver its asynchronous wheel scroll before comparing offsets.
+        assert positions() == before
+        help_panel.evaluate("(el) => [...el.children].slice(1).forEach(child => child.hidden = false)")
+        close.click()
+        assert positions() == before
+        # Root scrolling resumes at the same position after the modal closes.
+        page.mouse.move(5, 200)
+        page.mouse.wheel(0, -400)
+        page.wait_for_function("(previous) => scrollY < previous", arg=before[1])
+        if editor:
+            page.locator("#cancel-editor").click()
+    page.set_viewport_size({"width": 1280, "height": 800})
+    print("PASS viewer wheel isolation and scroll restoration from management and the editor")
+
+
 def check_resolved_bulk(page: Page) -> None:
     viewer = page.locator("#resolved-dialog")
     songs = page.locator("#resolved-songs tbody tr")
@@ -3095,12 +3321,16 @@ def check_resolved_bulk(page: Page) -> None:
     close = viewer.get_by_role("button", name="Close", exact=True)
     select(page, "Bulk recursive root")
     samples = {}
-    for width, height in [(1280, 800), (1920, 1080), (2560, 1440), (600, 640), (640, 480)]:
+    for width, height in ADMIN_VIEWPORTS:
         page.set_viewport_size({"width": width, "height": height})
         started = perf_counter()
         page.locator("#view-saved-resolved").click()
         expect(summary).to_have_text("0 direct songs · 2 included playlists · 4,100 unique resolved songs")
         expect(songs).to_have_count(4100)
+        expect(viewer.locator("#resolved-membership-legend li")).to_have_text(
+            ["Direct membership (0)", "Bulk nested left (3,000)", "Bulk nested right (4,100)"],
+        )
+        membership_column_widths(page, 7 if width == 600 else 8)
         samples[f"open {width}×{height}"] = (perf_counter() - started) * 1000
         expect(close).to_be_focused()
         assert page.evaluate("""() => {
@@ -3137,7 +3367,7 @@ def check_resolved_bulk(page: Page) -> None:
                 ("Directory", "#resolved-directory", "change", "Bulk/Disc 1"),
                 ("Status", "#resolved-status-filter", "change", "available"),
                 ("Clear", "#clear-resolved-filters", "click", ""),
-                ("Sort", "#resolved-songs th:last-child button", "click", ""),
+                ("Sort", "#resolved-songs th:nth-child(4) button", "click", ""),
                 ("Select all", "#resolved-songs tbody tr", "select", ""),
                 ("Help open", "#resolved-search-help summary", "click", ""),
                 ("Help close", "#resolved-search-help summary", "click", ""),
@@ -3269,6 +3499,9 @@ def run(browser: Browser, url: str, database: Path) -> None:
         check_resolved_bulk(viewer_page)
         open_admin(viewer_page, url)
         check_resolved_viewer(viewer_page, url, database)
+        check_resolved_membership_overflow(viewer_page, url)
+        check_management_scrolling(viewer_page, url)
+        check_resolved_scroll_isolation(viewer_page)
     expect(game.locator("#lobby-view")).to_be_visible()
     expect(game.locator("#connection-label")).to_have_text("Connected")
     assert not sockets and not errors and catalog_requests
