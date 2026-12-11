@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 from urllib.parse import urljoin
 
+from admin_preview_checks import check_admin_preview
 from playwright.sync_api import Browser, Page, Route, expect, sync_playwright
 from run_live_lifecycle import ROOT, button, connect, identify, server
 
@@ -896,7 +897,9 @@ def check_editor_layout(page: Page, url: str, database: Path) -> None:
     for property_name in ("border-top-width", "border-top-left-radius", "padding-top", "padding-inline-start"):
         expect(destination_column).to_have_css(property_name, "0px")
     expect(included.get_by_role("button")).to_have_text(["Remove Playlist"])
-    expect(direct.locator(".panel-toolbar button")).to_have_text(["Remove Selected", "Remove All Matching"])
+    expect(direct.locator(".panel-toolbar button")).to_have_text(
+        ["Remove Selected", "Remove All Matching", "Preview Song"],
+    )
     expect(button(page, "Remove Song")).to_have_count(0)
     for panel in (included, direct):
         expect(panel).to_have_css("background-color", "rgb(255, 255, 255)")
@@ -3507,6 +3510,7 @@ def run(browser: Browser, url: str, database: Path) -> None:
     assert not sockets and not errors and catalog_requests
     assert page.evaluate("localStorage.length + sessionStorage.length") == 0
     print("PASS live FastAPI/Firefox administrative listing, editor, conditional saves, deletion, and recovery")
+    check_admin_preview(browser, url, database, game, editor_inspection_state)
     game.close()
     page.close()
 

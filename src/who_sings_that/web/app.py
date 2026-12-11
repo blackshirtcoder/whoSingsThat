@@ -109,6 +109,13 @@ def create_app(
             headers={"Cache-Control": "no-store"},
         )
 
+    @application.get("/admin/preview", include_in_schema=False)
+    async def admin_preview_page() -> FileResponse:
+        return FileResponse(
+            _STATIC_DIRECTORY / "admin-preview.html",
+            headers={"Cache-Control": "no-store"},
+        )
+
     @application.get("/api/playlists", include_in_schema=False)
     def playlist_metadata(request: Request) -> JSONResponse:
         summaries = list_resolved_playlist_summaries(request.app.state.database_engine)

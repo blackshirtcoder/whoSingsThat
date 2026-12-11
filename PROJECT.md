@@ -2692,7 +2692,7 @@ ID, private browser token, and exact authoritative connection ID. It expires
 after `WST_MEDIA_CAPABILITY_LIFETIME_SECONDS` (120 seconds by default). The
 public participant UUID is never accepted as media authority.
 
-The browser receives only `GET /media/{opaque_capability}`. The URL contains no
+The gameplay browser receives `GET /media/{opaque_capability}`. The URL contains no
 track ID, filename, catalog path, artist, or title. Each request checks expiry
 and verifies that the bound connection is still current, then resolves the
 stored track ID through SQLite. Unknown, expired, revoked, stale-connection, or
@@ -3693,22 +3693,10 @@ to D in E's viewer. See Section 60.17 for display and count rules.
     All six v17 functional acceptance phases and final v18 presentation
     acceptance passed.
 13. Add membership provenance visualization (Increment 8, Section 60.17).
-    All six v19 functional physical acceptance phases and the v20
-    presentation checks passed. Final v21 physical acceptance is pending.
-14. Implement Administrative Song Preview as a separate increment after
-    the playlist editor and resolved-song viewer are complete and before
-    playlist administration is considered feature-complete.
-
-**Administrative Song Preview (planned).** Enable a dedicated **Preview**
-action when exactly one song is selected. Preserve Source Songs double-click
-addition. Play the complete song locally in the administrative browser, with
-the song's identity, playback position, seeking, play, pause, stop, and
-volume controls. Only one preview song plays at a time in the administrative
-interface. Preview is independent of gameplay playback, playback offsets,
-round durations, and scoring. It leaves membership, dirty state, and
-membership history unchanged. Eventually offer Preview from Source Songs,
-Destination songs, and the resolved-song viewer. Final UI and technical
-architecture are deferred to that increment.
+    All six v19 functional physical acceptance phases and the v20 and v21
+    presentation checks passed.
+14. Implement Administrative Song Preview (Increment 9, Section 60.18).
+    Production physical acceptance remains pending.
 
 Persistence tests use isolated temporary databases. They cover upgrade and
 downgrade, existing data preservation, association integrity, and immediate
@@ -3817,6 +3805,7 @@ gameplay selection reads the current committed composition.
 | Method and path | Success | Purpose and response |
 | --- | --- | --- |
 | `GET /api/admin/catalog` | 200 | Complete stored catalog as `{tracks}` |
+| `GET` or `HEAD /api/admin/catalog/{track_id}/media` | 200, 206 | Administrative audio preview, including byte ranges (Section 60.18) |
 | `GET /api/admin/playlists` | 200 | All saved playlists as `{playlists}` |
 | `POST /api/admin/playlists` | 201 | Atomic create or Save As, returning saved edit state |
 | `GET /api/admin/playlists/{playlist_id}` | 200 | Saved edit state and immediate membership |
@@ -5013,7 +5002,7 @@ the text. Dots retain ordinary row selection and add no Tab stops. Search
 help explains the provenance, keyboard inspection, and overlapping counts.
 Interactive legend filtering is deferred. The four filters, accepted table
 scrolling and headings, and editor song-table presentation are preserved.
-Administrative Song Preview remains the next planned increment.
+Administrative Song Preview is covered in Section 60.18.
 
 #### Verification
 
@@ -5167,7 +5156,144 @@ No outstanding defects were identified. The temporary acceptance database
 was removed, and the regular development database remained untouched.
 
 Increment 8 completes the composite playlist development sequence.
-Administrative Song Preview remains next.
+
+### 60.18 Administrative Song Preview (Increment 9)
+
+The operator physically accepted the disposable popup proof of concept in
+Firefox on Ubuntu 22.04 with MATE. It verified a compact independent window,
+desktop positioning, standard Alt+Tab and taskbar navigation, named-window
+reuse, position retention, updates without stealing focus, and recreation
+after manual closure. Production uses that architecture with administrative
+assets v22. Alembic remains at `0008_playlist_inclusions`.
+
+**Preview Song** is available in Source Songs, Source Playlists when browsing
+individual songs, Destination Direct songs, and the Resolved Songs viewer
+opened from either the editor or playlist management. The action requires
+exactly one selected song with a valid catalog record. Selection and
+double-click keep their existing behavior. Preview leaves editor and viewer
+state, membership, and Undo and Redo history intact. The Resolved Songs
+header truncates long titles visually when space is tight. The complete
+title remains available to assistive technology and on hover, and the
+header keeps its height for the existing scroll layout.
+
+The action synchronously opens `/admin/preview` in a named popup with an
+initial 440×220 content area. Each administrative document generates its own
+window name. The popup announces readiness over same-origin `postMessage`.
+Both sides verify the sending window, origin, and message type. The player
+also checks the request sequence, decimal track ID, and display fields.
+The latest request wins. An open popup receives new songs without another
+window-open call, resize, reposition, or focus request. If the popup was
+closed, the next request opens a new one. A blocked popup shows an
+administrative message beside the action.
+
+The player loads a fresh HTML audio element for each requested song and
+retires the previous element and its listeners. It uses the browser's actual
+media duration, elapsed position, and playback events. Play and Pause share a
+button. Stop pauses and resets the position to zero. Natural completion
+leaves the song available for replay. Browser autoplay restrictions are
+reported in the player and the operator can press Play. File, format, and
+network failures are reported locally. The preview volume starts at 70% and
+is stored in browser-local storage under `wst-admin-preview-volume`. Mute
+keeps the volume setting intact. When storage is unavailable the current
+window still supports volume changes.
+
+The popup belongs to the administrative document. It keeps playing across
+Source navigation, Resolved Songs viewer transitions, edits, saves, discards,
+and returns to playlist management. The originating page closes its popup
+on `pagehide`. The player also checks that the originating administrative
+document is still accessible and stops and closes if it loses that owner.
+The existing unsaved-changes prompt still applies to leaving the editor or
+originating tab. Focus and visibility changes do not end the session.
+The browser and window manager control desktop placement, focus, and stacking.
+Abrupt process termination and browser event or timer suspension can prevent
+or delay lifecycle callbacks. Headless Firefox verifies window creation,
+reuse and application lifecycle but cannot verify desktop focus, window
+position, taskbar behavior, or audible speaker output.
+
+`GET /api/admin/catalog/{track_id}/media` and its matching HEAD request are
+read-only and use the existing trusted-LAN administrative access model.
+The server resolves the exact SQLite track ID, releases its catalog session,
+and validates the stored relative path with the shared music-root
+containment and readable regular-file checks. It accepts audio content
+types and emits `nosniff` and `no-store` for successful media. The framework
+streams files and handles byte ranges, including `206 Partial Content`,
+malformed-range `400`, and unsatisfiable-range `416` responses with the
+file length in `Content-Range`. Failed track or file lookup uses structured
+administrative errors. Delivery assumes the configured music tree is under
+operator control. File removal or replacement between validation and streaming
+can interrupt playback and is handled as a media failure by the player.
+
+Disabled tracks and historical media or metadata problems remain eligible
+for audition. The route checks the current file and the browser decodes it.
+No scan, catalog repair, metadata refresh, membership update, or preferences
+write occurs on the server. Preview uses no gameplay audio capability, deck,
+round settings, event queue, game session, or scoring path. It sends audio
+only to the requesting administrative popup.
+
+Verification started on clean `master` at `6b96e05`, with administrative
+assets v21, 741 Python tests, and 110 JavaScript cases over 14 files.
+The Increment 9 Python suite passed 761 tests. JavaScript passed 114 cases
+over 15 files. Ruff and Git whitespace checks passed. All three Firefox
+suites passed: the administrative suite, including the five-viewport
+resolved viewer regression, the production UI suite, and the live lifecycle
+suite. The administrative preview checks used generated WAV files to verify
+audio position and duration, controls,
+autoplay and media error recovery, rapid replacement, volume persistence,
+editor/viewer transitions, and window cleanup with a separate live game
+in the lobby. All regression data used isolated temporary fixtures.
+
+#### Production physical acceptance
+
+Production physical acceptance of administrative assets v22 completed
+successfully on 2026-12-11 using the operator's Firefox browser, MATE
+desktop environment, existing MP3 files, and an isolated acceptance
+database upgraded to `0008_playlist_inclusions`.
+
+All eight physical acceptance phases passed:
+
+1. Initial audible playback, player presentation, and selection independence.
+2. Playback controls, seeking in both directions, paused seeking, Stop,
+   mute, volume adjustment, natural completion, and replay.
+3. Desktop positioning, Alt+Tab and taskbar navigation, popup reuse without
+   focus or position changes, volume persistence across window recreation,
+   and rapid song replacement.
+4. All four preview entry points, including both resolved viewer launch
+   contexts, and selection-dependent action enablement.
+5. Playback continuity through editor operations, Source navigation,
+   resolved viewer entry and exit, discarded changes, playlist management,
+   and opening another editor. Editor state and Undo/Redo behavior remained
+   intact.
+6. Successful playback of disabled and historically missing catalog tracks
+   with accessible media, correct failure handling for a genuinely missing
+   file reference, recovery with a playable track, and preservation of
+   recorded catalog statuses.
+7. Bidirectional independence between administrative preview and gameplay,
+   including simultaneous audible playback, independent playback controls,
+   round progression, and game-ending sound effects.
+8. Player cleanup when the originating administrative tab closes or
+   navigates away, successful subsequent player creation, and independent
+   player ownership and cleanup across two administrative tabs.
+
+Firefox required manual Play authorization for the first song in each
+newly created player window. The standard warning message correctly
+explained this condition, and subsequent requests within that window
+started automatically. This behavior was accepted.
+
+Window position was retained during reuse but not across manual closure
+and recreation. Persistent desktop positioning across window lifetimes
+was not a requirement and no change was requested.
+
+Popup-blocked handling was accepted on the basis of automated regression
+coverage rather than physical reproduction. Browser security settings
+were not changed for acceptance testing.
+
+The operator accepted the player presentation and missing-media error
+presentation without requesting refinements. No corrective implementation
+iterations were necessary following physical acceptance, and no outstanding
+defects were identified.
+
+The temporary acceptance database was removed. The regular development
+database and actual music files were not modified during acceptance.
 
 ### Deferred player-facing button-style harmonization
 

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>WST Song Preview</title>
+    <link rel="icon" href="/favicon.ico">
+    <link rel="stylesheet" href="/static/admin.css?v=22">
+    <link rel="stylesheet" href="/static/admin-preview.css?v=22">
+    <script type="module" src="/static/admin-preview-player.js?v=22"></script>
+  </head>
+  <body>
+    <header class="admin-header preview-header"><h1>WST Song Preview</h1></header>
+    <main class="preview-content">
+      <h2 id="preview-title">No song loaded</h2>
+      <p id="preview-artist" class="muted"></p>
+      <div class="preview-position">
+        <span id="preview-time">0:00 / —</span>
+        <input id="preview-seek" type="range" aria-label="Playback position" min="0" max="0" step="any" disabled>
+      </div>
+      <div class="preview-controls">
+        <button id="preview-play" type="button" disabled>Play</button>
+        <button id="preview-stop" type="button" disabled>Stop</button>
+        <label for="preview-volume">Volume</label>
+        <input id="preview-volume" type="range" min="0" max="100" value="70">
+        <button id="preview-mute" type="button" aria-pressed="false">Mute</button>
+      </div>
+      <p id="preview-status" class="muted" role="status">Waiting for a song…</p>
+      <p id="preview-error" class="admin-message" role="status"></p>
+    </main>
+  </body>
+</html>

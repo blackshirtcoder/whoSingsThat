@@ -2,13 +2,16 @@
 
 import logging
 from collections.abc import Awaitable, Callable
+from mimetypes import guess_file_type
+from typing import Annotated
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Path, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException
 
+from who_sings_that.catalog.media_paths import resolve_readable_music_file
 from who_sings_that.database import (
     DuplicatePlaylistNameError,
     InvalidPlaylistNameError,
@@ -23,6 +26,7 @@ from who_sings_that.database import (
     create_playlist_with_composition,
     delete_playlist_if_confirmed,
     get_playlist_edit_state,
+    get_track_by_id,
     list_playlist_composition_summaries,
     list_tracks,
     preview_playlist_deletion,
@@ -171,6 +175,33 @@ def catalog(request: Request) -> CatalogResponse:
         TrackResponse.model_validate(track)
         for track in list_tracks(request.app.state.database_engine)
     ))
+
+
+@router.api_route("/catalog/{track_id}/media", methods=["GET", "HEAD"], include_in_schema=False)
+def catalog_media(request: Request, track_id: Annotated[int, Path(gt=0, le=2**63 - 1)]) -> Response:
+    """Deliver preview media using current file availability and the catalog identity."""
+    track = get_track_by_id(request.app.state.database_engine, track_id)
+    if track is None:
+        return _error_response(404, ErrorDetail(
+            code="track_not_found", message="The requested catalog track no longer exists.",
+        ))
+    try:
+        path, stat_result = resolve_readable_music_file(
+            request.app.state.settings.music_root, track.relative_path,
+        )
+    except (OSError, ValueError):
+        return _error_response(404, ErrorDetail(
+            code="media_unavailable", message="The catalog media file is missing or inaccessible.",
+        ))
+    media_type, _ = guess_file_type(track.relative_path)
+    if not media_type or not media_type.startswith("audio/"):
+        return _error_response(415, ErrorDetail(
+            code="unsupported_media_type", message="The catalog file has an unsupported audio type.",
+        ))
+    return FileResponse(
+        path, media_type=media_type, stat_result=stat_result,
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.get("/playlists")

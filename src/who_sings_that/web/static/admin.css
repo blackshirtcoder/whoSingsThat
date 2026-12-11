@@ -470,7 +470,14 @@ html:has(#resolved-dialog[open]) { overflow: hidden; }
   align-items: center;
   gap: .65rem;
 }
-.resolved-heading .panel-title { align-self: center; }
+.resolved-heading .panel-title {
+  align-self: center;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.resolved-heading .actions { flex: none; }
 .resolved-body { flex: 1; min-height: 0; overscroll-behavior: contain; }
 #resolved-search-help .search-help-content { overscroll-behavior: contain; }
 #retry-resolved { align-self: flex-start; margin-top: .35rem; }

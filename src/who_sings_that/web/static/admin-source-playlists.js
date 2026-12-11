@@ -1,9 +1,10 @@
-import { showMessage } from "./admin-messages.js?v=21";
-import { alphabetical, SongSelection, sortSongs } from "./admin-song-query.js?v=21";
+import { showMessage } from "./admin-messages.js?v=22";
+import { bindPreviewAction } from "./admin-preview.js?v=22";
+import { alphabetical, SongSelection, sortSongs } from "./admin-song-query.js?v=22";
 import {
   bindMultiSelection, byId, cell, compositionRequest, playlistPath, readCompositionResolution,
   readPlaylists, requireResponse, songColumns, sortableHeadings, updateSortHeadings, validateEditState,
-} from "./admin-ui.js?v=21";
+} from "./admin-ui.js?v=22";
 
 const format = new Intl.NumberFormat();
 export const sourceItemCount = (n, label) => `${format.format(n)} ${label}${n === 1 ? "" : "s"}`;
@@ -83,6 +84,7 @@ export function installSourcePlaylists(renderTrackCells, updateActions, addOne) 
   const status = byId("source-playlist-status");
   const resolvedStatus = byId("source-resolved-status");
   const feedback = byId("source-playlist-add-feedback");
+  const preview = bindPreviewAction(byId("preview-source-playlist-song"), byId("source-playlist-preview-notice"));
   const table = document.createElement("table");
   table.className = "selectable-table";
   table.setAttribute("role", "grid");
@@ -138,6 +140,7 @@ export function installSourcePlaylists(renderTrackCells, updateActions, addOne) 
 
   function updateCounts() {
     const { children, tracks } = selectedMembers();
+    preview.update(!children.length && tracks.length === 1 ? catalog.get(tracks[0]) : null);
     counts.textContent = request?.ready
       ? `${sourceItemCount(rows.size, "item")} · ${sourceItemCount(children.length, "playlist")} and ${sourceItemCount(tracks.length, "song")} selected`
       : "";
@@ -405,6 +408,7 @@ export function installSourcePlaylists(renderTrackCells, updateActions, addOne) 
       direction = 1;
       request = null;
       showMessage(feedback);
+      preview.clearNotice();
     },
     show() { navigate(depth, { reloadListing: true }); },
     hide() {

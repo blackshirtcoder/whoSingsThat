@@ -1,0 +1,22 @@
+.preview-header { padding: .35rem .75rem; }
+.preview-header h1 { font-size: 1.1rem; }
+.preview-content { padding: .4rem .75rem; }
+.preview-content > :is(h2, #preview-artist) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.preview-position, .preview-controls {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  margin-top: .35rem;
+}
+.preview-controls { flex-wrap: wrap; }
+.preview-content button { min-height: 2rem; padding: .2rem .5rem; }
+#preview-play, #preview-mute { min-width: 4.4rem; }
+#preview-time { font-variant-numeric: tabular-nums; }
+#preview-seek, #preview-volume { flex: 1; min-width: 3rem; accent-color: var(--header); }
+#preview-status { margin-top: .35rem; }
+.preview-content .admin-message { margin-top: .25rem; font-size: .9rem; }
+.preview-content .admin-message:empty { margin-top: 0; }

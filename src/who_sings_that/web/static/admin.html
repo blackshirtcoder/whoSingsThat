@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Who Sings That? — Administration</title>
     <link rel="icon" href="/favicon.ico">
-    <link rel="stylesheet" href="/static/admin.css?v=21">
-    <script type="module" src="/static/admin.js?v=21"></script>
+    <link rel="stylesheet" href="/static/admin.css?v=22">
+    <script type="module" src="/static/admin.js?v=22"></script>
   </head>
   <body>
     <header class="admin-header">
@@ -91,8 +91,10 @@
                     <button id="add-all-matching" type="button" aria-describedby="source-counts"
                       title="Adds every matching song, including songs outside the viewport. With filters cleared, this covers the entire catalog."
                       disabled>Add All Matching</button>
+                    <button id="preview-source-song" type="button" disabled>Preview Song</button>
                   </div>
                 </div>
+                <p id="source-preview-notice" class="admin-message" role="status"></p>
                 <div class="song-filters">
                   <div>
                     <label for="source-artist">Artist</label>
@@ -164,8 +166,10 @@
                   <div class="actions">
                     <button id="add-selected-playlist-items" type="button" aria-describedby="source-playlist-counts source-playlist-help" disabled>Add Selected</button>
                     <button id="add-resolved-songs" type="button" aria-describedby="source-resolved-count source-playlist-help" hidden disabled>Add All Resolved Songs</button>
+                    <button id="preview-source-playlist-song" type="button" disabled>Preview Song</button>
                   </div>
                 </div>
+                <p id="source-playlist-preview-notice" class="admin-message" role="status"></p>
                 <div class="source-navigation">
                   <button id="source-up" type="button" title="Up one level" aria-label="Up one level" disabled><span aria-hidden="true">↑</span></button>
                   <nav class="source-breadcrumbs" aria-label="Source playlist path">
@@ -212,8 +216,10 @@
                       <button id="remove-all-matching" type="button" aria-describedby="destination-counts"
                         title="Removes direct membership for every matching song, including songs outside the viewport. With filters cleared, this removes all direct songs."
                         disabled>Remove All Matching</button>
+                      <button id="preview-destination-song" type="button" disabled>Preview Song</button>
                     </div>
                   </div>
+                  <p id="destination-preview-notice" class="admin-message" role="status"></p>
                   <div class="song-filters">
                     <div>
                       <label for="destination-artist">Artist</label>
@@ -321,10 +327,14 @@
     <dialog id="resolved-dialog" aria-labelledby="resolved-heading">
       <header class="dialog-heading resolved-heading">
         <h2 id="resolved-heading" class="panel-title"></h2>
-        <button id="close-resolved" type="button" autofocus>Close</button>
+        <div class="actions">
+          <button id="preview-resolved-song" type="button" disabled>Preview Song</button>
+          <button id="close-resolved" type="button" autofocus>Close</button>
+        </div>
       </header>
       <div class="dialog-body resolved-body">
         <p id="resolved-notice" class="admin-message" role="status"></p>
+        <p id="resolved-preview-notice" class="admin-message" role="status"></p>
         <button id="retry-resolved" type="button" hidden>Retry Resolution</button>
         <div id="resolved-content" hidden>
           <p id="resolved-summary" class="draft-counts" role="status"></p>

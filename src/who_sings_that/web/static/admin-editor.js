@@ -1,12 +1,12 @@
-import { DraftResolution, PlaylistDraft } from "./admin-draft.js?v=21";
-import { installSourcePlaylists, sourceCycleMessage, sourceItemCount } from "./admin-source-playlists.js?v=21";
-import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=21";
-import { installSongTable, trackCells } from "./admin-song-table.js?v=21";
-import { showMessage } from "./admin-messages.js?v=21";
+import { DraftResolution, PlaylistDraft } from "./admin-draft.js?v=22";
+import { installSourcePlaylists, sourceCycleMessage, sourceItemCount } from "./admin-source-playlists.js?v=22";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=22";
+import { installSongTable, trackCells } from "./admin-song-table.js?v=22";
+import { showMessage } from "./admin-messages.js?v=22";
 import {
   bindRowSelection, byId, cell, childId, compositionRequest, playlistPath, readCompositionResolution,
   readPlaylists, requireResponse, validCatalogTrack, validateEditState,
-} from "./admin-ui.js?v=21";
+} from "./admin-ui.js?v=22";
 
 const format = new Intl.NumberFormat();
 

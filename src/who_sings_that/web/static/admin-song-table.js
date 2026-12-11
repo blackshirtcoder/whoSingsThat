@@ -1,9 +1,10 @@
-import { showMessage } from "./admin-messages.js?v=21";
+import { showMessage } from "./admin-messages.js?v=22";
+import { bindPreviewAction } from "./admin-preview.js?v=22";
 import {
   compileSongExpression, matchingSongs, songDirectoryFilter, songInheritance, songMembershipFilter,
   naturalSongOrder, SongSelection, sortSongs,
-} from "./admin-song-query.js?v=21";
-import { bindMultiSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=21";
+} from "./admin-song-query.js?v=22";
+import { bindMultiSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=22";
 
 const unrestricted = compileSongExpression("");
 const format = new Intl.NumberFormat();
@@ -32,6 +33,7 @@ export function installSongTable(panel, renderCells, updateActions, openRow, { s
   const isDestination = panel === "destination";
   const container = byId(isResolved ? "resolved-songs" : isDestination ? "direct-songs" : "source-songs");
   const counts = byId(`${panel}-counts`);
+  const preview = bindPreviewAction(byId(`preview-${panel}-song`), byId(`${panel}-preview-notice`));
   const feedback = isResolved ? null : byId(isDestination ? "destination-removal-feedback" : "source-add-feedback");
   const directory = byId(`${panel}-directory`);
   const category = byId(isResolved ? "resolved-status-filter" : `${panel}-membership`);
@@ -93,6 +95,7 @@ export function installSongTable(panel, renderCells, updateActions, openRow, { s
     const total = isResolved ? "" : `${format.format(records.length)} ${totalLabel} · `;
     const text = `${total}${matching} matching · ${format.format(selection.selected.size)} selected`;
     if (counts.textContent !== text) counts.textContent = text;
+    preview.update(selection.selected.size === 1 ? catalog.get(selection.selected.values().next().value) : null);
     updateActions();
   }
 
@@ -251,6 +254,7 @@ export function installSongTable(panel, renderCells, updateActions, openRow, { s
   return {
     open(catalogRecords, preparedSearch, directories, workingDraft, draftResolution, tracks) {
       catalog = catalogRecords;
+      preview.clearNotice();
       searchText = preparedSearch;
       draft = workingDraft;
       resolution = draftResolution;

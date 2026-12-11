@@ -28,7 +28,7 @@ def test_admin_page_and_assets_work_without_game_membership(tmp_path: Path) -> N
         assert style and script
         stylesheet, entrypoint = style[1], script[1]
         version = urlsplit(stylesheet).query
-        assert version == "v=21" and urlsplit(entrypoint).query == version
+        assert version == "v=22" and urlsplit(entrypoint).query == version
         css = client.get(stylesheet)
         assert css.status_code == 200 and css.headers["content-type"].startswith("text/css")
         module = client.get(entrypoint)
@@ -48,9 +48,19 @@ def test_admin_page_and_assets_work_without_game_membership(tmp_path: Path) -> N
                 pending.append((url, asset.text))
         assert {urlsplit(url).path for url in dependencies} == {
             f"/static/admin-{name}.js"
-            for name in ("api", "messages", "editor", "draft", "ui", "song-query", "song-table", "source-playlists", "resolved")
+            for name in (
+                "api", "messages", "editor", "draft", "ui", "song-query", "song-table", "source-playlists",
+                "resolved", "preview",
+            )
         }
 
+        player = client.get("/admin/preview")
+        assert player.status_code == 200 and player.headers["cache-control"] == "no-store"
+        assert "<title>WST Song Preview</title>" in player.text
+        assets = re.findall(r'(?:src|href)="(/static/admin[^"]+)"', player.text)
+        assert len(assets) == 3
+        for asset in assets:
+            assert urlsplit(asset).query == version and client.get(asset).status_code == 200
         assert client.get("/api/admin/playlists").json() == {"playlists": []}
         for path in ("/", "/audio-test"):
             response = client.get(path)

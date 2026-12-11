@@ -1,7 +1,7 @@
-import { showMessage } from "./admin-messages.js?v=21";
-import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=21";
-import { installSongTable, trackCells } from "./admin-song-table.js?v=21";
-import { byId, cell, count, requireResponse, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=21";
+import { showMessage } from "./admin-messages.js?v=22";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=22";
+import { installSongTable, trackCells } from "./admin-song-table.js?v=22";
+import { byId, cell, count, requireResponse, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=22";
 
 const format = new Intl.NumberFormat();
 const labeledCount = (value, noun) => `${format.format(value)} ${noun}${value === 1 ? "" : "s"}`;
@@ -162,7 +162,7 @@ export function installResolvedViewer() {
       renderLegend(legendList, legend);
       table.open(catalog, prepareSongSearch(catalog.values()), songDirectories(catalog.values()));
       if (workflow.saved && validPlaylist(result.playlist)) {
-        title.textContent = `Resolved Songs — ${result.playlist.name}`;
+        title.textContent = title.title = `Resolved Songs — ${result.playlist.name}`;
       }
       summary.textContent = [
         labeledCount(result.direct_track_count, "direct song"),
@@ -206,7 +206,7 @@ export function installResolvedViewer() {
     open(opener, name, resolve, { saved = false } = {}) {
       if (session) return;
       session = { opener, resolve, saved };
-      title.textContent = `Resolved Songs — ${name}`;
+      title.textContent = title.title = `Resolved Songs — ${name}`;
       dialog.showModal();
       void load(session);
     },
