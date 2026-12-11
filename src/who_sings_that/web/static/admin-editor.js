@@ -1,13 +1,14 @@
-import { DraftResolution, PlaylistDraft } from "./admin-draft.js?v=12";
-import { installSourcePlaylists, sourceCycleMessage, sourceItemCount } from "./admin-source-playlists.js?v=12";
-import { installSourceSongs } from "./admin-source-songs.js?v=12";
-import { showMessage } from "./admin-messages.js?v=12";
+import { DraftResolution, PlaylistDraft } from "./admin-draft.js?v=15";
+import { installSourcePlaylists, sourceCycleMessage, sourceItemCount } from "./admin-source-playlists.js?v=15";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=15";
+import { installSongTable } from "./admin-song-table.js?v=15";
+import { showMessage } from "./admin-messages.js?v=15";
 import {
   bindRowSelection, byId, cell, childId, compositionRequest, playlistPath, readCompositionResolution,
   readPlaylists, requireResponse, trackId, validateEditState,
-} from "./admin-ui.js?v=12";
+} from "./admin-ui.js?v=15";
 
-const trackColumns = ["Artist", "Title", "Length"];
+const format = new Intl.NumberFormat();
 
 async function readCatalog() {
   const { tracks } = await compositionRequest("/catalog");
@@ -47,10 +48,8 @@ function memberTable(id, columns, emptyText, renderCells, updateActions) {
   table.setAttribute("aria-labelledby", `${id}-heading`);
   const headings = table.createTHead().insertRow();
   for (const column of columns) {
-    const length = column === "Length";
-    const header = cell(headings, column, { heading: true, numeric: length });
+    const header = cell(headings, column, { heading: true });
     header.scope = "col";
-    if (length) header.classList.add("song-length");
   }
   const body = table.createTBody();
   const empty = document.createElement("p");
@@ -177,7 +176,8 @@ export function installPlaylistEditor(onReturn) {
   const songsView = byId("source-songs-view");
   const playlistsView = byId("source-playlists-view");
   const songsScroll = byId("source-songs");
-  const removeSong = byId("remove-song");
+  const removeSelected = byId("remove-selected-songs");
+  const removeAll = byId("remove-all-matching");
   const removeChild = byId("remove-playlist-member");
   const undo = byId("undo-membership");
   const redo = byId("redo-membership");
@@ -195,11 +195,11 @@ export function installPlaylistEditor(onReturn) {
   let playlistMode = false;
   let songScrollTop = 0;
 
-  const source = installSourceSongs(trackCells, updateActions, (id) => addSongs([id]));
+  const source = installSongTable("source", trackCells, updateActions, (id) => addSongs([id]));
   const sourcePlaylists = installSourcePlaylists(trackCells, updateActions, (id) => {
     if (sourcePlaylists.hasSong(id)) void addPlaylistItems({ tracks: [id], children: [] });
   });
-  const songs = memberTable("direct-songs", trackColumns, "No direct songs.", trackCells, updateActions);
+  const songs = installSongTable("destination", trackCells, updateActions);
   const children = memberTable("direct-playlists", ["Playlist", "Description"], "No included playlists.",
     (row, id, entry) => {
       cell(row, entry?.playlist.name ?? `Unavailable playlist (ID ${id})`, { heading: true });
@@ -227,7 +227,8 @@ export function installPlaylistEditor(onReturn) {
     addItems.disabled = !draft || pending || !sourcePlaylists.hasSelection;
     copySongs.hidden = !sourcePlaylists.insidePlaylist;
     copySongs.disabled = !draft || pending || !sourcePlaylists.resolvedIds?.length;
-    removeSong.disabled = !draft || pending || songs.selected === null;
+    removeSelected.disabled = !draft || pending || !songs.selected.size;
+    removeAll.disabled = !draft || pending || !songs.matching.length;
     removeChild.disabled = !draft || pending || children.selected === null;
     undo.textContent = `Undo (${draft?.undoCount ?? 0})`;
     redo.textContent = `Redo (${draft?.redoCount ?? 0})`;
@@ -278,8 +279,8 @@ export function installPlaylistEditor(onReturn) {
   function resolve(workflow, validated) {
     return workflow.resolution.read(() => validated ?? resolveMembers(workflow, workflow.draft.members()), () => {
       drawResolution(workflow);
-      if (!playlistMode) source.render();
-      else updateActions();
+      source.render();
+      songs.render();
     });
   }
 
@@ -303,15 +304,18 @@ export function installPlaylistEditor(onReturn) {
     (playlistMode ? sourcePlaylists : source).focusFirst();
   }
 
-  function renderDestination(workflow, reset = false) {
-    const { draft, catalog, playlists } = workflow;
-    const { direct_track_ids: tracks, direct_child_playlist_ids: childIds } = draft.members();
+  function renderChildren(childIds, playlists, reset = false) {
     const included = new Set(childIds);
-    // The listing already uses the server's normalized name order and ID tie-breaker.
+    // Keep the listing's established normalized name order and ID tie-breaker.
     const named = [...playlists.keys()].filter((id) => included.has(id));
     const missing = childIds.filter((id) => !playlists.has(id)).sort();
-    songs.render(tracks, catalog, reset);
     children.render([...named, ...missing], playlists, reset);
+  }
+
+  function renderDestination(workflow) {
+    const { direct_track_ids: tracks, direct_child_playlist_ids: childIds } = workflow.draft.members();
+    songs.setDirectTracks(tracks);
+    renderChildren(childIds, workflow.playlists);
   }
 
   async function load(workflow) {
@@ -339,8 +343,12 @@ export function installPlaylistEditor(onReturn) {
         modeSongs.setAttribute("aria-pressed", "true");
         modePlaylists.setAttribute("aria-pressed", "false");
       }
-      source.open(catalog, draft, workflow.resolution);
-      renderDestination(workflow, true);
+      const searchText = prepareSongSearch(catalog.values());
+      const directories = songDirectories(catalog.values());
+      const { direct_track_ids: tracks, direct_child_playlist_ids: childIds } = draft.members();
+      source.open(catalog, searchText, directories, draft, workflow.resolution);
+      songs.open(catalog, searchText, directories, draft, workflow.resolution, tracks);
+      renderChildren(childIds, playlists, true);
       showMessage(status);
       workspace.hidden = false;
       updateActions();
@@ -376,7 +384,7 @@ export function installPlaylistEditor(onReturn) {
     if (!workflow.draft.changeMembership(changes)) return false;
     renderDestination(workflow);
     void resolve(workflow, validated);
-    if (focus && !focus.focusFirst()) focusSource();
+    if (focus) focus();
     return true;
   }
 
@@ -385,7 +393,8 @@ export function installPlaylistEditor(onReturn) {
     const additions = ids.filter((id) => !current.draft.hasTrack(id));
     const focused = document.activeElement;
     if (additions.length) changeMembership({ addTracks: additions });
-    source.showAddition(additions.length, ids.length - additions.length);
+    source.showFeedback(`${format.format(additions.length)} added · ${format.format(ids.length - additions.length)} already directly included.`,
+      additions.length ? "success" : "info");
     if (focused === add || focused === addAll) source.focusFirst();
   }
 
@@ -447,9 +456,20 @@ export function installPlaylistEditor(onReturn) {
     sourcePlaylists.clearFeedback();
   }
 
-  function removeMember(action, table) {
-    if (table.selected !== null && changeMembership({ [action]: [table.selected] }, table)) {
+  function removeTracks(ids) {
+    if (!ids.length || !ids.every((id) => songs.contains(id))) return;
+    if (changeMembership({ removeTracks: ids }, songs.focusFirst)) {
       clearSourceFeedback();
+      songs.showFeedback(`${sourceItemCount(ids.length, "direct song")} removed.`, "success");
+    }
+  }
+
+  function removePlaylist() {
+    if (children.selected !== null && changeMembership({ removeChildren: [children.selected] }, () => {
+      if (!children.focusFirst()) focusSource();
+    })) {
+      clearSourceFeedback();
+      songs.clearFeedback();
     }
   }
 
@@ -460,6 +480,7 @@ export function installPlaylistEditor(onReturn) {
     const changed = direction === "undo" ? workflow.draft.undoMembership() : workflow.draft.redoMembership();
     if (!changed) return;
     clearSourceFeedback();
+    songs.clearFeedback();
     renderDestination(workflow);
     void resolve(workflow);
     if (focused === undo && undo.disabled) redo.focus();
@@ -620,8 +641,9 @@ export function installPlaylistEditor(onReturn) {
     const tracks = sourcePlaylists.resolvedIds;
     if (tracks) void addPlaylistItems({ tracks, children: [] }, { copy: true });
   });
-  removeSong.addEventListener("click", () => removeMember("removeTracks", songs));
-  removeChild.addEventListener("click", () => removeMember("removeChildren", children));
+  removeSelected.addEventListener("click", () => removeTracks([...songs.selected]));
+  removeAll.addEventListener("click", () => removeTracks(songs.matching));
+  removeChild.addEventListener("click", removePlaylist);
   undo.addEventListener("click", () => navigateHistory("undo"));
   redo.addEventListener("click", () => navigateHistory("redo"));
   document.addEventListener("keydown", (event) => {

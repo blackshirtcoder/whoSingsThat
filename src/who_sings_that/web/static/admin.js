@@ -1,10 +1,10 @@
-import { adminRequest } from "./admin-api.js?v=12";
-import { showMessage } from "./admin-messages.js?v=12";
+import { adminRequest } from "./admin-api.js?v=15";
+import { showMessage } from "./admin-messages.js?v=15";
 
-import { installPlaylistEditor } from "./admin-editor.js?v=12";
+import { installPlaylistEditor } from "./admin-editor.js?v=15";
 import {
   bindRowSelection, byId, cell, count, playlistPath, readPlaylists, requireResponse, validPlaylist,
-} from "./admin-ui.js?v=12";
+} from "./admin-ui.js?v=15";
 
 const listing = byId("listing");
 const rows = byId("playlist-rows");

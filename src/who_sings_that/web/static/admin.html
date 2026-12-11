@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Who Sings That? — Administration</title>
     <link rel="icon" href="/favicon.ico">
-    <link rel="stylesheet" href="/static/admin.css?v=12">
-    <script type="module" src="/static/admin.js?v=12"></script>
+    <link rel="stylesheet" href="/static/admin.css?v=15">
+    <script type="module" src="/static/admin.js?v=15"></script>
   </head>
   <body>
     <header class="admin-header">
@@ -77,7 +77,7 @@
           <div class="editor-panels">
             <section class="editor-panel" aria-labelledby="source-heading">
               <div class="source-header">
-                <h3 id="source-heading">Source</h3>
+                <h3 id="source-heading" class="panel-title">Source</h3>
                 <div class="actions source-modes" role="group" aria-label="Source mode">
                   <button id="mode-songs" type="button" aria-pressed="true" aria-controls="source-songs-view">Songs</button>
                   <button id="mode-playlists" type="button" aria-pressed="false" aria-controls="source-playlists-view">Playlists</button>
@@ -92,16 +92,14 @@
                       disabled>Add All Matching</button>
                   </div>
                 </div>
-                <div class="source-filters">
+                <div class="song-filters">
                   <div>
                     <label for="source-artist">Artist</label>
                     <input id="source-artist" type="search" aria-describedby="source-artist-error" autocomplete="off">
-                    <p id="source-artist-error" class="admin-message" role="status"></p>
                   </div>
                   <div>
                     <label for="source-title">Title</label>
                     <input id="source-title" type="search" aria-describedby="source-title-error" autocomplete="off">
-                    <p id="source-title-error" class="admin-message" role="status"></p>
                   </div>
                   <div>
                     <label for="source-directory">Directory</label>
@@ -117,52 +115,21 @@
                       <option value="absent">Not included</option>
                     </select>
                   </div>
+                  <div id="source-filter-errors" class="admin-message filter-errors" data-severity="error" role="status" hidden>
+                    <strong>ERROR:</strong>
+                    <div>
+                      <div id="source-artist-error"></div>
+                      <div id="source-title-error"></div>
+                    </div>
+                  </div>
                 </div>
-                <div class="source-filter-toolbar">
-                  <p id="source-counts" class="muted" role="status"></p>
-                  <button id="clear-source-filters" type="button">Clear Filters</button>
-                  <details id="source-search-help">
+                <div class="song-filter-toolbar">
+                  <p id="source-counts" class="song-counts muted" role="status"></p>
+                  <button id="clear-source-filters" class="clear-song-filters" type="button">Clear Filters</button>
+                  <details id="source-search-help" class="song-search-help">
                     <summary>Search help</summary>
                     <div class="search-help-content" role="region" aria-label="Search reference" tabindex="0">
-                      <h5>Searching Artist and Title</h5>
-                      <p>Artist searches artist names. Title searches song titles. Search ignores case and
-                        accent marks. You can match part of a word. For example, <code>arz</code> finds <code>Ärzte</code>,
-                        and <code>love</code> also finds <code>lover</code>.</p>
-                      <p>Results update as you type. An unfinished expression, such as <code>love OR</code> or a phrase
-                        with only an opening quote, temporarily shows a syntax error. Finish the expression to restore
-                        results and make matching songs available to add.</p>
-
-                      <ul>
-                        <li><strong>AND</strong> requires both terms. Unquoted terms next to each other also mean AND.</li>
-                        <li><strong>OR</strong> accepts either term or both.</li>
-                        <li><strong>NOT</strong> excludes matches for the term or group that follows it.</li>
-                      </ul>
-                      <p>Double quotes look for a phrase with the words together in that order. Quoted words such as
-                        <code>"and"</code> are ordinary search text. Inside quotes, type <code>\"</code> to search for
-                        a double quote and <code>\\</code> to search for a backslash.</p>
-                      <p>Parentheses group parts of a search so they are handled together first.</p>
-
-                      <h5>Search expression examples</h5>
-                      <table class="search-examples">
-                        <thead><tr><th scope="col">Expression</th><th scope="col">What it finds</th></tr></thead>
-                        <tbody>
-                          <tr><td><code>love</code></td><td>Contains love, including words such as lover.</td></tr>
-                          <tr><td><code>love OR heart</code></td><td>Contains either term or both.</td></tr>
-                          <tr><td><code>love AND heart</code></td><td>Contains both terms.</td></tr>
-                          <tr><td><code>love heart</code></td><td>Works the same as love AND heart.</td></tr>
-                          <tr><td><code>love NOT heart</code></td><td>Contains love and excludes heart.</td></tr>
-                          <tr><td><code>"in love"</code></td><td>Contains the words in love together in that order.</td></tr>
-                          <tr><td><code>(love OR heart) NOT broken</code></td><td>Contains love or heart and excludes broken.</td></tr>
-                          <tr><td><code>"and"</code></td><td>Contains the literal text and.</td></tr>
-                          <tr><td><code>"Rolling Stones"</code></td><td>Contains the artist-name phrase Rolling Stones.</td></tr>
-                        </tbody>
-                      </table>
-
-                      <h5>Directory</h5>
-                      <p>The Directory dropdown follows the catalog's stored folders. Selecting <code>Rock</code>
-                        includes songs stored in <code>Rock</code> and all its subfolders, such as <code>Rock/Archive</code>.
-                        <code>Rockabilly</code> is a separate folder. <strong>All directories</strong> searches everywhere.
-                        <strong>Catalog root only</strong>, when available, searches only songs stored at the top level.</p>
+                      <div class="shared-search-help"></div>
 
                       <h5>Membership</h5>
                       <p>The Membership filter finds songs based on whether they are already included in the playlist
@@ -220,24 +187,82 @@
                 <div class="table-scroll member-scroll" id="source-playlist-rows"></div>
               </div>
             </section>
-            <section class="editor-panel" aria-labelledby="destination-heading">
-              <h3 id="destination-heading">Destination</h3>
+            <section class="editor-panel destination-column" aria-labelledby="destination-heading">
+              <h3 id="destination-heading" class="panel-title">Destination</h3>
               <p id="draft-counts" class="draft-counts" role="status"></p>
               <p id="resolution-status" class="admin-message" role="status"></p>
               <button id="retry-resolution" type="button" hidden>Retry count</button>
               <div class="destination-groups">
-                <section class="destination-group">
+                <section class="destination-group" aria-labelledby="direct-playlists-heading">
                   <div class="panel-toolbar">
-                    <h4 id="direct-playlists-heading">Included playlists</h4>
+                    <h4 id="direct-playlists-heading" class="panel-title">Included playlists</h4>
                     <button id="remove-playlist-member" type="button" disabled>Remove Playlist</button>
                   </div>
                   <div class="table-scroll member-scroll" id="direct-playlists"></div>
                 </section>
-                <section class="destination-group">
+                <section class="destination-group" aria-labelledby="direct-songs-heading">
                   <div class="panel-toolbar">
-                    <h4 id="direct-songs-heading">Direct songs</h4>
-                    <button id="remove-song" type="button" disabled>Remove Song</button>
+                    <h4 id="direct-songs-heading" class="panel-title">Direct songs</h4>
+                    <div class="actions">
+                      <button id="remove-selected-songs" type="button" aria-describedby="destination-counts" disabled>Remove Selected</button>
+                      <button id="remove-all-matching" type="button" aria-describedby="destination-counts"
+                        title="Removes direct membership for every matching song, including songs outside the viewport. With filters cleared, this removes all direct songs."
+                        disabled>Remove All Matching</button>
+                    </div>
                   </div>
+                  <div class="song-filters">
+                    <div>
+                      <label for="destination-artist">Artist</label>
+                      <input id="destination-artist" type="search" aria-describedby="destination-artist-error" autocomplete="off">
+                    </div>
+                    <div>
+                      <label for="destination-title">Title</label>
+                      <input id="destination-title" type="search" aria-describedby="destination-title-error" autocomplete="off">
+                    </div>
+                    <div>
+                      <label for="destination-directory">Directory</label>
+                      <select id="destination-directory"></select>
+                    </div>
+                    <div>
+                      <label for="destination-membership">Membership</label>
+                      <select id="destination-membership">
+                        <option value="all">All direct songs</option>
+                        <option value="direct">Direct only</option>
+                        <option value="both">Direct and inherited</option>
+                      </select>
+                    </div>
+                    <div id="destination-filter-errors" class="admin-message filter-errors" data-severity="error" role="status" hidden>
+                      <strong>ERROR:</strong>
+                      <div>
+                        <div id="destination-artist-error"></div>
+                        <div id="destination-title-error"></div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="song-filter-toolbar">
+                    <p id="destination-counts" class="song-counts muted" role="status"></p>
+                    <button id="clear-destination-filters" class="clear-song-filters" type="button">Clear Filters</button>
+                    <details id="destination-search-help" class="song-search-help">
+                      <summary>Search help</summary>
+                      <div class="search-help-content" role="region" aria-label="Destination search reference" tabindex="0">
+                        <p>Destination searches only songs directly included in the working playlist.
+                          A song must satisfy every active filter.</p>
+                        <div class="shared-search-help"></div>
+
+                        <h5>Membership</h5>
+                        <dl>
+                          <dt>All direct songs</dt><dd>Every direct song, including songs also inherited.</dd>
+                          <dt>Direct only</dt><dd>Included directly with no contribution from included playlists.</dd>
+                          <dt>Direct and inherited</dt><dd>Included directly and through at least one included playlist.</dd>
+                        </dl>
+                        <p>Membership filters that need inheritance wait for the current draft resolution.</p>
+                        <p><strong>Remove All Matching</strong> removes direct membership for every matching song,
+                          including songs outside the visible rows. With filters cleared, it removes all direct songs.
+                          A removed song may still be inherited through an included playlist.</p>
+                      </div>
+                    </details>
+                  </div>
+                  <p id="destination-removal-feedback" class="admin-message" role="status"></p>
                   <div class="table-scroll member-scroll" id="direct-songs"></div>
                 </section>
               </div>
@@ -246,6 +271,48 @@
         </div>
       </section>
     </main>
+
+    <template id="shared-song-search-help">
+      <h5>Searching Artist and Title</h5>
+      <p>Artist searches artist names. Title searches song titles. Search ignores case and
+        accent marks. You can match part of a word. For example, <code>arz</code> finds <code>Ärzte</code>,
+        and <code>love</code> also finds <code>lover</code>.</p>
+      <p>Results update as you type. An unfinished expression, such as <code>love OR</code> or a phrase
+        with only an opening quote, temporarily shows a syntax error. Finish the expression to restore
+        the matching results.</p>
+
+      <ul>
+        <li><strong>AND</strong> requires both terms. Unquoted terms next to each other also mean AND.</li>
+        <li><strong>OR</strong> accepts either term or both.</li>
+        <li><strong>NOT</strong> excludes matches for the term or group that follows it.</li>
+      </ul>
+      <p>Double quotes look for a phrase with the words together in that order. Quoted words such as
+        <code>"and"</code> are ordinary search text. Inside quotes, type <code>\"</code> to search for
+        a double quote and <code>\\</code> to search for a backslash.</p>
+      <p>Parentheses group parts of a search so they are handled together first.</p>
+
+      <h5>Search expression examples</h5>
+      <table class="search-examples">
+        <thead><tr><th scope="col">Expression</th><th scope="col">What it finds</th></tr></thead>
+        <tbody>
+          <tr><td><code>love</code></td><td>Contains love, including words such as lover.</td></tr>
+          <tr><td><code>love OR heart</code></td><td>Contains either term or both.</td></tr>
+          <tr><td><code>love AND heart</code></td><td>Contains both terms.</td></tr>
+          <tr><td><code>love heart</code></td><td>Works the same as love AND heart.</td></tr>
+          <tr><td><code>love NOT heart</code></td><td>Contains love and excludes heart.</td></tr>
+          <tr><td><code>"in love"</code></td><td>Contains the words in love together in that order.</td></tr>
+          <tr><td><code>(love OR heart) NOT broken</code></td><td>Contains love or heart and excludes broken.</td></tr>
+          <tr><td><code>"and"</code></td><td>Contains the literal text and.</td></tr>
+          <tr><td><code>"Rolling Stones"</code></td><td>Contains the artist-name phrase Rolling Stones.</td></tr>
+        </tbody>
+      </table>
+
+      <h5>Directory</h5>
+      <p>The Directory dropdown follows the catalog's stored folders. Selecting <code>Rock</code>
+        includes songs stored in <code>Rock</code> and all its subfolders, such as <code>Rock/Archive</code>.
+        <code>Rockabilly</code> is a separate folder. <strong>All directories</strong> searches everywhere.
+        <strong>Catalog root only</strong>, when available, searches only songs stored at the top level.</p>
+    </template>
 
     <dialog id="leave-editor-dialog" aria-labelledby="leave-editor-title">
       <header class="dialog-heading"><h2 id="leave-editor-title">Unsaved Playlist Changes</h2></header>

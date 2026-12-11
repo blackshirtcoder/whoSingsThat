@@ -1,35 +1,45 @@
-import { showMessage } from "./admin-messages.js?v=12";
+import { showMessage } from "./admin-messages.js?v=15";
 import {
-  compileSongExpression, matchingSongs, prepareSongSearch, songDirectories, songDirectoryFilter, songMembershipFilter,
+  compileSongExpression, matchingSongs, songDirectoryFilter, songInheritance, songMembershipFilter,
   SongSelection, sortSongs,
-} from "./admin-song-query.js?v=12";
-import { bindMultiSelection, byId, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=12";
+} from "./admin-song-query.js?v=15";
+import { bindMultiSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=15";
 
 const unrestricted = compileSongExpression("");
 const format = new Intl.NumberFormat();
 
-export function installSourceSongs(renderCells, updateActions, addOne) {
-  const container = byId("source-songs");
-  const counts = byId("source-counts");
-  const feedback = byId("source-add-feedback");
-  const directory = byId("source-directory");
-  const membership = byId("source-membership");
-  const help = byId("source-search-help");
-  const fields = ["artist", "title"].map((key) => ({
-    input: byId(`source-${key}`), error: byId(`source-${key}-error`), matches: unrestricted,
+export function installSongTable(panel, renderCells, updateActions, openRow) {
+  const isDestination = panel === "destination";
+  const container = byId(isDestination ? "direct-songs" : "source-songs");
+  const counts = byId(`${panel}-counts`);
+  const feedback = byId(isDestination ? "destination-removal-feedback" : "source-add-feedback");
+  const directory = byId(`${panel}-directory`);
+  const membership = byId(`${panel}-membership`);
+  const help = byId(`${panel}-search-help`);
+  help.querySelector(".shared-search-help").replaceWith(byId("shared-song-search-help").content.cloneNode(true));
+  const errors = byId(`${panel}-filter-errors`);
+  const fields = [["artist", "Artist"], ["title", "Title"]].map(([key, label]) => ({
+    label,
+    input: byId(`${panel}-${key}`), error: byId(`${panel}-${key}-error`), matches: unrestricted,
   }));
   const table = document.createElement("table");
   table.className = "selectable-table";
   table.setAttribute("role", "grid");
-  table.setAttribute("aria-labelledby", "mode-songs");
+  table.setAttribute("aria-labelledby", isDestination ? "direct-songs-heading" : "mode-songs");
   table.setAttribute("aria-multiselectable", "true");
   const headings = table.createTHead().insertRow();
   const headers = sortableHeadings(headings, songColumns, (key) => {
     sortDirection = sortField === key ? -sortDirection : 1;
     sortField = key;
-    sortCatalog();
+    sortRecords();
     render();
   });
+  if (isDestination) {
+    const header = cell(headings, "Membership", { heading: true });
+    header.scope = "col";
+    header.className = "direct-membership";
+    header.title = "Whether a direct song is also inherited through an included playlist";
+  }
   const body = table.createTBody();
   const empty = document.createElement("p");
   empty.className = "muted";
@@ -39,6 +49,7 @@ export function installSourceSongs(renderCells, updateActions, addOne) {
   let draft;
   let resolution;
   let catalog;
+  let records;
   let ordered;
   let searchText;
   let sortField;
@@ -47,15 +58,18 @@ export function installSourceSongs(renderCells, updateActions, addOne) {
   let rows = new Map();
   let painted = new Set();
   let resultStatus;
+  let inheritance;
+  let directIds = [];
 
-  function sortCatalog() {
-    ordered = sortSongs([...catalog.values()], sortField, sortDirection);
+  function sortRecords() {
+    ordered = sortSongs(records, sortField, sortDirection);
     updateSortHeadings(headers, sortField, sortDirection);
   }
 
   function updateCounts() {
     const matching = resultStatus === "ready" ? format.format(selection.ids.length) : "—";
-    const text = `${format.format(catalog.size)} catalog songs · ${matching} matching · ${format.format(selection.selected.size)} selected`;
+    const totalLabel = isDestination ? "direct songs" : "catalog songs";
+    const text = `${format.format(records.length)} ${totalLabel} · ${matching} matching · ${format.format(selection.selected.size)} selected`;
     if (counts.textContent !== text) counts.textContent = text;
     updateActions();
   }
@@ -84,7 +98,21 @@ export function installSourceSongs(renderCells, updateActions, addOne) {
     headers.find(({ key }) => key === sortField).button.focus({ preventScroll: true });
   }
 
+  function paintInheritance(row) {
+    const status = inheritance.status;
+    const label = status === "ready" ? (inheritance.has(row.selectionId) ? "Direct + inherited" : "Direct only")
+      : status === "pending" ? "Checking…" : "Unavailable";
+    const indicator = row.lastElementChild;
+    if (indicator.textContent !== label) indicator.textContent = label;
+  }
+
   function render(reset = false) {
+    let updateInheritance = false;
+    if (isDestination) {
+      const next = songInheritance(draft, resolution);
+      updateInheritance = inheritance !== next && (inheritance?.status !== next.status || next.status === "ready");
+      inheritance = next;
+    }
     const member = songMembershipFilter(membership.value, draft, resolution);
     const [artist, title] = fields.map(({ matches }) => matches);
     resultStatus = !artist || !title ? "invalid" : member.status;
@@ -107,6 +135,10 @@ export function installSourceSongs(renderCells, updateActions, addOne) {
           row.tabIndex = -1;
           row.setAttribute("aria-selected", "false");
           renderCells(row, id, catalog.get(id));
+          if (isDestination) {
+            cell(row, "").className = "direct-membership muted";
+            if (!updateInheritance) paintInheritance(row);
+          }
         }
         visible.set(id, row);
         fragment.append(row);
@@ -121,13 +153,16 @@ export function installSourceSongs(renderCells, updateActions, addOne) {
         else focusSort();
       }
     }
+    if (updateInheritance) {
+      for (const row of rows.values()) paintInheritance(row);
+    }
     if (reset) container.scrollTop = 0;
     empty.hidden = Boolean(ids.length);
     const message = {
       invalid: "Correct the search expression to see matching songs.",
       pending: "Calculating membership for this filter…",
       unavailable: "Membership is unavailable. Retry the draft count in Destination.",
-      ready: catalog.size ? "No matching songs." : "No catalog songs.",
+      ready: records.length ? "No matching songs." : isDestination ? "No direct songs." : "No catalog songs.",
     }[resultStatus];
     if (empty.textContent !== message) empty.textContent = message;
     updateCounts();
@@ -144,10 +179,9 @@ export function installSourceSongs(renderCells, updateActions, addOne) {
     }
     if (error) field.input.setAttribute("aria-invalid", "true");
     else field.input.removeAttribute("aria-invalid");
-    if (field.error.dataset.message !== error) {
-      showMessage(field.error, error, "error");
-      field.error.dataset.message = error;
-    }
+    const message = error ? `${field.label}: ${error}` : "";
+    if (field.error.textContent !== message) field.error.textContent = message;
+    errors.hidden = fields.every(({ matches }) => matches);
   }
 
   function clearFilters() {
@@ -173,34 +207,48 @@ export function installSourceSongs(renderCells, updateActions, addOne) {
       render();
     });
   }
-  byId("clear-source-filters").addEventListener("click", () => {
+  byId(`clear-${panel}-filters`).addEventListener("click", () => {
     clearFilters();
     render();
   });
 
   bindMultiSelection(table, body, {
-    getSelection: () => selection, focusedId: () => focusedRow?.selectionId, focusRow, paintSelection, openRow: addOne,
+    getSelection: () => selection, focusedId: () => focusedRow?.selectionId, focusRow, paintSelection, openRow,
   });
 
+  function setDirectTracks(ids) {
+    if (ordered && ids.length === directIds.length && ids.every((id, index) => id === directIds[index])) return;
+    directIds = ids;
+    records = ids.map((id) => catalog.get(id) ?? { track_id: id });
+    sortRecords();
+  }
+
   return {
-    open(records, workingDraft, draftResolution) {
-      catalog = records;
-      searchText = prepareSongSearch(catalog.values());
+    open(catalogRecords, preparedSearch, directories, workingDraft, draftResolution, tracks) {
+      catalog = catalogRecords;
+      searchText = preparedSearch;
       draft = workingDraft;
       resolution = draftResolution;
       focusedRow = null;
       rows.clear();
+      inheritance = null;
       selection.reconcile([]);
-      const options = songDirectories(catalog.values()).map((path) =>
+      const options = directories.map((path) =>
         new Option(path === "." ? "Catalog root only" : path, path));
       directory.replaceChildren(new Option("All directories", ""), ...options);
       help.open = false;
       clearFilters();
       sortField = "artist";
       sortDirection = 1;
-      sortCatalog();
+      ordered = null;
+      if (isDestination) setDirectTracks(tracks);
+      else {
+        records = [...catalog.values()];
+        sortRecords();
+      }
       render(true);
     },
+    setDirectTracks,
     render,
     get matching() { return selection.ids; },
     get selected() { return selection.selected; },
@@ -209,10 +257,7 @@ export function installSourceSongs(renderCells, updateActions, addOne) {
       if (focusedRow) focusRow(focusedRow);
       else focusSort();
     },
-    showAddition(added, existing) {
-      showMessage(feedback, `${format.format(added)} added · ${format.format(existing)} already directly included.`,
-        added ? "success" : "info");
-    },
+    showFeedback(message, severity) { showMessage(feedback, message, severity); },
     clearFeedback() { showMessage(feedback); },
   };
 }

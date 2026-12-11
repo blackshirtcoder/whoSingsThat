@@ -3380,7 +3380,8 @@ deletion confirmation in the administrative browser interface. Increment 6B
 implements the composition editor and membership history. Increment 6C adds
 Source Songs filtering, selection, sorting, and grouped additions. Increment 6D
 adds hierarchical Source Playlists browsing, live playlist inclusion, and
-recursive direct-song copying. The resolved-song viewer remains planned.
+recursive direct-song copying. Increment 6E adds advanced Destination
+direct-song controls. The resolved-song viewer remains planned.
 Existing gameplay contracts, including Sections 16–20, 23, 42, and 48,
 continue to apply.
 
@@ -3528,12 +3529,12 @@ songs using separate membership operations.
 
 #### Destination panel and saving
 
-Show directly included playlists and songs in separate areas, with removal of
-selected items in either area. Offer artist, title, and physical-directory
-filters for direct songs and bulk removal of matching direct songs. Show
-direct and resolved membership counts. To change inherited membership, change
-the included playlists or their references. Individual inherited songs
-cannot be removed from the destination.
+Destination shows directly included playlists and songs in separate areas.
+Section 60.14 describes the implemented direct-song filters, sorting,
+selection, and removal actions. The composition summary shows direct songs,
+included playlists, and unique resolved songs. To change inherited membership,
+change the included playlists or their references. An individual inherited
+contribution cannot be removed from the Destination song table.
 
 Keep edits in an unsaved working composition with explicit **Save** and
 **Cancel**. Save commits name, description, direct tracks, and direct playlist
@@ -3684,12 +3685,16 @@ visualization comes later.
    (Increment 6C, all seven functional acceptance phases, including the v10
    refinements, passed physical review on 2026-12-10).
 9. Implement Source Playlists navigation and working-composition additions
-   (Increment 6D, all eight functional acceptance phases passed on
-   2026-12-10. Final physical review of the v12 refinements is pending).
-   Advanced Destination controls remain planned.
-10. Implement resolved-song inspection.
-11. Add membership provenance visualization.
-12. Implement Administrative Song Preview as a separate increment after
+   (Increment 6D, including the v12 refinements, physically accepted on
+   2026-12-10).
+10. Implement advanced Destination direct-song controls (Increment 6E,
+    all eight functional phases physically accepted on 2026-12-10.
+    The v14 presentation refinements passed physical review. Final physical
+    review of the v15 Destination layout is pending).
+11. Complete physical integration verification of the editor workflows.
+12. Implement resolved-song inspection.
+13. Add membership provenance visualization.
+14. Implement Administrative Song Preview as a separate increment after
     the playlist editor and resolved-song viewer are complete and before
     playlist administration is considered feature-complete.
 
@@ -3777,11 +3782,9 @@ production lobby stays connected across administrative mutations and sees the
 committed changes when the Songmaster reopens Controls. See Section 60.10
 for the physical acceptance status.
 
-Planned verification covers:
-
-- Editor navigation and multi-selection, filter precedence and invalid
-  expressions, path-component matching, bulk actions, and restoration of
-  editor state after draft inspection.
+Planned verification covers physical integration across the editor workflows
+and restoration of editor state after draft inspection once the viewer is
+implemented.
 
 ### 60.9 Administrative HTTP API
 
@@ -4074,7 +4077,7 @@ The editor loads the catalog and playlist summaries on entry, independently
 of the top-level listing. Loading failures offer a retry. Both song tables
 use regular weight for Artist and Title and retain bold column headings.
 The nonwrapping Length heading and minute-and-second values are right
-aligned. The column reserves room for values such as 123:45 and the Source
+aligned. The column reserves room for values such as 123:45 and the active
 sort indicator. Missing metadata, disabled tracks, and problematic tracks
 remain available, with stored problem information shown when present.
 The original single-song addition control is superseded by the Source
@@ -4085,10 +4088,10 @@ retain their original IDs in labeled placeholder rows, with unavailable
 playlist records following named playlists in ID order. Child playlists
 remain live references.
 
-Member removal immediately updates the working draft. The same policy applies
-to future multiple-selection removal and Remove All Matching. Membership
-Undo and Redo provide recovery. Persistent playlist deletion and overwrite
-of a conflicting saved playlist still require their explicit confirmations.
+Member removal immediately updates the working draft, including grouped
+removal through Remove Selected and Remove All Matching. Membership Undo
+and Redo provide recovery. Persistent playlist deletion and overwrite of a
+conflicting saved playlist still require their explicit confirmations.
 
 Membership history holds only snapshots of the direct track and child-playlist
 ID sets. One logical edit records one entry, including edits that affect
@@ -4120,8 +4123,8 @@ and request a fresh resolution. Metadata edits avoid that request. Outdated
 and closed-editor responses are ignored. Pending and
 unavailable counts have distinct labels. Errors report failed resolution
 and provide a retry. The client retains the current resolution response,
-including the provenance used by the Source Songs membership filter. Each Save
-resolves the proposed composition independently inside its write transaction
+including the provenance used by both song tables. Each Save resolves the
+proposed composition independently inside its write transaction
 against current committed data. A successful draft count may predate a
 constituent change.
 
@@ -4514,8 +4517,147 @@ with no changes to the working composition or membership history.
 The temporary acceptance database was removed, and the regular development
 database remained untouched.
 
-Advanced Destination filters and removal, resolved-song inspection,
-provenance visualization, and Administrative Song Preview remain planned.
+### 60.14 Advanced Destination controls (Increment 6E)
+
+The **Direct songs** table shows the working composition's direct track
+IDs. **Included playlists** retains its own scroll area, established name
+order, and individual **Remove Playlist** action. The composition summary
+always describes the whole draft. The song controls separately show the
+total direct, matching direct, and selected direct song counts.
+
+**Artist**, **Title**, **Directory**, and **Membership** combine with AND.
+Both song tables share the Boolean grammar, normalized search metadata, and
+directory matching in Section 60.12. Each table has independent filter and
+selection state. Original catalog metadata is displayed as stored. Directory
+options come from the loaded catalog, use complete relative paths, and
+match exact case- and accent-sensitive components and their subtrees.
+**Catalog root only** is available when the catalog contains root-level
+files. A missing catalog reference remains identifiable by track ID for
+repair and does not match a specific directory.
+
+**All direct songs** includes every direct member. **Direct only** requires
+that no included playlist contributes the song. **Direct and inherited**
+requires a contribution through at least one included playlist. The
+Membership column displays **Direct only** or **Direct + inherited** from
+the current authoritative draft resolution. Overlapping contributions still
+produce one direct row. While current inheritance is being checked or is
+unavailable, the column shows that state and filters that depend on it
+suspend their results and removal actions. **All direct songs** remains
+usable. With zero included playlists the editor knows inheritance is absent
+immediately. **Retry count** refreshes both panels and obsolete responses
+are ignored. Invalid Artist or Title expressions keep their text and show
+field-specific errors with matching results and removal unavailable. Each
+song table uses one full-width ERROR box below its filters. Field names
+identify each error when both expressions are invalid, and each input keeps
+its red border and its own diagnostic association.
+
+**Clear Filters** only clears the Destination filters. **Search help** starts
+collapsed, shares the expression and directory reference with Source, and
+adds Destination-specific membership and removal guidance. Open help uses
+available space above the song table and can scroll. Both song tables place
+Artist and Title in the first row and Directory and Membership in the second,
+using two equal-width columns. Narrow layouts stack the editor panels.
+
+In v15, Destination is a transparent column with its title and overall
+composition summary above two white, lightly bordered sibling panels. The
+panels fill the width of the column and are separated by a workspace-colored
+gap that matches the gap between Source and Destination. Source retains
+its white enclosing panel. Included playlists keeps its removal action and
+a bounded scroll area. Direct songs groups the filters, counts, help,
+messages, removal actions, and table and takes the remaining height.
+Source, Destination, Included playlists, and Direct songs use compact
+dark blue heading boxes with white text. Source navigation selectors retain
+dark text and an active gold underline. Ordinary actions use gold buttons, and sortable
+table headings retain their table appearance and direction indicators.
+
+Artist, Title, and Length use the Source Songs sorting rules and the same
+heading design. The initial order is Artist ascending, then Title and exact
+track ID. Length sorts numerically and missing values sort last. Click,
+Ctrl+click, Shift+click, and Ctrl+Shift+click follow the Source selection
+conventions. Arrow keys, Home, End, Shift ranges, and Ctrl+A work within the
+song table while text fields retain native shortcuts. Sorting preserves IDs.
+Changed results drop hidden selections and anchors. Newly matching and
+restored members start unselected.
+
+**Remove Selected** removes one or more explicitly selected matching rows.
+It replaces the separate **Remove Song** button in v14. **Remove All Matching**
+removes every currently matching direct song, including unselected rows and
+rows outside the viewport. With filters cleared, its scope is all direct
+songs. These immediate draft edits use the standard gold actions and
+require no confirmation. Feedback counts direct memberships removed.
+Included playlists, catalog tracks, and media files remain intact. A song
+can remain in the resolved composition through an included playlist.
+Destination double-click follows ordinary selection and performs no removal.
+
+Each changing action records one entry in the existing 50-operation
+membership history and uses one authoritative resolution lifecycle.
+Undo and Redo replay the recorded direct and included-playlist sets without
+reapplying any filter or restoring selection. An empty operation preserves
+Redo. Source and Destination reconcile separately after membership changes
+and use the same draft resolution. The Source Playlists browser continues
+to show saved source membership. Display state leaves dirty state and
+history alone. Save and Save As remain the persistence boundaries.
+
+#### Verification and physical acceptance
+
+The JavaScript suite covers missing catalog metadata and shared inheritance
+classification alongside the established parser, sort, selection, and
+history tests. The live Firefox suite covers the new filters, exact IDs,
+sorting and selection, held and failed draft responses, overlapping
+inheritance, removal, and exact saved membership after a large Redo. It
+also saves and reopens a playlist with only child references and an empty
+composition. Layout checks cover 1280×800, 1920×1080, 2560×1440, and 600×640
+with both long song and included-playlist lists.
+
+A headless Firefox sample at 1280×800 used a RAM-backed fixture with 4,100
+direct songs and a child contributing 3,000 of them. Times in milliseconds
+for the event handler and through two animation frames were 61/220 for
+live Boolean filtering, 70/305 for Artist sort, 72/302 for Title sort,
+82/351 for Length sort, and 23/97 for Ctrl+A. Removing all 4,100 selected
+songs took 63/69 and undoing the removal took 93/362. Removing the 3,025
+filtered matches took 43/50, Undo took 71/280, and Redo took 65/135.
+Restoring and sorting thousands of rows carried the largest rendering costs.
+The measurement covers browser interaction and does not wait for the
+authoritative HTTP resolution. Both song tables reuse normalized catalog
+metadata and retain ordinary table rendering.
+
+The v13 automated verification passed 741 Python tests, 105 JavaScript tests
+across 13 files, Ruff, the whitespace check, and all three established
+Firefox suites.
+
+The v14 administrative Firefox suite passed at all four representative
+viewport sizes, including simultaneous syntax errors in both song tables,
+help and scrolling, and the 4,100-song persistence workflows. All 105
+JavaScript tests, the Python administrative asset smoke test, Ruff, and
+the whitespace check also passed.
+
+All eight physical functional acceptance phases passed on 2026-12-10.
+The operator verified Boolean and directory filtering, inheritance indicators
+and membership filters, sorting, desktop selection, independent panel state,
+individual and grouped removal without confirmation, inherited membership
+surviving direct removal, and synchronization through repeated Undo and Redo.
+The operator removed 627 filtered songs, changed filters and sorting, and
+verified that Redo replayed the recorded removal. Save and reopen preserved
+the resulting 3,474 direct songs. The operator removed and restored all
+3,474, then verified persistence by saving and reopening a child-only
+composition. Responsiveness was reported as excellent. The 4,101-song
+Acceptance Bulk editor opened in subjectively less than one second.
+
+Physical review accepted the v14 structural heading styling, two-by-two
+filter layout, consolidated syntax errors, simplified removal controls,
+and Search help behavior. Final physical acceptance of the v15 Destination
+layout completed successfully on 2026-12-10. The operator accepted the
+transparent Destination container, separate white membership panels, and
+workspace-colored separation. Direct songs table scrolling and expanded
+and collapsed Search help behavior were physically verified.
+The temporary acceptance database was removed, and the regular development
+database remained untouched.
+The v15 administrative Firefox suite passed at all four established viewport
+sizes, including the sibling panel spacing and the 4,100-song workflows.
+All 105 JavaScript tests, the Python administrative asset smoke test, Ruff,
+and the whitespace check also passed.
+Resolved-song inspection, detailed provenance visualization, and Administrative
+Song Preview remain planned.
 
 ### Deferred player-facing button-style harmonization
 

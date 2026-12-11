@@ -128,30 +128,40 @@ export function songDirectories(tracks) {
 
 export function songDirectoryFilter(directory) {
   if (!directory) return () => true;
-  if (directory === ".") return (path) => directoryParts(path).length === 0;
+  if (directory === ".") return (path) => path != null && directoryParts(path).length === 0;
   const expected = directory.split("/");
   return (path) => {
+    if (path == null) return false;
     const actual = directoryParts(path);
     return expected.every((part, index) => part === actual[index]);
   };
 }
 
-export function songMembershipFilter(category, draft, resolution) {
-  if (category === "all") return { status: "ready", matches: () => true };
-  // With no live child references, inheritance is known even while the
-  // server is calculating the resolved count or reporting an error.
-  if (draft.childCount && resolution.status !== "ready") return { status: resolution.status };
-  const inherited = new Set();
-  if (draft.childCount) {
+const inheritanceByResult = new WeakMap();
+const noInheritance = { status: "ready", has: () => false };
+
+export function songInheritance(draft, resolution) {
+  if (!draft.childCount) return noInheritance;
+  if (resolution.status !== "ready") return { status: resolution.status };
+  if (!inheritanceByResult.has(resolution.result)) {
+    const inherited = new Set();
     for (const { track, inherited_from_child_ids } of resolution.result.tracks) {
       if (inherited_from_child_ids.length) inherited.add(track.track_id);
     }
+    inheritanceByResult.set(resolution.result, { status: "ready", has: (id) => inherited.has(id) });
   }
+  return inheritanceByResult.get(resolution.result);
+}
+
+export function songMembershipFilter(category, draft, resolution) {
+  if (category === "all") return { status: "ready", matches: () => true };
+  const inheritance = songInheritance(draft, resolution);
+  if (inheritance.status !== "ready") return { status: inheritance.status };
   return {
     status: "ready",
     matches(id) {
       const direct = draft.hasTrack(id);
-      const fromChild = inherited.has(id);
+      const fromChild = inheritance.has(id);
       const membership = direct ? (fromChild ? "both" : "direct") : (fromChild ? "inherited" : "absent");
       return membership === category;
     },
@@ -161,7 +171,7 @@ export function songMembershipFilter(category, draft, resolution) {
 export function matchingSongs(tracks, searchText, { artist, title, directory, membership }) {
   return tracks.filter(({ track_id, relative_path }) => {
     const text = searchText.get(track_id);
-    return artist(text.artist) && title(text.title) && directory(relative_path) && membership(track_id);
+    return artist(text?.artist ?? "") && title(text?.title ?? "") && directory(relative_path) && membership(track_id);
   });
 }
 

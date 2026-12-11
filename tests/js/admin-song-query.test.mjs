@@ -4,7 +4,7 @@ import test from "node:test";
 import { PlaylistDraft } from "../../src/who_sings_that/web/static/admin-draft.js";
 import {
   compileSongExpression, matchingSongs, normalizeSongSearchText, prepareSongSearch, songDirectories,
-  songDirectoryFilter, songMembershipFilter, SongSelection, sortSongs,
+  songDirectoryFilter, songInheritance, songMembershipFilter, SongSelection, sortSongs,
 } from "../../src/who_sings_that/web/static/admin-song-query.js";
 
 const search = (expression) => {
@@ -157,6 +157,44 @@ test("working membership uses current direct IDs and authoritative inheritance p
   draft.redoMembership();
   draft.redoMembership();
   assert.deepEqual(classifications({ status: "unavailable" }), [[2, id], [], [], [1, 3]]);
+});
+
+test("Destination can repair missing catalog references without treating them as root files", () => {
+  const missing = id + 1n;
+  const direct = [{ track_id: missing }, tracks[3]];
+  const filters = {
+    artist: compileSongExpression("NOT Beatles"),
+    title: compileSongExpression(""),
+    membership: () => true,
+  };
+  const searchText = prepareSongSearch(tracks);
+  assert.deepEqual(trackIds(matchingSongs(direct, searchText, {
+    ...filters, directory: songDirectoryFilter(""),
+  })), [missing, 4]);
+  assert.deepEqual(trackIds(matchingSongs(direct, searchText, {
+    ...filters, directory: songDirectoryFilter("."),
+  })), [4]);
+  assert.deepEqual(matchingSongs(direct, searchText, {
+    ...filters, directory: songDirectoryFilter("Rock"),
+  }), []);
+});
+
+test("Destination inheritance labels use the same current provenance as membership filtering", () => {
+  const draft = new PlaylistDraft(null);
+  draft.changeMembership({ addTracks: [1, id], addChildren: ["left", "right"] });
+  const ready = resolve([[1, []], [id, ["left", "right"]]]);
+  const inheritance = songInheritance(draft, ready);
+  assert.equal(inheritance, songInheritance(draft, ready));
+  assert.equal(inheritance.has(id), true);
+  assert.equal(inheritance.has(1), false);
+  for (const status of ["pending", "unavailable"]) {
+    assert.deepEqual(songInheritance(draft, { ...ready, status }), { status });
+  }
+  const current = resolve([[1, ["left"]], [id, []]]);
+  assert.equal(songInheritance(draft, current).has(1), true);
+  assert.equal(songInheritance(draft, current).has(id), false);
+  draft.changeMembership({ removeChildren: ["left", "right"] });
+  assert.equal(songInheritance(draft, { status: "pending" }).has(id), false);
 });
 
 test("sort order is case insensitive, numeric for Length, with fixed secondary ordering and exact ID ties", () => {

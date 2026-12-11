@@ -1,4 +1,4 @@
-import { adminRequest, AdminApiError } from "./admin-api.js?v=12";
+import { adminRequest, AdminApiError } from "./admin-api.js?v=15";
 
 export const byId = (id) => document.getElementById(id);
 export const count = (value) => Number.isInteger(value) && value >= 0;
@@ -123,7 +123,7 @@ export function bindMultiSelection(table, body, {
   });
   body.addEventListener("dblclick", (event) => {
     const row = event.target.closest("tr");
-    if (row?.parentElement === body) openRow(row.selectionId);
+    if (row?.parentElement === body) openRow?.(row.selectionId);
   });
   table.addEventListener("keydown", (event) => {
     if (event.altKey || event.metaKey) return;
