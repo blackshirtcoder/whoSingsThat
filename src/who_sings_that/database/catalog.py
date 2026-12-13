@@ -7,6 +7,7 @@ from os import PathLike
 from pathlib import Path
 
 from sqlalchemy import Engine, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from who_sings_that.catalog import (
@@ -16,6 +17,10 @@ from who_sings_that.catalog import (
     MetadataSource,
     MetadataStatus,
     TrackMetadata,
+)
+from who_sings_that.catalog.fingerprint import (
+    format_recording_fingerprint,
+    recording_fingerprint,
 )
 
 from .models import TrackRow
@@ -30,6 +35,33 @@ class DuplicateTrackPathError(ValueError):
             message += f" (track_id={existing_track_id})"
         super().__init__(message)
         self.relative_path = relative_path
+        self.existing_track_id = existing_track_id
+
+
+class DuplicateTrackFingerprintError(ValueError):
+    """Raised when an initial import encounters a duplicate recording."""
+
+    def __init__(
+        self,
+        fingerprint: str | None = None,
+        relative_path: str | None = None,
+        conflicting_path: str | None = None,
+        existing_track_id: int | None = None,
+    ):
+        message = (
+            "recording fingerprint is already present in the catalog or import batch"
+        )
+        if fingerprint is not None:
+            message += (
+                f": {format_recording_fingerprint(fingerprint)} "
+                f"for {relative_path!r} conflicts with {conflicting_path!r}"
+            )
+        if existing_track_id is not None:
+            message += f" (track_id={existing_track_id})"
+        super().__init__(message)
+        self.fingerprint = fingerprint
+        self.relative_path = relative_path
+        self.conflicting_path = conflicting_path
         self.existing_track_id = existing_track_id
 
 
@@ -48,6 +80,7 @@ class StoredTrack:
     metadata_status: MetadataStatus
     media_status: MediaStatus
     problems: tuple[CatalogProblem, ...]
+    fingerprint: str | None = None
 
     @property
     def is_catalog_eligible(self) -> bool:
@@ -71,19 +104,26 @@ def import_tracks(
     engine: Engine,
     tracks: Iterable[TrackMetadata],
 ) -> tuple[StoredTrack, ...]:
-    """Atomically insert new track metadata, rejecting every duplicate path.
+    """Atomically insert new tracks, rejecting duplicate paths or fingerprints.
 
     This initial-import operation never updates or replaces an existing row. A
     duplicate already in the database or repeated within the input raises
-    ``DuplicateTrackPathError`` and rolls back every row from this call.
+    ``DuplicateTrackPathError`` or ``DuplicateTrackFingerprintError`` and rolls
+    back every row from this call.
     """
 
     batch_created_at = datetime.now(UTC)
     imported_rows: list[TrackRow] = []
     with Session(engine) as session, session.begin():
-        existing_paths = dict(
-            session.execute(select(TrackRow.relative_path, TrackRow.track_id)).all()
-        )
+        existing_tracks = session.execute(
+            select(TrackRow.relative_path, TrackRow.track_id, TrackRow.fingerprint)
+        ).all()
+        existing_paths = {path: track_id for path, track_id, _ in existing_tracks}
+        fingerprints: dict[str, tuple[str, int | None]] = {
+            fingerprint: (path, track_id)
+            for path, track_id, fingerprint in existing_tracks
+            if fingerprint is not None
+        }
         batch_paths: set[str] = set()
 
         for metadata in tracks:
@@ -97,6 +137,19 @@ def import_tracks(
                 raise DuplicateTrackPathError(relative_path)
 
             batch_paths.add(relative_path)
+            fingerprint = recording_fingerprint(
+                metadata.artist,
+                metadata.title,
+                metadata.duration_seconds,
+                metadata.file_size_bytes,
+            )
+            if fingerprint is not None:
+                if fingerprint in fingerprints:
+                    conflicting_path, track_id = fingerprints[fingerprint]
+                    raise DuplicateTrackFingerprintError(
+                        fingerprint, relative_path, conflicting_path, track_id
+                    )
+                fingerprints[fingerprint] = (relative_path, None)
             problems_payload = [
                 {"code": problem.code.value, "message": problem.message}
                 for problem in metadata.problems
@@ -108,6 +161,7 @@ def import_tracks(
                 title=metadata.title,
                 duration_seconds=metadata.duration_seconds,
                 file_size_bytes=metadata.file_size_bytes,
+                fingerprint=fingerprint,
                 metadata_source=metadata.metadata_source.value,
                 metadata_status=metadata.metadata_status.value,
                 media_status=metadata.media_status.value,
@@ -116,7 +170,14 @@ def import_tracks(
             session.add(row)
             imported_rows.append(row)
 
-        session.flush()
+        try:
+            session.flush()
+        except IntegrityError as error:
+            # The database also guards against a competing import after the
+            # preflight read. Preserve unrelated integrity errors.
+            if str(error.orig) == "UNIQUE constraint failed: tracks.fingerprint":
+                raise DuplicateTrackFingerprintError() from error
+            raise
         imported = tuple(_stored_track_from_row(row) for row in imported_rows)
 
     return imported
@@ -168,6 +229,7 @@ def _stored_track_from_row(row: TrackRow) -> StoredTrack:
         title=row.title,
         duration_seconds=row.duration_seconds,
         file_size_bytes=row.file_size_bytes,
+        fingerprint=row.fingerprint,
         metadata_source=MetadataSource(row.metadata_source),
         metadata_status=MetadataStatus(row.metadata_status),
         media_status=MediaStatus(row.media_status),

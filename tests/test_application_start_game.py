@@ -87,7 +87,7 @@ def import_track(
             TrackMetadata(
                 relative_path=Path(relative_path),
                 artist="Stored Artist",
-                title="Stored Title",
+                title=Path(relative_path).stem,
                 duration_seconds=180,
                 file_size_bytes=10_000,
                 metadata_source=MetadataSource.FILENAME,

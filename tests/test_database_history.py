@@ -1,3 +1,4 @@
+import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -7,7 +8,7 @@ from uuid import UUID
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import func, inspect, select
+from sqlalchemy import Engine, func, inspect, select
 from sqlalchemy.orm import Session
 
 from who_sings_that.application.start_game import resolve_selected_playlists
@@ -19,11 +20,12 @@ from who_sings_that.catalog import (
     MetadataStatus,
     TrackMetadata,
 )
+from who_sings_that.catalog.fingerprint import recording_fingerprint
 from who_sings_that.database import (
     CompletedGameHistoryConflictError,
+    StoredTrack,
     add_tracks_to_playlist,
     create_playlist,
-    create_playlist_with_composition,
     create_sqlite_engine,
     delete_playlist,
     get_completed_game_history,
@@ -89,6 +91,62 @@ def migration_config(database_path: Path) -> Config:
 
 def upgrade_to_revision(database_path: Path, revision: str) -> None:
     command.upgrade(migration_config(database_path), revision)
+
+
+def seed_legacy_tracks(
+    engine: Engine, metadata_rows: list[TrackMetadata]
+) -> tuple[StoredTrack, ...]:
+    """Write pre-fingerprint tracks and return their expected post-upgrade values."""
+    expected = []
+    with engine.begin() as connection:
+        for metadata in metadata_rows:
+            track_id = connection.exec_driver_sql(
+                """
+                INSERT INTO tracks (
+                    created_at, relative_path, artist, title, duration_seconds,
+                    file_size_bytes, metadata_source, metadata_status, media_status, problems
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    CREATED.isoformat().replace("+00:00", "Z"),
+                    metadata.relative_path.as_posix(),
+                    metadata.artist,
+                    metadata.title,
+                    metadata.duration_seconds,
+                    metadata.file_size_bytes,
+                    metadata.metadata_source.value,
+                    metadata.metadata_status.value,
+                    metadata.media_status.value,
+                    json.dumps(
+                        [
+                            {"code": problem.code.value, "message": problem.message}
+                            for problem in metadata.problems
+                        ]
+                    ),
+                ),
+            ).lastrowid
+            expected.append(
+                StoredTrack(
+                    track_id=track_id,
+                    created_at=CREATED,
+                    relative_path=metadata.relative_path.as_posix(),
+                    artist=metadata.artist,
+                    title=metadata.title,
+                    duration_seconds=metadata.duration_seconds,
+                    file_size_bytes=metadata.file_size_bytes,
+                    metadata_source=metadata.metadata_source,
+                    metadata_status=metadata.metadata_status,
+                    media_status=metadata.media_status,
+                    problems=metadata.problems,
+                    fingerprint=recording_fingerprint(
+                        metadata.artist,
+                        metadata.title,
+                        metadata.duration_seconds,
+                        metadata.file_size_bytes,
+                    ),
+                )
+            )
+    return tuple(expected)
 
 
 def history_snapshot(
@@ -373,7 +431,7 @@ def test_upgrade_from_previous_head_preserves_catalog_and_playlists(
     database_path = tmp_path / "from-0002.sqlite3"
     upgrade_to_revision(database_path, "0002_create_playlists")
     old_engine = create_sqlite_engine(database_path)
-    imported = import_tracks(
+    imported = seed_legacy_tracks(
         old_engine,
         [
             TrackMetadata(
@@ -409,18 +467,21 @@ def test_scoring_migration_preserves_existing_installation(tmp_path: Path) -> No
     existing = history_snapshot()
     playback = GameSettings(40, 35, Decimal("12.25"))
     try:
-        tracks = import_tracks(engine, [
-            TrackMetadata(
-                relative_path=Path("Artist - Title.mp3"),
-                artist="Artist",
-                title="Title",
-                duration_seconds=180,
-                file_size_bytes=123,
-                metadata_source=MetadataSource.FILENAME,
-                metadata_status=MetadataStatus.COMPLETE,
-                media_status=MediaStatus.VALID,
-            )
-        ])
+        tracks = seed_legacy_tracks(
+            engine,
+            [
+                TrackMetadata(
+                    relative_path=Path("Artist - Title.mp3"),
+                    artist="Artist",
+                    title="Title",
+                    duration_seconds=180,
+                    file_size_bytes=123,
+                    metadata_source=MetadataSource.FILENAME,
+                    metadata_status=MetadataStatus.COMPLETE,
+                    media_status=MediaStatus.VALID,
+                )
+            ],
+        )
         playlist = create_playlist(engine, "Existing Playlist")
         add_tracks_to_playlist(engine, playlist.playlist_id, [tracks[0].track_id])
         save_remembered_playback_preferences(engine, playback)
@@ -445,18 +506,21 @@ def test_playlist_inclusion_migration_preserves_installation(tmp_path: Path) -> 
     upgrade_to_revision(database_path, previous_revision)
     engine = create_sqlite_engine(database_path)
     try:
-        tracks = import_tracks(engine, [
-            TrackMetadata(
-                relative_path=Path("Artist - Title.mp3"),
-                artist="Artist",
-                title="Title",
-                duration_seconds=183.625,
-                file_size_bytes=123,
-                metadata_source=MetadataSource.FILENAME,
-                metadata_status=MetadataStatus.COMPLETE,
-                media_status=MediaStatus.VALID,
-            )
-        ])
+        tracks = seed_legacy_tracks(
+            engine,
+            [
+                TrackMetadata(
+                    relative_path=Path("Artist - Title.mp3"),
+                    artist="Artist",
+                    title="Title",
+                    duration_seconds=183.625,
+                    file_size_bytes=123,
+                    metadata_source=MetadataSource.FILENAME,
+                    metadata_status=MetadataStatus.COMPLETE,
+                    media_status=MediaStatus.VALID,
+                )
+            ],
+        )
         parent = create_playlist(engine, "Parent")
         child = create_playlist(engine, "Child", "Existing direct membership")
         child = add_tracks_to_playlist(engine, child.playlist_id, [tracks[0].track_id])
@@ -512,7 +576,11 @@ def test_playlist_inclusion_migration_preserves_installation(tmp_path: Path) -> 
 
         assert set(inspect(engine).get_table_names()) == original_tables
         assert list_playlists(engine) == (child, parent)
-        assert get_playlist_tracks(engine, child.playlist_id) == tracks
+        with engine.connect() as connection:
+            assert connection.exec_driver_sql(
+                "SELECT track_id FROM playlist_tracks WHERE playlist_id = ?",
+                (child.playlist_id,),
+            ).all() == [(tracks[0].track_id,)]
         assert get_completed_game_history(engine, existing.game_session_id) == existing
         upgrade_database(database_path)
         assert get_playlist_children(engine, parent.playlist_id) == ()
@@ -551,15 +619,22 @@ def test_track_enabled_migration_preserves_installation_and_rederives_flag_on_do
     try:
         with engine.begin() as connection:
             connection.exec_driver_sql("INSERT INTO sqlite_sequence VALUES ('tracks', ?)", (2**53,))
-        vetoed, unhealthy, deleted = import_tracks(
-            engine, [healthy, missing, replace(healthy, relative_path=Path("Deleted.mp3"))],
+        vetoed, unhealthy, deleted = seed_legacy_tracks(
+            engine,
+            [healthy, missing, replace(healthy, relative_path=Path("Deleted.mp3"))],
         )
         assert vetoed.track_id == 2**53 + 1
-        leaf = create_playlist_with_composition(engine, "Leaf", track_ids=[unhealthy.track_id])
-        root = create_playlist_with_composition(
-            engine, "Root", track_ids=[vetoed.track_id], child_playlist_ids=[leaf.playlist.playlist_id],
-        ).playlist
-        original_resolution = resolve_playlist(engine, root.playlist_id)
+        leaf = create_playlist(engine, "Leaf")
+        add_tracks_to_playlist(engine, leaf.playlist_id, [unhealthy.track_id])
+        root = create_playlist(engine, "Root")
+        add_tracks_to_playlist(engine, root.playlist_id, [vetoed.track_id])
+        with Session(engine) as session, session.begin():
+            session.add(
+                PlaylistInclusionRow(
+                    parent_playlist_id=root.playlist_id,
+                    child_playlist_id=leaf.playlist_id,
+                )
+            )
         playback = GameSettings(40, 35, Decimal("12.25"))
         save_remembered_playback_preferences(engine, playback)
         with Session(engine) as session, session.begin():
@@ -586,15 +661,26 @@ def test_track_enabled_migration_preserves_installation_and_rederives_flag_on_do
             ]
 
         def retained_data():
-            columns = ", ".join(TrackRow.__table__.columns.keys())
+            columns = ", ".join(
+                column.name
+                for column in TrackRow.__table__.columns
+                if column.name != "fingerprint"
+            )
             with engine.connect() as connection:
                 tables = set(inspect(connection).get_table_names()) - {"tracks", "alembic_version"}
                 return (
-                    connection.exec_driver_sql(f"SELECT {columns} FROM tracks ORDER BY track_id").all(),
-                    {table: connection.exec_driver_sql(f'SELECT * FROM "{table}"').all() for table in tables},
+                    connection.exec_driver_sql(
+                        f"SELECT {columns} FROM tracks ORDER BY track_id"
+                    ).all(),
+                    {
+                        table: connection.exec_driver_sql(
+                            f'SELECT * FROM "{table}"'
+                        ).all()
+                        for table in tables
+                    },
                     connection.exec_driver_sql("SELECT * FROM sqlite_sequence").all(),
                     connection.exec_driver_sql(
-                        "SELECT type, name, sql FROM sqlite_schema WHERE name <> 'tracks' ORDER BY name"
+                        "SELECT type, name, sql FROM sqlite_schema WHERE name NOT IN ('tracks', 'ux_tracks_fingerprint') ORDER BY name"
                     ).all(),
                 )
 
@@ -603,6 +689,9 @@ def test_track_enabled_migration_preserves_installation_and_rederives_flag_on_do
             assert connection.exec_driver_sql("SELECT seq FROM sqlite_sequence WHERE name = 'tracks'").scalar_one() == (
                 deleted.track_id
             )
+
+        upgrade_database(database_path)
+        original_resolution = resolve_playlist(engine, root.playlist_id)
 
         def assert_upgraded() -> None:
             assert "enabled" not in {column["name"] for column in inspect(engine).get_columns("tracks")}
@@ -616,7 +705,6 @@ def test_track_enabled_migration_preserves_installation_and_rederives_flag_on_do
                     "SELECT sql FROM sqlite_schema WHERE name = 'tracks'"
                 ).scalar_one()
 
-        upgrade_database(database_path)
         assert_upgraded()
 
         def inspect_healthy(root_path, relative_path):
@@ -641,7 +729,9 @@ def test_track_enabled_migration_preserves_installation_and_rederives_flag_on_do
 
         upgrade_database(database_path)
         assert_upgraded()
-        (new_track,) = import_tracks(engine, [replace(healthy, relative_path=Path("New.mp3"))])
+        (new_track,) = import_tracks(
+            engine, [replace(healthy, relative_path=Path("New.mp3"), title="New")]
+        )
         assert new_track.track_id == deleted.track_id + 1
     finally:
         engine.dispose()

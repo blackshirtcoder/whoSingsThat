@@ -174,13 +174,16 @@ def test_upgrade_from_track_only_schema_preserves_tracks_exactly(tmp_path: Path)
     database_path = tmp_path / "upgrade.sqlite3"
     upgrade_to_revision(database_path, "0001_create_tracks")
     engine = create_sqlite_engine(database_path)
-    imported = import_tracks(
-        engine,
-        [
-            track_metadata("Old/A - One.mp3", artist="A", title="One"),
-            track_metadata("Old/B - Two.mp3", artist="B", title="Two"),
-        ],
-    )
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            """
+            INSERT INTO tracks (
+                created_at, relative_path, artist, title, duration_seconds,
+                file_size_bytes, metadata_source, metadata_status, media_status
+            ) VALUES ('2026-11-11T10:00:00Z', ?, ?, ?, 180.5, 1234, 'filename', 'complete', 'valid')
+            """,
+            [("Old/A - One.mp3", "A", "One"), ("Old/B - Two.mp3", "B", "Two")],
+        )
     with engine.connect() as connection:
         original_rows = connection.execute(
             text("SELECT * FROM tracks ORDER BY track_id")
@@ -190,15 +193,17 @@ def test_upgrade_from_track_only_schema_preserves_tracks_exactly(tmp_path: Path)
     upgrade_database(database_path)
     upgraded_engine = create_sqlite_engine(database_path)
 
-    assert list_tracks(upgraded_engine) == imported
     with upgraded_engine.connect() as connection:
         upgraded_rows = connection.execute(
             text("SELECT * FROM tracks ORDER BY track_id")
         ).mappings().all()
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-            "0009_remove_track_enabled"
+            "0010_track_fingerprints"
         )
-    assert upgraded_rows == [
+    assert [
+        {column: value for column, value in row.items() if column != "fingerprint"}
+        for row in upgraded_rows
+    ] == [
         {column: value for column, value in row.items() if column != "enabled"}
         for row in original_rows
     ]

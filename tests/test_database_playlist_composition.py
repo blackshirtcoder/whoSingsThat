@@ -123,7 +123,13 @@ def test_resolve_flat_and_empty_playlists(database: Engine) -> None:
 def test_diamond_resolution_and_immediate_child_provenance(database: Engine) -> None:
     first, second, third = import_three_tracks(database)
     (fourth,) = import_tracks(
-        database, [track_metadata("Other/same.mp3", artist="A", title="One")]
+        database,
+        [
+            replace(
+                track_metadata("Other/same.mp3", artist="A", title="One"),
+                file_size_bytes=1_235,
+            )
+        ],
     )
     leaf = create_playlist_with_composition(database, "Leaf", track_ids=(first, second))
     leaf_id = leaf.playlist.playlist_id
@@ -177,7 +183,9 @@ def test_resolution_includes_unhealthy_direct_and_inherited_tracks(
         database,
         [
             track_metadata("Catalog/Invalid.mp3", media_status=MediaStatus.INVALID),
-            track_metadata("Catalog/Missing.mp3", media_status=MediaStatus.MISSING),
+            track_metadata(
+                "Catalog/Missing.mp3", title="Missing", media_status=MediaStatus.MISSING
+            ),
         ],
     )
     leaf = create_playlist_with_composition(

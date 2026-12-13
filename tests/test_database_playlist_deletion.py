@@ -120,7 +120,9 @@ def test_diamond_overlap_and_atomic_deletion_preserve_stored_data(
             database,
             [
                 track_metadata("Invalid.mp3", media_status=MediaStatus.INVALID),
-                track_metadata("Missing.mp3", media_status=MediaStatus.MISSING),
+                track_metadata(
+                    "Missing.mp3", title="Missing", media_status=MediaStatus.MISSING
+                ),
             ],
         )
     )

@@ -81,6 +81,7 @@ class TrackRow(Base):
             "file_size_bytes IS NULL OR file_size_bytes >= 0",
             name="ck_tracks_file_size_nonnegative",
         ),
+        Index("ux_tracks_fingerprint", "fingerprint", unique=True),
         {"sqlite_autoincrement": True},
     )
 
@@ -91,6 +92,17 @@ class TrackRow(Base):
     title: Mapped[str | None] = mapped_column(Text)
     duration_seconds: Mapped[float | None] = mapped_column(Float)
     file_size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    fingerprint: Mapped[str | None] = mapped_column(
+        Text,
+        CheckConstraint(
+            "fingerprint IS NULL OR ("
+            "typeof(fingerprint) = 'text' "
+            "AND instr(fingerprint, char(0)) = 0 "
+            "AND length(fingerprint) = 16 "
+            "AND fingerprint NOT GLOB '*[^0-9a-f]*')",
+            name="ck_tracks_fingerprint",
+        ),
+    )
     metadata_source: Mapped[str] = mapped_column(String(32), nullable=False)
     metadata_status: Mapped[str] = mapped_column(String(32), nullable=False)
     media_status: Mapped[str] = mapped_column(String(32), nullable=False)

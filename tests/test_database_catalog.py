@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from who_sings_that.catalog import (
     TrackMetadata,
 )
 from who_sings_that.database import (
+    DuplicateTrackFingerprintError,
     DuplicateTrackPathError,
     create_sqlite_engine,
     get_track_by_id,
@@ -23,6 +25,7 @@ from who_sings_that.database import (
     list_tracks,
     upgrade_database,
 )
+from who_sings_that.database.models import TrackRow
 
 
 @pytest.fixture
@@ -82,6 +85,7 @@ def test_alembic_head_creates_versioned_catalog_schema(
         "title",
         "duration_seconds",
         "file_size_bytes",
+        "fingerprint",
         "metadata_source",
         "metadata_status",
         "media_status",
@@ -96,12 +100,33 @@ def test_alembic_head_creates_versioned_catalog_schema(
         if column["name"] == "track_id"
     )
     assert isinstance(track_id_column["type"], Integer)
+    fingerprint_column = database_inspector.get_columns("tracks")[-1]
+    mapped_fingerprint = TrackRow.__table__.c.fingerprint
+    assert fingerprint_column["name"] == mapped_fingerprint.name == "fingerprint"
+    assert fingerprint_column["nullable"] is mapped_fingerprint.nullable is True
+    assert str(fingerprint_column["type"]) == str(mapped_fingerprint.type) == "TEXT"
+    (mapped_check,) = mapped_fingerprint.constraints
+    database_check = next(
+        constraint["sqltext"]
+        for constraint in database_inspector.get_check_constraints("tracks")
+        if constraint["name"] == mapped_check.name
+    )
+    assert "".join(database_check.split()) == "".join(str(mapped_check.sqltext).split())
+    (database_index,) = database_inspector.get_indexes("tracks")
+    (mapped_index,) = TrackRow.__table__.indexes
+    assert database_index["name"] == mapped_index.name == "ux_tracks_fingerprint"
+    assert (
+        database_index["column_names"]
+        == list(mapped_index.columns.keys())
+        == ["fingerprint"]
+    )
+    assert database_index["unique"] and mapped_index.unique
     assert {constraint["name"] for constraint in database_inspector.get_unique_constraints(
         "tracks"
     )} == {"uq_tracks_relative_path"}
     with engine.connect() as connection:
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-            "0009_remove_track_enabled"
+            "0010_track_fingerprints"
         )
         create_statement = connection.scalar(
             text("SELECT sql FROM sqlite_master WHERE name = 'tracks'")
@@ -128,6 +153,7 @@ def test_imports_and_retrieves_complete_track_metadata(
     assert stored.title == "Title"
     assert stored.duration_seconds == 183.625
     assert stored.file_size_bytes == 4_321_987
+    assert stored.fingerprint == "fb199bc3881fadc8"
     assert stored.metadata_source is MetadataSource.FILENAME
     assert stored.metadata_status is MetadataStatus.COMPLETE
     assert stored.media_status is MediaStatus.VALID
@@ -168,6 +194,7 @@ def test_stores_incomplete_metadata_and_invalid_media_without_fabricated_values(
     retrieved = get_track_by_id(engine, stored.track_id)
 
     assert retrieved is not None
+    assert retrieved.fingerprint is None
     assert retrieved.artist is None
     assert retrieved.title is None
     assert retrieved.duration_seconds is None
@@ -250,13 +277,14 @@ def test_one_import_batch_shares_one_creation_timestamp(
         engine,
         [
             complete_track("Rock/A - First.mp3"),
-            complete_track("Rock/B - Second.mp3"),
-            complete_track("Rock/C - Third.mp3"),
+            complete_track("Rock/B - Second.mp3", duration_seconds=180),
+            complete_track("Rock/C - Third.mp3", duration_seconds=181),
         ],
     )
 
     assert [track.track_id for track in imported] == [1, 2, 3]
     assert len({track.created_at for track in imported}) == 1
+    assert len({track.fingerprint for track in imported}) == 3
     assert imported[0].created_at.tzinfo is UTC
 
 
@@ -355,3 +383,128 @@ def test_database_constraint_failure_rolls_back_the_whole_import(
         import_tracks(engine, [valid, invalid])
 
     assert list_tracks(engine) == ()
+
+
+def test_import_fingerprints_use_components_independently_of_health(
+    migrated_database: tuple[Path, Engine],
+) -> None:
+    _, engine = migrated_database
+    unhealthy = replace(
+        complete_track(),
+        metadata_status=MetadataStatus.NEEDS_REVIEW,
+        media_status=MediaStatus.MISSING,
+        problems=(CatalogProblem(CatalogProblemCode.FILE_MISSING, "Stored problem"),),
+    )
+    blank = replace(unhealthy, relative_path=Path("blank.mp3"), artist=" ")
+    tiny = replace(unhealthy, relative_path=Path("tiny.mp3"), duration_seconds=0.0004)
+    imported = import_tracks(engine, [unhealthy, blank, tiny])
+
+    assert [track.fingerprint for track in imported] == ["fb199bc3881fadc8", None, None]
+    assert not any(track.is_catalog_eligible for track in imported)
+
+
+@pytest.mark.parametrize("already_cataloged", [False, True])
+def test_duplicate_recording_rolls_back_the_whole_batch(
+    migrated_database: tuple[Path, Engine],
+    already_cataloged: bool,
+) -> None:
+    _, engine = migrated_database
+    original = complete_track()
+    distinct = replace(original, relative_path=Path("different.mp3"), title="Different")
+    duplicate = replace(original, relative_path=Path("copy.mp3"), artist="Ａrtist ")
+    existing = import_tracks(engine, [original]) if already_cataloged else ()
+    batch = [distinct] if already_cataloged else [distinct, original]
+
+    with pytest.raises(DuplicateTrackFingerprintError) as raised:
+        import_tracks(engine, [*batch, duplicate])
+
+    assert raised.value.fingerprint == "fb199bc3881fadc8"
+    assert "fb19-9bc3-881f-adc8" in str(raised.value)
+    assert raised.value.relative_path == "copy.mp3"
+    assert raised.value.conflicting_path == original.relative_path.as_posix()
+    assert raised.value.existing_track_id == (
+        existing[0].track_id if existing else None
+    )
+    assert list_tracks(engine) == existing
+
+
+def test_database_rejects_recording_inserted_after_import_preflight(
+    migrated_database: tuple[Path, Engine],
+) -> None:
+    _, engine = migrated_database
+    original = complete_track()
+
+    def batch():
+        yield replace(original, relative_path=Path("different.mp3"), title="Different")
+        import_tracks(engine, [original])
+        yield replace(original, relative_path=Path("copy.mp3"))
+
+    with pytest.raises(DuplicateTrackFingerprintError) as raised:
+        import_tracks(engine, batch())
+
+    assert isinstance(raised.value.__cause__, IntegrityError)
+    assert [track.relative_path for track in list_tracks(engine)] == [
+        original.relative_path.as_posix()
+    ]
+
+
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        "123456789abcdef",
+        "123456789abcdef00",
+        "A123456789abcdef",
+        "g123456789abcdef",
+        "0123-4567-89ab-cdef",
+        b"0123456789abcdef",
+        "0123456789abcdef\x00",
+        "01234567\x0089abcdef",
+        "0123456789abcdé",
+    ],
+)
+def test_sqlite_rejects_invalid_fingerprint_formats(
+    migrated_database: tuple[Path, Engine],
+    malformed,
+) -> None:
+    _, engine = migrated_database
+    (track,) = import_tracks(engine, [complete_track()])
+    with (
+        pytest.raises(IntegrityError, match="ck_tracks_fingerprint"),
+        engine.begin() as connection,
+    ):
+        connection.exec_driver_sql(
+            "UPDATE tracks SET fingerprint = ? WHERE track_id = ?",
+            (malformed, track.track_id),
+        )
+
+
+def test_sqlite_fingerprint_index_is_unique_and_allows_multiple_nulls(
+    migrated_database: tuple[Path, Engine],
+) -> None:
+    _, engine = migrated_database
+    statement = """
+        INSERT INTO tracks (created_at, relative_path, fingerprint, metadata_source,
+                            metadata_status, media_status)
+        VALUES ('2026-12-01T00:00:00Z', ?, ?, 'unavailable', 'needs_review', 'missing')
+    """
+    fingerprint = "0123456789abcdef"
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            statement, [("a.mp3", None), ("b.mp3", None), ("c.mp3", fingerprint)]
+        )
+
+    with (
+        pytest.raises(
+            IntegrityError, match=r"UNIQUE constraint failed: tracks\.fingerprint"
+        ),
+        engine.begin() as connection,
+    ):
+        connection.exec_driver_sql(statement, ("d.mp3", fingerprint))
+
+    with (
+        pytest.raises(
+            IntegrityError, match=r"UNIQUE constraint failed: tracks\.relative_path"
+        ),
+        engine.begin() as connection,
+    ):
+        connection.exec_driver_sql(statement, ("a.mp3", None))

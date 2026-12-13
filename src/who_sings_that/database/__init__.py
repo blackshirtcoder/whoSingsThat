@@ -1,6 +1,7 @@
 """Persistent SQLite storage for Who Sings That?."""
 
 from .catalog import (
+    DuplicateTrackFingerprintError,
     DuplicateTrackPathError,
     StoredTrack,
     get_track_by_id,
@@ -72,6 +73,7 @@ __all__ = [
     "CompletedGameHistoryPersistenceError",
     "CompletedGameSummary",
     "DuplicatePlaylistNameError",
+    "DuplicateTrackFingerprintError",
     "DuplicateTrackPathError",
     "InvalidPlaylistNameError",
     "PlaylistCompositionSummary",

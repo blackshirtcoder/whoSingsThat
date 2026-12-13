@@ -39,6 +39,13 @@ includes Playback Defaults, Scoring, and Game History. Player-facing button
 harmonization, final sound asset replacement, release documentation,
 stabilization, and v1.0.0 production acceptance remain deferred.
 
+Before initial production deployment for v1.0.0, consolidate the developmental
+Alembic chain into a clean initial production schema with a new `0001`
+baseline. As part of fresh production database initialization, discard the
+entire development database and populate the production catalog using Rebuild
+Catalog. Migration consolidation mechanics and verification are deferred to
+v1.0.0 release preparation.
+
 ## 1. Product Summary
 
 Who Sings That? is a social music-identification game.
@@ -5547,21 +5554,69 @@ autoincrement semantics. Track identity is independent of path, metadata, and
 fingerprint. Ordinary reconciliation preserves existing track IDs, original
 UTC insertion timestamps, and playlist memberships wherever possible.
 
-The recording fingerprint combines normalized artist, normalized title,
-duration, and file size in bytes. Preserve Unicode normalization, trimming
-and collapsing whitespace, and case-insensitive comparison of artist and
-title. Fingerprint equality is a practical recording-equivalence heuristic
-and establishes neither byte equality nor acoustic equivalence. Whole-file
-cryptographic hashing and acoustic fingerprinting are outside scope.
+The recording fingerprint combines four stored values in order: artist,
+title, duration in seconds, and file size in bytes. Normalize artist and title
+independently with Unicode NFKC, strip surrounding whitespace, collapse each
+consecutive run of whitespace to one ASCII space, then apply Unicode
+`casefold()`. Preserve accents, punctuation, embedded delimiters, and leading
+articles subject to those transformations. Both normalized values must be
+nonempty Unicode text encodable as UTF-8. Apply no fuzzy matching or
+artist-name equivalence rules.
 
-Enforce database-wide uniqueness of complete, valid recording fingerprints
-in SQLite. Incomplete or invalid fingerprints are outside both automatic
-matching and the uniqueness requirement. Physical copies sharing a complete,
-valid fingerprint do not justify multiple track records. The migration must
-detect and report existing uniqueness violations without silently merging
-or deleting records or losing playlist memberships. Development data must
-not dictate the production schema. Schema representation, exact normalization
-and constraint mechanics, and migration procedure are deferred to Increment 2.
+Convert finite positive durations to integer milliseconds with round-half-up
+and require at least one millisecond. Convert floating-point seconds through
+their decimal string representation before rounding. Catalog and gameplay
+continue to use their existing duration representation and arithmetic.
+Require a positive integer file size in bytes and reject Boolean values.
+Any missing or invalid component yields SQL NULL.
+Stored health and diagnostic values and current file accessibility are
+independent of fingerprint validity. Automatic fingerprint matching requires
+a valid fingerprint. Physical copies sharing a complete, valid fingerprint
+do not justify multiple track records.
+
+Serialize the normalized artist, normalized title, integer milliseconds, and
+integer byte count as a compact JSON array with `ensure_ascii=False` and
+`separators=(",", ":")`. Hash the UTF-8 bytes with SHA-256 and retain the
+first 64 bits as exactly 16 lowercase hexadecimal characters. Display the
+fingerprint in four groups of four with hyphens between groups, such as
+`ba78-16bf-8f01-cfea`. Store and compare the unhyphenated form. Fingerprint
+equality is a recording-equivalence heuristic and establishes neither byte
+equality nor acoustic equivalence. Whole-file hashing and acoustic
+fingerprinting are outside scope.
+
+The immutable version 1 algorithm lives in
+`who_sings_that.catalog.fingerprint_v1`. The current application API in
+`who_sings_that.catalog.fingerprint` re-exports the version 1 functions.
+Catalog import and the standalone audit use that API. Alembic revision
+`0010_track_fingerprints` imports version 1 directly. A future change to
+fingerprint semantics requires a new algorithm version and an appropriate
+database migration. Preserve the version used by each historical migration.
+
+Revision `0010_track_fingerprints` adds nullable `tracks.fingerprint TEXT`.
+The `ck_tracks_fingerprint` constraint requires non-NULL values to have
+SQLite text storage, contain no NUL, and consist of exactly 16 lowercase
+hexadecimal characters. The ordinary unique index `ux_tracks_fingerprint`
+enforces uniqueness of non-NULL values and permits multiple NULLs.
+SQLite enforces storage and uniqueness. Application code computes the
+fingerprint.
+
+The online migration uses one SQLite write transaction for the native column
+addition, backfill from stored components, index creation, and Alembic
+revision stamp. It reports every conflicting fingerprint group with track
+IDs, relative paths, components, and whether canonical inputs are identical
+or distinct. A conflict or operational failure rolls back the revision.
+The migration preserves original track values and identities, memberships,
+settings, history, and the AUTOINCREMENT high-water mark. Downgrade drops
+the index and column with its check in one transaction. Re-upgrade derives
+the same values from the retained source components.
+
+The existing initial catalog import persists fingerprints atomically with
+the rest of each batch. A duplicate within a batch or against an existing
+track raises `DuplicateTrackFingerprintError` and rolls back the batch.
+Incomplete or invalid inputs store SQL NULL when the track otherwise
+satisfies the existing catalog constraints. Internal stored track reads
+include the fingerprint. Initial import admission, gameplay eligibility,
+and existing HTTP and WebSocket payloads retain their existing behavior.
 
 ### 61.5 Reconcile Catalog
 
@@ -5963,13 +6018,101 @@ under Section 34.1. Player-facing button harmonization, final sound asset
 replacement, release documentation, stabilization, and v1.0.0 production
 acceptance remain deferred requirements.
 
+#### Increment 2A progress
+
+Increment 2A.1 implements fingerprint generation and focused unit tests.
+The pure catalog helper is available for future persistence, migration,
+maintenance, and diagnostics. Its text normalizer is available for future
+portable playlist import matching. All 46 fingerprint cases and all 820
+Python regression tests passed. Ruff and Git whitespace checks passed.
+
+Increment 2A.2 provides a standalone audit under `tools/` so it can be
+run directly from the checkout without an installed application command.
+From the project root with the project environment installed, run:
+
+```bash
+.venv/bin/python tools/audit_catalog_fingerprints.py wst-development.sqlite3
+```
+
+Section 34.1 identifies this as the regular development database. The
+audit opened it in SQLite read-only mode and used only stored catalog
+values. Its stored revision was `0007_scoring_configuration`. The audit
+found 4,101 records and 4,101 distinct valid fingerprints, with zero invalid
+records, duplicate groups, duplicate-group records, or redundant records.
+The audit left the database and its backup intact. Increment 2A.3 was
+unnecessary because there were no duplicate or invalid fingerprints.
+
+Increments 2A.4 and 2A.5 implement schema enforcement, migration, and initial
+catalog import integration. An isolated copy of the regular development
+database upgraded through `0008_playlist_inclusions`,
+`0009_remove_track_enabled`, and `0010_track_fingerprints`. All 4,101 stored
+fingerprints matched the values computed before upgrade. Original track
+fields, memberships, history, settings, and sequence values were preserved.
+SQLite integrity and foreign-key checks passed.
+
+Automated fixtures verified upgrade, downgrade, and deterministic
+re-upgrade with wide track IDs, nested playlists, completed history,
+non-default settings, and sequence high-water marks for populated and
+empty catalogs. A duplicate migration and a failure injected during
+revision stamping each preserved the original database byte for byte.
+Schema and import tests verified format and uniqueness enforcement, multiple
+NULLs, and whole-batch rollback. All 77 focused cases passed, including the
+46 original fingerprint cases. The full Python suite passed 838 tests.
+Ruff lint, formatting checks for new files and changed Python lines, and
+Git whitespace checks passed.
+
+#### Increment 2A operator acceptance
+
+All three phases and both PA3 subphases passed on December 13, 2026.
+The operator identified no defects. Increment 2A and all applicable
+implementation checkpoints are complete and accepted. Increment 2A.3
+was unnecessary. Increment 2B (Catalog Problems Persistence) remains
+unstarted, and Increment 2 as a whole remains open.
+
+- **PA1 — Multi-revision upgrade and data preservation.** An isolated copy
+  of the actual development database upgraded from
+  `0007_scoring_configuration` through revisions 0008 and 0009 to
+  `0010_track_fingerprints`. All 4,101 catalog records retained their IDs,
+  timestamps, metadata, and diagnostics. All 4,101 fingerprints matched the
+  expected distinct valid values by track ID, with zero duplicate groups
+  and zero invalid fingerprints. The upgrade preserved three playlists,
+  128 direct memberships, 21 completed games, 51 participant records,
+  21 historical playlist records, 24 Songmaster events, and 951 historical
+  deck entries. Playback preferences and scoring configuration were preserved,
+  and the track identity sequence remained at 4,101. SQLite integrity,
+  foreign-key checks, and the standalone fingerprint audit passed.
+  The fingerprint map verification SHA-256 digest was
+  `a4549b3634454a4e816b4bb2a298ccbf90b969f39139695a092a7637a8ef05bc`.
+- **PA2 — Downgrade and deterministic re-upgrade.** Downgrade to 0009
+  removed the fingerprint column, check constraint, and unique index.
+  Original catalog data, track identities, sequence values, playlists,
+  history, and configuration were preserved. Re-upgrade to 0010 regenerated
+  all 4,101 fingerprints identically and reproduced the PA1 digest.
+  SQLite integrity and foreign-key checks passed in both directions.
+- **PA3.1 — Duplicate migration rejection.** Alembic rejected the upgrade
+  of a revision-0009 fixture containing two duplicate groups across four
+  records and reported both groups as identical canonical inputs. The
+  database remained at 0009 with no fingerprint column or index. All
+  records and all four direct playlist memberships were preserved. The
+  database matched its pristine reset copy byte for byte. SQLite integrity
+  and foreign-key checks passed.
+- **PA3.2 — Atomic duplicate import rejection.** The production import
+  rejected a duplicate within an incoming batch and a duplicate conflicting
+  with an existing catalog record. Both attempts resulted in zero inserts.
+  Catalog records, playlists, memberships, and the identity sequence were
+  unchanged.
+
+The automated verification above stands. The JavaScript and Firefox suites
+were not rerun because Increment 2A introduced no browser-facing changes.
+The operator verified removal of the temporary acceptance kit at
+`/tmp/wst-increment-2a-acceptance.tKrs3vQi`. The regular development database,
+its backups, and the actual music collection were untouched.
+
 ### 61.17 Deferred implementation decisions
 
-- **Fingerprint and problem persistence.** Define canonical normalization,
-  complete and valid fingerprint criteria,
-  duration representation, the SQLite uniqueness mechanism, migration
-  diagnostics and procedure, and the catalog status and problem schema.
-  Decide how existing per-track diagnostics feed the future read contracts.
+- **Catalog Problems persistence.** Define the catalog status and problem
+  schema and decide how existing per-track diagnostics feed the future read
+  contracts.
 - **Reconciliation and resolution.** Specify deterministic path collation,
   traversal and file-change handling, and how to preserve containment.
   Work through final-state conflicts such as a newly observed fingerprint
