@@ -2,7 +2,7 @@
 
 ## Status
 
-**v0.2.0 implementation reference and developer handoff.**
+**v0.2.0 implementation reference and v0.3.0 catalog administration plan.**
 
 This document describes the current web game and its architectural invariants.
 Sections labeled by implementation phase describe facilities that now work
@@ -19,22 +19,25 @@ administrative song preview.
 | Version | Milestone | Status |
 |---|---|---|
 | v0.1.0 | Feature-complete core gameplay | Released 2026-12-08 |
-| v0.2.0 | Complete playlist administration | Accepted 2026-12-11 |
+| v0.2.0 | Complete playlist administration | Released and accepted 2026-12-11 |
 | v0.3.0 | Complete remaining administrative functionality | Planned |
 | v1.0.0 | Production readiness and final acceptance | Planned |
 
-The v0.2.0 milestone completes playlist administration through Increment 9,
-with administrative assets v22, Alembic head `0008_playlist_inclusions`,
+The annotated `v0.2.0` tag points to release commit
+`af0856824689d86878bcdc5836221d742dc5d769`. The release completes playlist
+administration through Increment 9 with administrative assets v22, Alembic
+head `0008_playlist_inclusions`,
 763 passing Python tests, 114 passing JavaScript cases across 15 files,
 and all three Firefox regression suites passing.
 
 All playlist administration increments have completed physical acceptance.
 No outstanding defects were identified.
 
-The remaining administrative development includes catalog maintenance,
-scanning and reconciliation, Playback Defaults, Scoring, and Game History.
-Deferred player-facing button-style harmonization and final release
-readiness work remain to be addressed.
+Section 61 establishes the agreed catalog administration requirements for
+v0.3.0. Following catalog administration, the remaining administrative work
+includes Playback Defaults, Scoring, and Game History. Player-facing button
+harmonization, final sound asset replacement, release documentation,
+stabilization, and v1.0.0 production acceptance remain deferred.
 
 ## 1. Product Summary
 
@@ -204,6 +207,10 @@ Rock/AC-DC - Beating Around the Bush.mp3
 
 Machine-specific absolute paths must not be stored per track.
 
+The maintainer manages the physical music collection externally. The music
+root may be mounted read-only. Section 61.2 defines the catalog maintenance
+boundary.
+
 ## 6. Track Metadata
 
 Preferred filename format:
@@ -231,9 +238,9 @@ Metadata resolution order:
 
 1. Try strict filename parsing.
 2. If filename parsing does not produce both artist and title, try embedded metadata such as ID3 tags.
-3. If neither source produces reliable metadata, flag the track for administrator review.
+3. If neither source produces usable artist and title, report a metadata problem.
 
-Suggested track fields:
+Selected v0.2.0 track fields:
 
 ```text
 track_id
@@ -241,14 +248,21 @@ created_at
 relative_path
 artist
 title
-duration
-file_size
+duration_seconds
+file_size_bytes
 metadata_source
 metadata_status
+media_status
+problems
 enabled
 ```
 
 Parsed metadata is stored in SQLite and is not re-parsed during every game.
+The current initial import can store rows with inspection problems. Future
+reconciliation reports rejected new files in Catalog Problems and retains
+existing records that become unhealthy (Sections 61.5 and 61.6). The
+`enabled` field remains part of the release and is scheduled for removal
+in Section 61.3.
 
 `created_at` records when the track was first inserted into the catalog. It is
 stored in UTC, is not a filesystem or release timestamp, and is shared by all
@@ -256,34 +270,18 @@ new tracks inserted by the same import operation.
 
 ## 7. Stable Track Identity and Reconciliation
 
-Track IDs should remain stable across file moves where practical.
-
 New catalog records receive database-generated integer `track_id` values. The
 SQLite implementation uses non-reusing autoincrement semantics: an ID belonging
 to a previously committed record is not assigned to a later record after the
 original is deleted. Track identity is independent of relative paths, metadata,
-and the reconciliation fingerprint below.
-
-Planned reconciliation strategy:
-
-1. Exact relative-path match.
-2. If path changed, compare normalized artist + normalized title + duration + file size.
-3. One fingerprint match means path may be updated while preserving `track_id`.
-4. Multiple matches are ambiguous and require administrator review.
-5. No match means a new track.
-6. An old catalog entry with no file means missing.
-
-Artist/title normalization should include Unicode normalization, trimmed/collapsed whitespace, and case-insensitive comparison.
-
-No whole-file cryptographic hash is required for V1.
-
-The reconciliation workflow must preserve
-both the existing `track_id` and the track's original UTC `created_at` catalog
-insertion timestamp.
+and the recording fingerprint specified in Section 61.4. The release
+schema enforces unique relative paths. Sections 61.4 and 61.5 define the
+planned fingerprint constraint, path-first reconciliation, and preservation
+of track IDs, original UTC insertion timestamps, and playlist memberships.
 
 ## 8. `/admin`
 
-In v0.1.0 the operator configures the music root at launch. The administrative
+The operator configures the music root at launch. The administrative
 HTTP API lists the stored catalog and supports playlist maintenance
 (Section 60.9). Python APIs also support catalog import and history inspection.
 
@@ -293,26 +291,29 @@ without authentication on the trusted LAN. Playlist management is available
 without creating or joining a game. See Section 60.10 for the page architecture
 and workflows.
 
-Later administrative work covers playlist composition, music-library
-configuration, catalog scanning, reconciliation, rebuilding and problem
-review, installation-default playback settings, developer scoring
-configuration (Section 34.1), and read-only completed-game history inspection.
+Playlist composition and administrative preview are implemented in v0.2.0.
+The planned Catalog destination adds Songs and Problems within `/admin`
+(Section 61.10). Later administrative work covers installation playback
+defaults, developer scoring configuration (Section 34.1), and read-only
+completed-game history inspection.
 
 A future `/statistics` endpoint may provide charts and long-term analytics.
 
-## 9. Library Scan and Rebuild
+## 9. Current Catalog Import and Planned Maintenance
 
 The Python `scan_music_library()` function discovers MP3s and returns metadata
 and validation results. `import_tracks()` inserts new catalog rows. Scanning
 and importing are operator actions. Startup migrates SQLite, and playlist
 selection checks media already in the catalog.
 
-The deferred reconciliation and rebuild workflow covers missing and moved
-files, malformed names, unreadable media, and ambiguous matches. Rebuild
-should preserve tracks and playlists through the path and fingerprint rules
-in Section 7.
-
-Curated playlists should not be casually destroyed merely because directories were reorganized.
+Section 61 defines two planned comprehensive operations. **Reconcile Catalog**
+discovers new music as part of maintaining an existing catalog and preserves
+playlist composition. **Rebuild Catalog** replaces the catalog and deletes
+existing playlists after explicit confirmation. Portable playlist export and
+import are the independent preservation mechanism for rebuild. The earlier
+playlist-preserving rebuild design is superseded. The scan and import helpers
+are release implementation history. The administrative design has no separate
+**Scan for New Songs** operation.
 
 ## 10. Playlists
 
@@ -3438,6 +3439,11 @@ clip can be redistributed with the application. Production HTML uses
 
 ## 60. Administrative Playlist Design
 
+This section records the playlist administration design and delivered v0.2.0
+behavior, including the `enabled` field, related display and filtering, and
+their acceptance history. Section 61 defines the planned removal of manual
+track disabling, while retaining the accepted playlist and preview workflows.
+
 The Python database API supports immediate reads, recursive resolution, draft
 inspection, and atomic composite editing with cycle prevention and optimistic
 concurrency. Gameplay discovery and selection use the shared resolution
@@ -3574,9 +3580,8 @@ polling nor administrative push notifications.
 ### 60.4 Playlist management and editor
 
 Increment 6A established playlist management and conditional deletion.
-Increment 6B moves creation into the two-panel editor and adds editing and
-Save As. Section 60.11 describes what is implemented. The subsections below
-also describe planned capabilities for subsequent increments.
+Increment 6B moved creation into the two-panel editor and added editing and
+Save As. Sections 60.11–60.15 document the delivered editor and acceptance.
 
 The desktop editor places Source on the left and Destination on the right.
 Each Source mode preserves its browsing position and applicable filters
@@ -3764,7 +3769,9 @@ to D in E's viewer. See Section 60.17 for display and count rules.
     All six v19 functional physical acceptance phases and the v20 and v21
     presentation checks passed.
 14. Implement Administrative Song Preview (Increment 9, Section 60.18).
-    Production physical acceptance remains pending.
+    All eight production physical acceptance phases passed on 2026-12-11
+    with administrative assets v22, completing acceptance for the v0.2.0
+    release baseline.
 
 Persistence tests use isolated temporary databases. They cover upgrade and
 downgrade, existing data preservation, association integrity, and immediate
@@ -3839,9 +3846,8 @@ production lobby stays connected across administrative mutations and sees the
 committed changes when the Songmaster reopens Controls. See Section 60.10
 for the physical acceptance status.
 
-Planned verification covers physical integration across the editor workflows
-and restoration of editor state after draft inspection once the viewer is
-implemented.
+Integrated editor acceptance is recorded in Section 60.15. Resolved-song
+inspection and editor-state preservation are covered in Sections 60.16–60.18.
 
 ### 60.9 Administrative HTTP API
 
@@ -3892,7 +3898,7 @@ gameplay selection reads the current committed composition.
   Unknown artist, title, duration, and file size are JSON `null`. The
   relative path is portable and relative to the music root. The response
   includes disabled and problematic tracks and performs no filesystem
-  inspection. The future editor owns filtering and sorting.
+  inspection. The playlist editor filters and sorts the stored results.
 - A `playlist` metadata object contains `playlist_id`, `name`, nullable
   `description`, and UTC `created_at`. Each listing entry wraps this object
   under `playlist` and has `direct_track_count`, `direct_child_playlist_count`,
@@ -5374,3 +5380,525 @@ Evaluate red buttons for destructive player-facing actions individually,
 subject to operator visual approval. Preserve existing gameplay behavior.
 This is a deferred visual refinement, not part of the current playlist
 administration implementation sequence.
+
+## 61. Catalog Administration (v0.3.0)
+
+### 61.1 Release baseline and design status
+
+Catalog Administration Increment 0 establishes the documentation baseline.
+Sections 61.2–61.15 specify future behavior. Section 61.16 defines the
+implementation sequence and Section 61.17 lists decisions deferred to those
+increments. Section 60 records the accepted v0.2.0 playlist workflows.
+
+At v0.2.0, `/admin` has one destination, **Playlists**, with stored catalog
+reads and independent administrative preview. Startup upgrades SQLite.
+Operators can use the Python `scan_music_library()` and `import_tracks()`
+helpers. Import inserts rows, including inspection failures, and rejects
+duplicate relative paths for the whole batch. It performs no reconciliation
+or recording-fingerprint uniqueness check. Track diagnostics live in
+per-track JSON and cannot represent problems for paths without track rows.
+There is no persistent general Catalog Problems collection, Catalog workspace,
+or server-managed reconciliation or rebuild.
+
+The released `enabled` flag is initialized from inspection results and used
+by the persistence model, gameplay eligibility checks, administrative read
+contracts, diagnostic displays, and the resolved-song viewer's Status filter.
+The administrative HTTP API exposes the flag in catalog and resolved-track
+data. It has no enable/disable mutation endpoint. Administrative preview
+checks current file accessibility independently of the flag and stored
+diagnostics. The first implementation increment will determine the complete
+dependency scope through read-only assessment.
+
+The current recursive discovery helper sorts relative paths, does not follow
+directory symlinks, and uses `os.walk` without an error callback. Its default
+handling can omit an inaccessible subtree. That implementation needs review
+against the complete-traversal failure policy in Section 61.8 before reuse.
+
+The earlier idea of a rebuild that preserves track identities and playlists
+is superseded by the destructive rebuild in Section 61.15. Routine
+reconciliation preserves identities and memberships, incorporates new files,
+and supersedes a separate **Scan for New Songs** operation. Manual track
+disabling is superseded as a product requirement. The released interfaces and
+physical acceptance records remain the reference for existing behavior.
+
+### 61.2 Maintenance boundary and operations
+
+WST manages the catalog. The maintainer is solely responsible for the
+physical music collection and uses external tools to make corrections.
+WST must never create, rename, move, or delete physical music files, change
+their directory structure, edit embedded metadata or ID3 tags, or provide
+database-only artist or title overrides. The configured music root may be
+read-only. Track paths remain relative to that root (Section 5).
+
+Extract metadata by strictly parsing the filename using Section 6's
+`Artist - Title` convention. If that fails to produce both usable fields,
+read embedded metadata. Report a metadata problem if neither source supplies
+both fields. The maintainer corrects the source externally and reruns
+reconciliation to incorporate changes.
+
+Provide exactly two comprehensive maintenance operations, **Reconcile Catalog**
+and **Rebuild Catalog**. Discover and import new files as part of reconciliation.
+The maintainer explicitly initiates maintenance. There is no startup
+reconciliation, periodic scanning, or filesystem monitoring. Both operations
+preserve completed-game history, playback preferences, scoring configuration,
+and unrelated installation settings, and leave physical music files untouched.
+Starting with an entirely fresh SQLite database is a separate installation
+procedure.
+
+### 61.3 Remove manual track disabling first
+
+Begin Increment 1 with a read-only dependency assessment. Remove the manual
+track enabled/disabled capability before implementing new maintenance
+functionality. Cover the schema, persistence and application logic, gameplay
+eligibility rules and diagnostics specific to disabling, administrative HTTP
+contracts, administrative presentation and filters, documentation, and
+feature-specific tests. The assessment determines the actual dependencies.
+
+Preserve legitimate metadata, media accessibility, media validity, and
+duration eligibility checks. Preserve playlist composition, recursive
+resolution, membership provenance, administrative preview, and unrelated
+gameplay behavior. Do not introduce an equivalent manual exclusion flag or
+playlist-specific exclusions. Keep v0.2.0 descriptions accurate as
+implementation history, including acceptance involving disabled tracks.
+
+### 61.4 Track identity and fingerprint uniqueness
+
+Retain the database-generated integer `track_id` and its non-reusing SQLite
+autoincrement semantics. Track identity is independent of path, metadata, and
+fingerprint. Ordinary reconciliation preserves existing track IDs, original
+UTC insertion timestamps, and playlist memberships wherever possible.
+
+The recording fingerprint combines normalized artist, normalized title,
+duration, and file size in bytes. Preserve Unicode normalization, trimming
+and collapsing whitespace, and case-insensitive comparison of artist and
+title. Fingerprint equality is a practical recording-equivalence heuristic
+and establishes neither byte equality nor acoustic equivalence. Whole-file
+cryptographic hashing and acoustic fingerprinting are outside scope.
+
+Enforce database-wide uniqueness of complete, valid recording fingerprints
+in SQLite. Incomplete or invalid fingerprints are outside both automatic
+matching and the uniqueness requirement. Physical copies sharing a complete,
+valid fingerprint do not justify multiple track records. The migration must
+detect and report existing uniqueness violations without silently merging
+or deleting records or losing playlist memberships. Development data must
+not dictate the production schema. Schema representation, exact normalization
+and constraint mechanics, and migration procedure are deferred to Increment 2.
+
+### 61.5 Reconcile Catalog
+
+#### Discovery
+
+Read the existing catalog and recursively examine the complete configured
+music library. Discover MP3s, extract metadata, inspect media, and compute
+fingerprints where possible. Keep all discovered relative paths in the
+temporary in-memory inventory, including files whose inspection fails or
+is incomplete. Discovery performs no persistent writes.
+
+#### Analysis
+
+Match catalog records to files by exact relative path first. Then consider
+remaining unmatched records and files using complete, valid fingerprints.
+Use the complete discovery inventory and proposed final catalog state for
+matching and conflict detection. Results must be independent of traversal
+order. Identify unchanged records, refreshes, relocations, healthy new
+recordings, missing files, duplicate physical files, ambiguous relocations,
+existing-record fingerprint conflicts, and metadata, accessibility, and media
+validity problems. Build a proposed catalog change set and a full replacement
+Catalog Problems collection in memory. Analysis performs no persistent writes.
+
+#### Database Update
+
+Apply the change set, replace the previous Catalog Problems collection, and
+update the last-successful-maintenance timestamp in one SQLite transaction.
+Preserve unaffected catalog records and playlist memberships. Resolve
+unambiguous cases automatically. Record exceptional cases for later review
+and continue without interactive decisions. Unresolved problems can be
+the result of a successful operation.
+
+#### Matching and admission policies
+
+1. **Exact relative path.** Refresh extracted artist, title, duration, file
+   size, fingerprint, metadata source, and diagnostic status as appropriate.
+   Keep track ID, insertion time, and playlist memberships. A fingerprint
+   change at the same path ordinarily preserves identity. Handle uniqueness
+   conflicts under the conflict policy below.
+2. **Unambiguous relocation.** If the original path is absent and exactly
+   one eligible unmatched file has the same complete, valid fingerprint,
+   update the reference and refresh applicable information. Keep identity,
+   insertion time, and memberships.
+3. **Healthy new recording.** Import a healthy recording with no
+   corresponding catalog identity, allocate a new ID and insertion
+   timestamp, and leave it out of playlists until the maintainer adds it.
+4. **Duplicate physical files.** When the established catalog path remains
+   present, keep it and report additional copies. When no copy has an
+   established catalog identity, import the alphabetically first relative
+   path using deterministic ordering and report the others. When an
+   existing path is absent and multiple eligible replacement paths match,
+   record an ambiguous relocation and leave the choice to the maintainer.
+   Include relevant paths. Leave all physical copies untouched.
+5. **Missing song.** If neither an exact-path match nor an unambiguous
+   fingerprint match establishes presence, keep the record, track ID,
+   metadata, last known path, fingerprint, insertion time, and playlist
+   memberships. Set media status to missing and record the problem. A later
+   reconciliation can restore healthy status if the file returns or is
+   unambiguously relocated.
+6. **Existing-record fingerprint conflict.** If distinct existing records
+   acquire the same observed fingerprint, preserve their identities and
+   memberships and withhold conflicting updates that would violate
+   uniqueness. Report the involved records, paths, and observed information
+   and distinguish the unresolved condition from healthy records whose
+   stored fingerprints accurately describe their files. Continue applying
+   unrelated changes. A maintainer chooses the survivor through the assisted
+   merge in Section 61.7. The handling of larger groups and representation
+   of observed versus stored metadata remain deferred.
+7. **Simultaneous path and fingerprint change.** Use no fuzzy or speculative
+   matching. The original record may remain missing and a healthy recording
+   may be imported independently. The maintainer can explicitly use general
+   song replacement to establish the intended relationship.
+8. **Invalid or inaccessible individual file.** For a new file with unusable
+   metadata, unreadable media, invalid MP3 data, or incomplete required
+   inspection, record a problem with the path and diagnostic without
+   creating a track. For an existing catalog record, preserve identity and
+   memberships and record unhealthy status and applicable diagnostics.
+   Later reconciliation can clear the problem after external correction.
+
+### 61.6 Catalog Problems persistence and lifecycle
+
+Provide a persistent general-purpose SQLite collection. Each entry conceptually
+has an identity, structured type, human-readable diagnostic, zero or more
+associated catalog track IDs, zero or more physical relative paths, and
+optional structured information for assisted resolution. The model supports
+files rejected from admission and simple diagnostic entries with no
+specialized action. Use structured facts to determine applicable actions.
+The table layout is deferred.
+
+The current collection reflects the most recent successful reconciliation
+or rebuild, less problems resolved or transformed by subsequent administrative
+actions. Replace it atomically at successful maintenance completion. Leave
+it intact while a run is in progress and preserve it on cancellation or
+failure. Historical logs, dismissal and acknowledgment states, and identities
+that persist across runs are outside scope. The maintainer may address
+problems in any order or defer them indefinitely.
+
+### 61.7 Catalog deletion, replacement, and assisted resolution
+
+All catalog mutations follow Section 61.9. Before committing an assisted
+resolution, verify that the referenced catalog records and relevant problem
+conditions remain applicable. Reject unsafe or stale requests with explicit
+operational errors. Apply each action atomically and update or remove affected
+problem entries consistently with the committed result.
+
+#### Delete Songs
+
+Allow deletion of any catalog record and support multiple selected records.
+Show affected playlists and require explicit confirmation. In one transaction,
+remove selected catalog records and their direct playlist membership references.
+Preserve unrelated compositions and completed-game history. Derived
+memberships and counts reflect the changed direct sets. If the physical file
+remains, a later reconciliation may import it with a new ID. Former playlist
+memberships are never automatically restored.
+
+#### Replace Song
+
+The maintainer selects an original and a replacement, using established
+catalog search, filtering, sorting, and selection conventions. The maintainer
+determines the relationship, and similarity of metadata or fingerprint is
+optional. Show affected playlists and require explicit confirmation. In one
+transaction, transfer all direct memberships to the replacement, deduplicate
+overlapping memberships, and delete the original record. Preserve the
+replacement identity, its existing memberships, physical files, and
+completed-game history.
+
+#### Merge a recording-fingerprint conflict
+
+Show the songs, physical paths, and useful playlist membership information.
+Keep internal track IDs out of ordinary display. In a two-record conflict,
+provide one descriptive action button per possible survivor and **Cancel**.
+Choosing an action directly confirms which record to keep. A separate radio
+selection and generic Merge button are unnecessary. Atomically transfer
+direct memberships, deduplicate associations, delete the redundant record,
+and refresh the survivor's applicable metadata and fingerprint. Reuse
+general membership transfer and record removal where practical. If a
+physical copy remains, represent the outstanding duplication as appropriate.
+Cancel dismisses the dialog and leaves the conflict unresolved.
+
+#### Resolve an ambiguous relocation
+
+Show the matching paths and let the maintainer choose the intended path or
+cancel. Confirmation updates the existing catalog record and preserves
+identity, insertion time, and memberships. Record the remaining copies
+as a duplicate-file problem. Cancel leaves the problem unresolved.
+
+#### External resolution
+
+Show useful diagnostics and paths for malformed filenames, invalid MP3s,
+individually unreadable files, and similar problems. The maintainer repairs
+the physical library externally and reconciles again. Specialized WST
+repair tools are outside scope.
+
+### 61.8 Operational failures and cancellation
+
+An unreadable individual MP3 is a catalog problem. An inaccessible directory
+or another error preventing reliable, complete traversal is an operational
+failure. Abort the entire operation and present a standard semantic ERROR
+dialog with useful diagnostic information.
+Preserve the catalog, playlists, Catalog Problems collection, and
+last-successful-maintenance timestamp. Operational failure diagnostics stay
+out of the persistent problems collection.
+
+Accept cancellation during Discovery and Analysis. The server establishes
+the authoritative boundary between accepting cancellation and beginning
+the Database Update transaction. Once the transaction starts, cancellation
+is unavailable. Successful cancellation leaves persistent data untouched.
+Transaction failure rolls back all changes.
+
+### 61.9 Server ownership and gameplay coordination
+
+Keep catalog browsing, searching, Song Details, Catalog Problems inspection,
+and independent administrative song preview available throughout the game
+lifecycle. Preserve accepted playlist administration during gameplay.
+
+All catalog mutations require the authoritative game engine to be in
+`NO_GAME`. This includes reconciliation, rebuild, deletion, replacement,
+merging, and assisted relocation. A lobby or retained `FINISHED` session
+must be closed before a catalog mutation can proceed. Acquiring catalog
+maintenance exclusion and creating a game are mutually exclusive. Enforce
+these rules on the server. UI availability reflects server capabilities.
+
+Allow one comprehensive operation at a time and reject competing catalog
+mutations until it ends. Coordinate concurrent playlist administration so
+it cannot compromise catalog mutation integrity, especially the relationship
+between rebuild confirmation, optional export, and the data to be removed.
+Plan the detailed coordination before implementation and minimize changes
+to the gameplay controller and state machine.
+
+The server owns reconciliation and rebuild independently of any page or
+connection. Closing a dialog, navigating away, or closing the administrative
+tab leaves the operation running. Cancellation requires an explicit request.
+Expose authoritative status so clients can discover an in-progress operation,
+monitor it, and reopen its progress dialog. Refreshed catalog and problem
+views reflect the committed result. Define operation identity, status
+delivery, terminal-result handling, cancellation synchronization, and
+stale-response protection during implementation. Persistent background
+scheduling and automatic maintenance are outside scope.
+
+### 61.10 Administrative navigation and Catalog Songs
+
+Extend standalone `/admin` with a top-level **Catalog** destination containing
+**Songs** and **Problems**. Keep **Playlists** as its own destination with
+its accepted appearance and behavior. Expose destinations as their
+functionality becomes available. Reuse existing infrastructure and the
+Section 60.10 conventions for dark blue structural headings, light
+workspaces, gold ordinary actions, semantic messages, and disabled, hover,
+pressed, and keyboard-focus states.
+
+Provide a desktop-oriented, independently scrolling Songs table. All
+columns are sortable.
+
+| Columns | Filters |
+| --- | --- |
+| Artist, Title, Length, File Size, Relative Path, Date Added, Status | Artist and Title with existing Boolean search, Directory using existing hierarchy conventions, Status by applicable catalog health |
+
+Keep internal track IDs and raw fingerprints out of ordinary columns.
+Reuse Search help, selection and keyboard shortcuts, sort conventions,
+matching counts, and compact administrative table styling from Section 60.
+Provide **Reconcile Catalog…**, **Rebuild Catalog…**, and **Refresh**. For
+exactly one selected record, offer **Preview Song**, **View Song Details…**,
+and **Replace Song…**. Offer **Delete Songs…** for one or more selected
+records. Combine selection requirements with authoritative operation
+capabilities. The workspace has no track enable/disable controls.
+
+### 61.11 Song Details
+
+Provide a read-only modal displaying stored artist, title, length, file
+size, relative path, date added, metadata source, metadata status, media
+status, associated Catalog Problems, and playlist memberships. Opening
+the dialog performs no filesystem inspection.
+
+List every playlist whose resolved composition contains the song. Show
+applicable membership counts and a **Membership** column with **Direct**,
+**Inherited**, or **Direct and inherited**. Use the existing independent
+administrative player for **Preview Song** and provide **Close**.
+
+Provide right-justified copy icons for the relative path and each diagnostic
+message. Include tooltips, accessible labels, keyboard focus, and brief
+successful-copy feedback. Exact icon artwork is deferred.
+
+### 61.12 Catalog Problems workspace
+
+Use a compact, independently scrolling problems table with a detail area
+below it. Provide a **Problem Type** filter, **Refresh**, total, matching,
+and selected problem counts, and the timestamp of the last successful
+reconciliation or rebuild.
+
+The table shows **Problem Type**, **Artist / Title or File**, and resolution
+classification such as **Assisted** or **External**. The selection drives
+the detail area, which shows a problem heading, relevant song information,
+associated physical paths, diagnostic message, useful context, and applicable
+resolution actions. Use the same right-justified copy icons as Song Details
+for paths and diagnostics. Specialized actions open appropriate modals.
+External-only problems may have diagnostics and no specialized action.
+
+### 61.13 Maintenance progress and results
+
+Use one progress dialog for both operations. Keep all three phases visible
+in a horizontal sequence of connected circles. Completed phases use a dark
+blue circle with a check mark, the active phase uses a gold circle with its
+phase number and a clear active indication, and pending phases use a gray
+circle with the phase number. Identify the active phase without relying on
+color alone. Put the phase name and a short description below each circle.
+
+| Phase | Suggested description |
+| --- | --- |
+| Discovery | Inspect music files and extract metadata. |
+| Analysis | Identify changes and catalog problems. |
+| Database Update | Apply changes in one transaction. |
+
+Show the current activity, indeterminate progress, MP3s examined, elapsed
+time, and the current directory during Discovery. Avoid a preliminary
+traversal solely for progress measurement and omit estimated percentages.
+
+Provide distinct **Close** and **Cancel** controls. Close dismisses the
+dialog and leaves the server operation running. Cancel requests cancellation.
+During Discovery and Analysis, explain that successful cancellation leaves
+the database unchanged. During Database Update disable Cancel and explain
+that the transaction is being completed. Throughout a run, both maintenance
+initiation controls and other prohibited catalog mutations are disabled
+across administrative tabs. Show in-progress status and a gold
+**View Progress…** action in Songs to reopen the dialog.
+
+On success, refresh the committed information and show a standard SUCCESS
+summary. For reconciliation, report applicable counts for physical MP3s
+examined, new songs added, existing songs updated, relocations, unchanged
+songs, total catalog songs, and outstanding problems by type, along with
+elapsed time. Rebuild uses the same presentation with appropriate statistics.
+Precise count semantics are deferred. When problems remain, add a semantic
+WARNING section with their number and classification. **Close** returns to
+the refreshed Songs workspace. **View Problems** is the explicit navigation
+action. When no problems remain, say so and omit that action. Persist the
+current problem collection and last-successful-maintenance timestamp.
+Persistent run histories and summary histories are outside scope.
+
+### 61.14 Portable playlist export and import
+
+Deliver portable playlist definitions after catalog maintenance and assisted
+resolution and before rebuild. Use versioned, machine-readable JSON with
+playlist name, description, direct child playlist names, and direct song
+memberships identified by artist and title. Preserve composite structure.
+The portable format requires no track IDs, paths, file sizes, durations,
+or recording fingerprints.
+
+Import by normalized artist and title against the existing SQLite catalog.
+Accept unique matches automatically, report missing and ambiguous matches
+for review, and deduplicate direct memberships. Import performs no
+filesystem traversal or media inspection. The maintainer accepts that
+artist and title alone can match more than one recording.
+
+One intended use is preparing portable playlist definitions from legacy
+Android WST directory-based collections with a separate utility that
+extracts artist and title from filenames. That utility is outside Increment
+0. The detailed import/export design is deferred to Section 61.17.
+
+### 61.15 Rebuild Catalog
+
+Rebuild establishes a fresh song catalog and deletes existing playlists.
+Independent playlist export and import provide optional preservation.
+Reuse reconciliation discovery, metadata extraction, validation, recording
+fingerprint uniqueness, problem reporting, server operation management,
+progress, cancellation, and failure handling.
+
+1. **Discovery.** Inspect the complete physical music library.
+2. **Analysis.** Construct a replacement catalog of healthy, fingerprint-unique
+   recordings and a replacement problem collection.
+3. **Database Update.** In one SQLite transaction, delete existing playlists,
+   catalog records, and problems, populate the replacements, and update the
+   last-successful-maintenance timestamp.
+
+Allocate new catalog IDs and insertion timestamps. Preserve ID non-reuse
+and retain the SQLite sequence. Preserve completed-game history and
+unrelated installation settings. Discovery and Analysis leave existing
+catalog and playlist data intact.
+
+#### Destructive confirmation
+
+Before starting, show a prominent dialog explaining the permanent removal
+of existing catalog records and playlists and the replacement of the catalog
+and problem collection. Show current catalog song, playlist, and problem
+counts. Explain that physical music files, completed-game history, playback
+preferences, and scoring configuration are preserved.
+
+Include an ordinary gold **Export All Playlists…** action using the same
+export implementation available elsewhere. The browser handles the download
+and destination as usual. Export is optional, leaves the dialog open, and
+does not initiate rebuild. The maintainer can still proceed or cancel.
+Provide an ordinary **Cancel** action and a prominent red final
+**Rebuild Catalog** action. Bind confirmation to the data presented so it
+cannot silently authorize destruction of materially different data.
+Coordinate confirmation and export with concurrent writers as specified
+in Section 61.9.
+
+### 61.16 Implementation and acceptance sequence
+
+| Increment | Scope |
+| --- | --- |
+| 0 | Documentation baseline |
+| 1 | Remove manual song enable/disable functionality, starting with a read-only dependency assessment |
+| 2 | Fingerprint uniqueness and Catalog Problems persistence |
+| 3 | Reconciliation engine |
+| 4 | Server-managed maintenance operations, progress, cancellation, and gameplay exclusion |
+| 5 | Catalog Songs workspace and Song Details dialog |
+| 6 | Reconciliation controls, progress dialog, and results dialog |
+| 7 | Catalog Problems workspace |
+| 8 | Catalog deletion, song replacement, and assisted problem resolution |
+| 9 | Portable playlist export/import |
+| 10 | Rebuild Catalog, including convenient playlist export |
+| 11 | Integrated catalog administration acceptance |
+
+Increments may be subdivided during planning. Follow the established
+three-way development workflow and project conventions. Implementation
+increments require appropriate automated regression coverage, documentation
+updates, and physical acceptance. Use isolated temporary database copies or
+purpose-built database fixtures for database-changing physical acceptance.
+Use isolated music trees for tests that change physical library contents.
+Keep the regular development database, its backups, and the maintainer's
+actual music files untouched during implementation and acceptance testing.
+
+Preserve accepted playlist editor behavior apart from removal of manual
+song enable/disable presentation. Avoid unrelated refactoring and UI
+redesign.
+
+Playback Defaults, Scoring, and Game History follow catalog administration
+for v0.3.0. The developer scoring parameters remain maintainer settings
+under Section 34.1. Player-facing button harmonization, final sound asset
+replacement, release documentation, stabilization, and v1.0.0 production
+acceptance remain deferred requirements.
+
+### 61.17 Deferred implementation decisions
+
+- **Removal and persistence.** Complete the actual dependency assessment.
+  Define canonical normalization, complete and valid fingerprint criteria,
+  duration representation, the SQLite uniqueness mechanism, migration
+  diagnostics and procedure, and the catalog status and problem schema.
+  Decide how existing per-track diagnostics feed the future read contracts.
+- **Reconciliation and resolution.** Specify deterministic path collation,
+  traversal and file-change handling, and how to preserve containment.
+  Work through final-state conflicts such as a newly observed fingerprint
+  colliding with one retained by a missing record. Define larger conflict
+  groups, storage and display of observed versus stored information, how
+  overlapping diagnoses appear in the problem collection, and stale-resolution
+  and action-specific confirmation checks. Preserve the agreed identity,
+  uniqueness, and atomicity policies in these cases.
+- **Operation coordination and presentation.** Define status and terminal
+  result contracts, operation identity, polling or other delivery,
+  stale-response protection, cancellation synchronization, game creation
+  exclusion, and concurrency with playlist edits. Define how rebuild
+  confirmation and export stay consistent with the data subject to
+  destruction. Finalize count semantics and copy-icon artwork.
+- **Portable playlist import/export.** Define the UI, JSON schema and format
+  validation, matching normalization details, existing-name conflicts,
+  inclusion dependency handling and cycle prevention, unresolved-match
+  handling, and transaction semantics before implementation.
+- **Music-root configuration.** The release takes the root from launch
+  configuration. The earlier roadmap mentioned music-library configuration.
+  A separate administrative configuration workflow has no agreed requirements
+  in this increment.
