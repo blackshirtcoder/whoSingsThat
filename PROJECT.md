@@ -5397,9 +5397,10 @@ Catalog Administration Increments 0, 1, 2A, and 2B are complete and accepted.
 Sections 61.3, 61.4, and 61.6 record removal of the track flag, fingerprint
 uniqueness, and Catalog Problems persistence. Section 61.5 records the
 approved reconciliation engine design completed in Increment 3A.
-Discovery is implemented in Increment 3B. Section 61.16 tracks implementation
-and acceptance, and Section 61.17 lists deferred decisions. Section 60 records
-the accepted v0.2.0 playlist workflows.
+Increment 3B implements Discovery, and Increment 3C implements foundational
+Analysis. Section 61.16 tracks implementation and acceptance, and Section
+61.17 lists deferred decisions. Section 60 records the accepted v0.2.0 playlist
+workflows.
 
 The Increment 3A starting checkout was clean on `master` at `ef72188`
 (Implement Catalog Problems persistence), matching `origin/master`.
@@ -5874,6 +5875,73 @@ resemblance, artist or title similarity, and partial metadata cannot establish
 one either. When both path and fingerprint change, the original can remain
 missing while the healthy new recording is admitted independently. General
 song replacement can establish the intended relationship during maintenance.
+
+#### Foundational Analysis implementation (Increment 3C)
+
+`who_sings_that.catalog.reconciliation_analysis` provides
+`analyze_catalog_foundations(snapshot, *, on_progress=None, is_cancelled=None)`.
+It consumes a complete `DiscoverySnapshot` in memory. It reuses the detached
+`StoredTrack` values, `RecordingObservation` values, and fingerprints supplied
+by Discovery. It needs no catalog session, playlist data, file inspection,
+configuration, or clock access.
+
+The frozen `FoundationalAnalysis` contains a tuple of `ExistingTrackAnalysis`
+values ordered by ascending track ID and two disjoint observation tuples for
+reserved and unmatched paths. Each track result contains the original stored
+row and the complete provisional row, including their fingerprints, the
+exact-path observation or eligible relocation candidates, and any provisional
+problem facts. It derives `UNCHANGED`, `UPDATED`, or `RELOCATED` from the
+proposed path and complete stored field comparison. Problem reporting is
+independent of whether a stored field changes. A frozen `ProvisionalProblem`
+holds a `CatalogProblemType`, relevant paths, and a diagnostic message.
+Its enclosing track result supplies the associated track identity and full
+observed facts. The output uses tuples and frozen value objects throughout.
+
+The first pass establishes every exact relationship using original path
+strings. A fingerprint index then includes healthy observations with non-NULL
+fingerprints outside those exact matches. An established path reserves its
+observation even if inspection failed or the observation carries another
+track's stored fingerprint. A unique relocation candidate is reserved for
+the absent identity. Multiple eligible candidates are all reserved for one
+`AMBIGUOUS_RELOCATION` fact. The candidate, reserved, and unmatched tuples use
+the Discovery path sort key. All remaining observations, including unhealthy
+files and duplicate fingerprints, remain available for later analysis.
+Duplicate snapshot track IDs, stored paths, non-NULL stored fingerprints,
+or observation paths raise `ValueError`.
+
+Healthy exact observations and unique relocation candidates supply full
+recording and health information. Unhealthy exact observations supply the
+current media status and diagnostics while the proposal retains the original
+recording fields, metadata source, and fingerprint. Observed metadata that
+needs review proposes `NEEDS_REVIEW`. Complete observed metadata cannot
+promote the status of retained metadata during an unsuccessful inspection.
+An enumerated path that disappears remains an exact match with media
+status `MISSING` and a provisional `INVALID_MEDIA` fact. An absent path with
+no candidate gets a provisional `MISSING_RECORDING` fact. Both absence and
+ambiguity propose missing media, retain stored metadata diagnostics, and
+replace prior media diagnostics with a stable inventory-absence diagnostic.
+All proposals preserve track IDs and original creation timestamps.
+
+Provisional `INVALID_MEDIA` and `INVALID_METADATA` facts reflect the respective
+Discovery health fields and diagnostic categories. Discovery can report that
+filename metadata was unavailable when a file could not be opened and ID3
+inspection was impossible. In that case `NEEDS_REVIEW` describes the available
+metadata and leaves an independent metadata defect unconfirmed. Both
+provisional facts and the original diagnostic evidence are available for 3D
+to determine whether the final problem collection should include a separate
+metadata problem.
+
+An optional synchronous progress callback receives `AnalysisStage.EXACT_PATHS`
+and `AnalysisStage.RELOCATIONS` on entry to those passes. Progress is
+indeterminate. A true `is_cancelled()` result at a pass boundary, during the
+item loops, or before return raises `AnalysisCancelled` and discards the
+partial result.
+
+Increment 3D uses this output for final-state ownership, transfers and
+exchanges, conflict propagation, new admission, and final problems. The
+original and provisional rows let that pass reject changes and retain the
+original information without repeating matching. Plan construction and
+summary counts belong to 3D.
 
 #### Final fingerprint ownership and conflicts
 
@@ -6428,7 +6496,7 @@ as specified above. Both procedures leave all physical music files intact.
 | 0 | Documentation baseline. Complete and accepted. |
 | 1 | Read-only dependency assessment (1A) and removal of manual song enable/disable functionality (1B). Complete and physically accepted on December 12, 2026. |
 | 2 | Fingerprint uniqueness and Catalog Problems persistence. Both increments complete and accepted on December 13, 2026. |
-| 3 | Catalog Reconciliation Engine. Incomplete. Increment 3A is complete, 3B is complete and operator accepted, and 3C through 3G are unstarted. |
+| 3 | Catalog Reconciliation Engine. Incomplete. Increment 3A is complete, 3B and 3C are complete and operator accepted, and 3D through 3G are unstarted. |
 | 4 | Server-managed maintenance operations, progress, cancellation, and gameplay exclusion |
 | 5 | Catalog Songs workspace and Song Details dialog |
 | 6 | Reconciliation controls, progress dialog, and results dialog |
@@ -6463,7 +6531,7 @@ acceptance remain deferred requirements.
 | --- | --- | --- |
 | 3A | Record and reconcile the approved detailed engine design in PROJECT.md. | Documentation complete |
 | 3B | Implement the Discovery Snapshot representations, catalog snapshot retrieval, enumeration, deterministic path ordering, inspection, failure handling, and Discovery callbacks. | Complete and operator accepted on December 13, 2026. |
-| 3C | Implement pure analysis foundations for exact paths, unchanged and updated tracks, unhealthy observations, missing tracks, fingerprint relocations, and ambiguous relocations. Identify behavior that depends on global fingerprint ownership in 3D. | Unstarted |
+| 3C | Implement pure analysis foundations for exact paths, unchanged and updated tracks, unhealthy observations, missing tracks, fingerprint relocations, and ambiguous relocations. Identify behavior that depends on global fingerprint ownership in 3D. | Complete and operator accepted on December 13, 2026. |
 | 3D | Complete pure analysis with final-state ownership, safe transfers, chains and exchanges, established identity conflicts and dependencies, missing-record conflicts, competing established tracks, new admission and duplicate selection, final problem generation, the plan, and summary statistics. | Unstarted |
 | 3E | Implement atomic Database Update with stale-plan validation, fingerprint release and reassignment, updates and insertions, problem reference resolution and replacement, and the maintenance timestamp. | Unstarted |
 | 3F | Implement the synchronous entry point, phase reporting, progress callbacks, cooperative cancellation and its final boundary, and distinct outcomes. | Unstarted |
@@ -6696,7 +6764,6 @@ results.
 
 All three operator acceptance phases passed on December 13, 2026. The
 operator identified no defects. Increment 3B is complete and accepted.
-Increment 3 remains incomplete. Increments 3C through 3G are unstarted.
 
 **PA1 — Controlled successful Discovery.** Discovery retained all four
 stored catalog records and returned five observations for five eligible
@@ -6764,11 +6831,130 @@ The equal catalog and observation counts describe inventory size.
 Recording correspondence and reconciliation correctness remain responsibilities
 of the subsequent Analysis increments.
 
-The temporary acceptance kit at `/tmp/wst-increment-3b-acceptance.EUIBSh`
-remains pending operator cleanup.
+The operator removed the temporary acceptance kit at
+`/tmp/wst-increment-3b-acceptance.EUIBSh` before committing Increment 3B.
+Its absence was verified at the start of Increment 3C.
+
+#### Increment 3C implementation and acceptance
+
+The starting checkout was clean on `master` at `4b62a09` (Implement catalog
+reconciliation discovery), matching the local `origin/master` ref. The
+application remains at v0.2.0, with administrative assets v23 and Alembic
+head `0011_catalog_problems`. Section 61.5 describes the implemented contracts.
+
+All 39 focused cases passed using synthetic in-memory snapshots. They cover
+exact path identity and global precedence, healthy refresh and recovery,
+coherent information retention after failed inspection, missing and
+relocation outcomes, observation reservation, deferred ownership decisions,
+determinism, immutability, and cooperative cancellation. The full Python suite
+passed all 977 tests, including the 938 pre-existing cases. The earlier
+SQLAlchemy listener-removal race recorded in Increment 3B did not recur.
+The full suite used its established isolated loopback fixtures. Ruff lint,
+formatting for both added Python files, and Git whitespace checks passed.
+The JavaScript and Firefox results are carried forward from prior verification.
+
+All four operator acceptance phases passed on December 13, 2026, covering
+19 exercises. The operator identified no implementation defects. Increment
+3C is complete and operator accepted. Increment 3 remains incomplete, and
+Increments 3D through 3G remain unstarted.
+
+**PA1 — Exact-path matching and recording information preservation.**
+All six exercises passed.
+
+- **PA1.1.** An identical healthy exact-path observation produced an unchanged
+  outcome.
+- **PA1.2.** A different healthy recording at an established path produced a
+  provisional update while preserving the identity and creation timestamp.
+- **PA1.3.** A previously missing recording recovered through a healthy
+  exact-path observation.
+- **PA1.4.** An unsuccessful observation contained a different artist, title,
+  and file size with no usable duration. The proposal retained the coherent
+  original recording information, metadata provenance, and fingerprint while
+  updating applicable health status and diagnostics. The partial observed
+  facts remained independently available.
+- **PA1.5.** A recording that disappeared after enumeration retained its
+  exact-path relationship. Its proposal carried missing-media status and the
+  inspection diagnostic.
+- **PA1.6.** An unreadable recording without usable filename metadata
+  preserved the evidence that embedded metadata could not be examined.
+  Final classification of a separate metadata problem is deferred to 3D.
+
+All established track identities and original creation timestamps were
+preserved, including integer identities beyond JavaScript's safe integer
+range.
+
+**PA2 — Missing recordings, relocation, and reservations.**
+All six exercises passed.
+
+- **PA2.1.** An absent track without an eligible candidate retained its
+  original path, recording information, fingerprint, identity, and creation
+  timestamp. Analysis proposed missing media and a `MISSING_RECORDING` problem.
+- **PA2.2.** Similar artist, title, or filename information did not establish
+  relocation for an absent track with a NULL fingerprint.
+- **PA2.3.** A unique healthy fingerprint match produced a provisional
+  relocation, refreshed recording information from the observation, and
+  preserved identity and creation timestamp.
+- **PA2.4.** Three healthy matches produced one provisional
+  `AMBIGUOUS_RELOCATION` problem with the choice deferred. All three candidates
+  were reserved in the expected order.
+  1. `Copies/Echo.mp3`
+  2. `Copies/écho.mp3`
+  3. `COPIES/Zebra.mp3`
+- **PA2.5.** An unhealthy observation with a computable matching fingerprint
+  remained unmatched and was ineligible for relocation.
+- **PA2.6.** All ten physical observations were accounted for, with five
+  reserved and five unmatched. Healthy duplicate candidates and unhealthy
+  unmatched observations remained available for admission and duplicate
+  analysis in 3D.
+
+**PA3 — Deferred global fingerprint ownership.** All six exercises passed.
+
+- **PA3.1.** An exact-path observation remained with its established identity
+  and was ineligible as a relocation candidate for an absent track.
+- **PA3.2.** Both proposals in a possible fingerprint transfer remained
+  available.
+- **PA3.3.** Both proposals in a possible fingerprint exchange remained
+  available.
+- **PA3.4.** The original and proposed ownership facts required for dependent
+  conflict propagation were preserved.
+- **PA3.5.** Both established identities proposing the same previously
+  unowned fingerprint retained their proposals for 3D review.
+- **PA3.6.** A potentially relinquished fingerprint and its corresponding
+  unmatched observation remained available for ownership and admission review.
+
+Final ownership validation, conflict rejection and grouping, and new-record
+admission remain responsibilities of Increment 3D.
+
+**PA4 — Determinism, immutability, and cancellation.**
+All three exercises passed.
+
+- **PA4.1.** Six fixed-seed permutations of the combined synthetic snapshot
+  yielded identical ordered results. All 19 physical observations were
+  accounted for, with 14 reserved and five unmatched.
+- **PA4.2.** All 15 established track identities and original stored facts
+  were preserved. The operator verified frozen intermediate representations,
+  wide integer identities, Unicode paths, and Unicode metadata.
+- **PA4.3.** Progress reported `EXACT_PATHS` followed by `RELOCATIONS`.
+  Deterministic cancellation on entry to `RELOCATIONS` raised
+  `AnalysisCancelled` without returning a completed result.
+
+The input snapshot remained unchanged. The temporary acceptance kit at
+`/tmp/wst-increment-3c-acceptance.qONEGc` remains pending operator cleanup.
 
 ### 61.17 Deferred implementation decisions
 
+- **Final problem classification in Increment 3D.** Review two cases
+  identified during Increment 3C acceptance. Foundational Analysis preserved
+  the expected relationships, health, and evidence in both cases.
+  1. When a recording cannot be opened and embedded metadata cannot be
+     examined, distinguish invalid metadata from unverified metadata. The
+     design collaborator favors `INVALID_MEDIA` alone when the evidence is
+     insufficient to establish an independent metadata failure. Confirm the
+     final policy in 3D.
+  2. When an established recording disappears after enumeration, review
+     whether the final classification should be `MISSING_RECORDING`. The
+     current exact-path relationship, missing-media status, and provisional
+     `INVALID_MEDIA` fact preserve the circumstances for that review.
 - **Catalog read contracts.** Define catalog status and how existing per-track
   diagnostics feed the future read contracts.
 - **Engine implementation and assisted resolution.** Define concrete Python
