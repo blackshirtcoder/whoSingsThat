@@ -123,6 +123,10 @@ def test_playlist_migration_schema_constraints_and_indexes(tmp_path: Path) -> No
 
     assert set(database_inspector.get_table_names()) == {
         "alembic_version",
+        "catalog_maintenance_state",
+        "catalog_problem_paths",
+        "catalog_problem_tracks",
+        "catalog_problems",
         "completed_game_deck_entries",
         "completed_game_participants",
         "completed_game_playlists",
@@ -198,7 +202,7 @@ def test_upgrade_from_track_only_schema_preserves_tracks_exactly(tmp_path: Path)
             text("SELECT * FROM tracks ORDER BY track_id")
         ).mappings().all()
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-            "0010_track_fingerprints"
+            "0011_catalog_problems"
         )
     assert [
         {column: value for column, value in row.items() if column != "fingerprint"}

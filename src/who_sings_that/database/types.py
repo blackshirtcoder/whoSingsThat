@@ -1,9 +1,21 @@
 """SQLite representations for database values requiring explicit semantics."""
 
 from datetime import UTC, datetime
+from enum import StrEnum
 
 from sqlalchemy.engine.interfaces import Dialect
 from sqlalchemy.types import Text, TypeDecorator
+
+
+class CatalogProblemType(StrEnum):
+    """Classification of a problem in the current catalog problem collection."""
+
+    MISSING_RECORDING = "missing_recording"
+    DUPLICATE_RECORDING = "duplicate_recording"
+    AMBIGUOUS_RELOCATION = "ambiguous_relocation"
+    FINGERPRINT_CONFLICT = "fingerprint_conflict"
+    INVALID_MEDIA = "invalid_media"
+    INVALID_METADATA = "invalid_metadata"
 
 
 class UTCDateTimeText(TypeDecorator[datetime]):

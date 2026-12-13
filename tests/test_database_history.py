@@ -549,7 +549,7 @@ def test_playlist_inclusion_migration_preserves_installation(tmp_path: Path) -> 
         save_completed_game_history(engine, existing)
         original_tables = set(inspect(engine).get_table_names())
 
-        upgrade_database(database_path)
+        upgrade_to_revision(database_path, "0010_track_fingerprints")
 
         assert set(inspect(engine).get_table_names()) == original_tables | {"playlist_inclusions"}
         with Session(engine) as session, session.begin():
@@ -582,7 +582,7 @@ def test_playlist_inclusion_migration_preserves_installation(tmp_path: Path) -> 
                 (child.playlist_id,),
             ).all() == [(tracks[0].track_id,)]
         assert get_completed_game_history(engine, existing.game_session_id) == existing
-        upgrade_database(database_path)
+        upgrade_to_revision(database_path, "0010_track_fingerprints")
         assert get_playlist_children(engine, parent.playlist_id) == ()
     finally:
         engine.dispose()
@@ -690,7 +690,7 @@ def test_track_enabled_migration_preserves_installation_and_rederives_flag_on_do
                 deleted.track_id
             )
 
-        upgrade_database(database_path)
+        upgrade_to_revision(database_path, "0010_track_fingerprints")
         original_resolution = resolve_playlist(engine, root.playlist_id)
 
         def assert_upgraded() -> None:
@@ -727,7 +727,7 @@ def test_track_enabled_migration_preserves_installation_and_rederives_flag_on_do
             ]
             assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
 
-        upgrade_database(database_path)
+        upgrade_to_revision(database_path, "0010_track_fingerprints")
         assert_upgraded()
         (new_track,) = import_tracks(
             engine, [replace(healthy, relative_path=Path("New.mp3"), title="New")]

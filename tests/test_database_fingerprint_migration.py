@@ -172,7 +172,7 @@ def test_fingerprint_upgrade_downgrade_and_reupgrade_preserve_installation(tmp_p
             ).scalar_one()
 
         for attempt in range(2):
-            upgrade_database(path)
+            upgrade_to_revision(path, FINGERPRINT_REVISION)
             assert installation_data(engine) == original_data
             assert list_tracks(engine) == (first, second, incomplete, invalid)
             assert first.track_id == 2**53 + 1
@@ -247,10 +247,10 @@ def test_fingerprint_round_trip_preserves_empty_catalog_high_water_mark(tmp_path
             connection.exec_driver_sql(
                 "INSERT INTO sqlite_sequence VALUES ('tracks', ?)", (highest_id,)
             )
-        upgrade_database(path)
+        upgrade_to_revision(path, FINGERPRINT_REVISION)
         assert list_tracks(engine) == ()
         command.downgrade(migration_config(path), FINGERPRINT_PREDECESSOR)
-        upgrade_database(path)
+        upgrade_to_revision(path, FINGERPRINT_REVISION)
         (first,) = import_tracks(engine, [legacy_recording("first.mp3")])
         assert first.track_id == highest_id + 1
     finally:

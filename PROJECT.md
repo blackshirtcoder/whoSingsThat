@@ -5698,21 +5698,119 @@ the result of a successful operation.
 
 ### 61.6 Catalog Problems persistence and lifecycle
 
-Provide a persistent general-purpose SQLite collection. Each entry conceptually
-has an identity, structured type, human-readable diagnostic, zero or more
-associated catalog track IDs, zero or more physical relative paths, and
-optional structured information for assisted resolution. The model supports
-files rejected from admission and simple diagnostic entries with no
-specialized action. Use structured facts to determine applicable actions.
-The table layout is deferred.
+A Catalog Problem is a first-class record independent of any catalog track.
+It has a problem ID, a classified type, a human-readable diagnostic, zero or
+more track IDs, zero or more physical relative paths, and optional structured
+resolution data. Both association sets may be empty. Problems can describe
+files rejected from admission. Callers use the typed classification,
+associations, and resolution data directly without parsing the diagnostic.
 
-The current collection reflects the most recent successful reconciliation
-or rebuild, less problems resolved or transformed by subsequent administrative
-actions. Replace it atomically at successful maintenance completion. Leave
-it intact while a run is in progress and preserve it on cancellation or
-failure. Historical logs, dismissal and acknowledgment states, and identities
-that persist across runs are outside scope. The maintainer may address
-problems in any order or defer them indefinitely.
+| Python `CatalogProblemType` | Stored text | Intended resolution |
+| --- | --- | --- |
+| `MISSING_RECORDING` | `missing_recording` | External |
+| `DUPLICATE_RECORDING` | `duplicate_recording` | External |
+| `AMBIGUOUS_RELOCATION` | `ambiguous_relocation` | Assisted |
+| `FINGERPRINT_CONFLICT` | `fingerprint_conflict` | Assisted |
+| `INVALID_MEDIA` | `invalid_media` | External |
+| `INVALID_METADATA` | `invalid_metadata` | External |
+
+Future resolution logic derives available assistance from the type and
+structured data. Particular cases may still require external correction.
+General catalog record deletion and song replacement have their own
+workflows. Increment 2B supplies the data storage for these later features.
+
+#### SQLite schema
+
+| Table | Columns and constraints | Reverse lookup |
+| --- | --- | --- |
+| `catalog_problems` | `problem_id INTEGER PRIMARY KEY AUTOINCREMENT`. `problem_type TEXT NOT NULL` limited to the six values above. `diagnostic_message TEXT NOT NULL` requires nonempty text without NUL. `resolution_data_json TEXT` is SQL NULL or a valid JSON object. | |
+| `catalog_problem_tracks` | `problem_id INTEGER NOT NULL`, `track_id INTEGER NOT NULL`. The composite primary key is `(problem_id, track_id)`. The foreign keys reference `catalog_problems.problem_id` and `tracks.track_id`, both with `ON DELETE CASCADE`. | `ix_catalog_problem_tracks_track_id` on `track_id` |
+| `catalog_problem_paths` | `problem_id INTEGER NOT NULL`, `relative_path TEXT NOT NULL` with nonempty text without NUL. The composite primary key is `(problem_id, relative_path)`. The problem foreign key cascades on deletion. Paths can refer to files with no catalog entry. | `ix_catalog_problem_paths_relative_path` on `relative_path` |
+| `catalog_maintenance_state` | `id INTEGER PRIMARY KEY` with `CHECK (id = 1)`. `last_successful_reconciliation_at TEXT` is nullable and uses the existing UTC ISO-8601 text format with microsecond precision and a `Z` suffix. Migration initializes row 1 with SQL NULL. Ordinary operations preserve this row. | |
+
+The association tables define membership as unordered sets. Structured JSON
+may repeat an associated ID or path to identify its role in the problem.
+Resolution data records observations from reconciliation. Before making any
+changes, future assisted resolution must revalidate applicable catalog records
+and physical files.
+
+The persistence layer accepts optional JSON objects with nested JSON values.
+It serializes them as compact, key-sorted JSON, rejects non-finite numbers
+and non-string object keys, and returns decoded objects. SQLite checks text
+storage and strict JSON validity before checking the top-level object type.
+It rejects malformed JSON, non-object values, JSON null, JSON5 non-finite
+tokens, and binary values. SQL NULL represents absent data. Future analysis
+and resolution code defines any type-specific payload structure or association
+rules. The generic layer validates common fields, uses the catalog's portable
+relative-path convention, and performs no physical filesystem checks.
+
+#### Persistence interface
+
+`who_sings_that.database.catalog_problems` exposes the following functions
+through the caller's SQLAlchemy `Session` from the application SQLite engine.
+The ORM maps the four tables in `database.models`. `NewCatalogProblem`
+carries the input facts. `StoredCatalogProblem` carries the assigned ID,
+typed classification, diagnostic, complete association sets, and decoded
+optional data. `CatalogMaintenanceState` carries the optional timestamp.
+
+| Function | Behavior |
+| --- | --- |
+| `list_problems(session)` | Return all current problems by ascending ID. |
+| `get_problem(session, problem_id)` | Return the complete problem or `None` if absent. |
+| `find_problems_by_track(session, track_id)` | Use the reverse track index and return complete problems by ascending ID. |
+| `replace_problems(session, problems)` | Delete the old collection and insert the new one, returning the newly assigned problems. An empty input clears the collection. |
+| `add_problem(session, problem)` | Insert one problem and its associations and return the stored problem. |
+| `delete_problems(session, problem_ids)` | Delete the specified problems and their associations. Absent IDs have no effect. |
+| `get_maintenance_state(session)` | Read the singleton. |
+| `set_last_successful_reconciliation_at(session, completed_at)` | Normalize an aware completion datetime to UTC and write the singleton. |
+
+Read calls return each complete result from a single SQL statement. All
+mutations participate in the caller's transaction. The caller uses the same
+session for catalog writes, problem replacement or other problem writes, and
+the maintenance timestamp update. Commit at the end of the operation and
+roll back all participating writes on failure. Problem replacement deletes rows
+without resetting the AUTOINCREMENT sequence. Previously committed problem
+IDs are never reused by ordinary operations, which prevents a stale browser
+request from targeting a newly reported problem with the same ID.
+
+#### Application lifecycle
+
+- A successful reconciliation or rebuild atomically replaces the current
+  problem collection and records its completion time in the same transaction
+  as the catalog changes. Every inserted problem receives a new identity.
+- A failed or canceled reconciliation or rebuild preserves the previous
+  collection and timestamp.
+- Assisted resolution explicitly deletes resolved or invalidated problems and
+  inserts newly formulated problems when needed, all in the same transaction.
+- When deleting or replacing catalog records, identify and remove every
+  associated problem before removing the affected track IDs. The operation
+  is atomic. SQLite track cascades remove only link rows. Application-level
+  invalidation removes the whole problem, including any diagnostic and
+  resolution data that would otherwise survive.
+- External file changes leave reported problems intact until reconciliation.
+  The maintainer can correct problems through available assistance or external
+  tools and then reconcile again. A removed problem can reappear if the
+  underlying issue remains. An empty collection alone does not establish that
+  the physical library is problem-free.
+
+The timestamp starts as NULL and records only the completion of the last
+successful comprehensive reconciliation or rebuild. Assisted resolution,
+ordinary problem changes, catalog record deletion or replacement, and
+external corrections leave it unchanged. The current collection has no
+history, acknowledgment, dismissal, or manual mark-as-resolved state.
+
+#### Migration and rollback
+
+Revision `0011_catalog_problems` follows `0010_track_fingerprints`. The
+additive upgrade creates the four tables, checks, indexes, foreign keys, and
+initial singleton. The problem collection starts empty. Existing track
+diagnostics and physical files play no part in initialization. The online
+migration uses the existing SQLite `BEGIN IMMEDIATE` strategy to keep
+schema changes, seed data, and Alembic stamping atomic. Downgrade drops
+the four tables in dependency order, discarding their contents and the
+problem ID sequence. It preserves all prior schema, data, and sequence values,
+including fingerprints and track IDs. Re-upgrade creates an empty collection
+and a NULL timestamp with a fresh problem sequence.
 
 ### 61.7 Catalog deletion, replacement, and assisted resolution
 
@@ -5988,8 +6086,8 @@ as specified above. Both procedures leave all physical music files intact.
 | --- | --- |
 | 0 | Documentation baseline |
 | 1 | Read-only dependency assessment (1A) and removal of manual song enable/disable functionality (1B). Complete and physically accepted on December 12, 2026. |
-| 2 | Fingerprint uniqueness and Catalog Problems persistence |
-| 3 | Reconciliation engine |
+| 2 | Fingerprint uniqueness and Catalog Problems persistence. Both increments complete and accepted on December 13, 2026. |
+| 3 | Catalog Reconciliation Engine. Next implementation increment, currently unstarted. |
 | 4 | Server-managed maintenance operations, progress, cancellation, and gameplay exclusion |
 | 5 | Catalog Songs workspace and Song Details dialog |
 | 6 | Reconciliation controls, progress dialog, and results dialog |
@@ -6066,8 +6164,7 @@ Git whitespace checks passed.
 All three phases and both PA3 subphases passed on December 13, 2026.
 The operator identified no defects. Increment 2A and all applicable
 implementation checkpoints are complete and accepted. Increment 2A.3
-was unnecessary. Increment 2B (Catalog Problems Persistence) remains
-unstarted, and Increment 2 as a whole remains open.
+was unnecessary.
 
 - **PA1 — Multi-revision upgrade and data preservation.** An isolated copy
   of the actual development database upgraded from
@@ -6108,11 +6205,92 @@ The operator verified removal of the temporary acceptance kit at
 `/tmp/wst-increment-2a-acceptance.tKrs3vQi`. The regular development database,
 its backups, and the actual music collection were untouched.
 
+#### Increment 2B implementation
+
+Section 61.6 records the Catalog Problems schema, persistence interface,
+transaction boundary, lifecycle, and timestamp policy.
+
+All 64 focused Catalog Problems tests passed. Isolated fixtures verified
+ORM and SQLite schema agreement, constraints, indexed lookups, UTC timestamp
+storage, wide track IDs, UTF-8 data, identity non-reuse, and caller-owned
+commit and rollback across catalog, problem, and maintenance writes.
+Migration tests verified upgrade, populated downgrade, and empty re-upgrade
+with original schema, data, and sequence values preserved. Injected revision
+stamp failures in both directions left the database byte for byte intact.
+SQLite integrity and foreign-key checks passed.
+
+The archived checkout at `2f046ae` passed all 838 baseline Python tests.
+The implementation passed all 902 Python tests. Ruff lint and formatting
+checks for new files and changed Python lines passed, as did Git whitespace
+checks. JavaScript and Firefox regression results remain those recorded
+for the previous increments. Verification used isolated databases and
+synthetic fixtures.
+
+#### Increment 2B operator acceptance
+
+All four phases passed on December 13, 2026. The operator identified no
+defects. Increment 2B is complete and accepted. Increment 2 as a whole is
+complete, including both Increment 2A and Increment 2B. Increment 3,
+Catalog Reconciliation Engine, is next and remains unstarted.
+
+- **PA1 — Migration and initialization.** An isolated snapshot of the actual
+  development database upgraded from `0010_track_fingerprints` to
+  `0011_catalog_problems`. The four new tables, constraints, foreign keys,
+  and reverse lookup indexes matched the design. The problem and association
+  tables were empty, and maintenance row 1 had a NULL reconciliation
+  timestamp. All 4,101 catalog records and distinct fingerprints, the track
+  identity sequence of 4,101, three playlists, 128 direct memberships, and
+  the empty composite inclusion table were preserved. The upgrade preserved
+  21 completed games, historical records and hashes, settings, and unrelated
+  application data. SQLite integrity and foreign-key checks passed.
+- **PA2.1 — Problem creation and retrieval.** All six classifications
+  returned detached problem representations with complete track and path
+  associations. Track IDs above JavaScript’s safe integer range round-tripped
+  exactly, along with Unicode diagnostics and relative paths, nested JSON,
+  and SQL NULL resolution data. Reverse track lookup returned the expected
+  problems, and lookup by a nonexistent problem ID returned `None`.
+- **PA2.2 — Deletion and replacement.** Problem deletion cascaded to its
+  associations. Replacing the collection, clearing it, and adding another
+  problem demonstrated identity non-reuse. IDs 1–6 were followed by IDs
+  7–8 and then ID 9. The maintenance timestamp stayed NULL throughout.
+- **PA2.3 — Raw track cascade.** Deleting a track removed its problem-track
+  association, and the parent problem survived. The test transaction rolled
+  back successfully. Future catalog maintenance operations are responsible
+  for explicitly invalidating affected problems.
+- **PA3.1 — Joint commit.** One caller-owned transaction committed a catalog
+  path change, a replacement collection with problem IDs 3 and 4, and the
+  reconciliation timestamp `2026-12-11T02:03:04.234567+00:00`.
+- **PA3.2 — Joint rollback.** After all writes were issued, an injected
+  exception aborted the transaction before commit. A separate connection
+  saw only the preceding committed state. Rollback restored the catalog,
+  preceding problem IDs, associations, diagnostics, and resolution data.
+  The prior timestamp, playlist memberships, and identity sequences were
+  preserved. These checks verified the transaction contract for future
+  reconciliation, rebuild, and assisted resolution.
+- **PA4 — Populated downgrade and re-upgrade.** The initial 0011 fixture
+  contained three fingerprinted catalog records, representative playlist
+  memberships, problems 9 and 10, three track associations, two path
+  associations, Unicode diagnostics, and structured JSON. The timestamp was
+  `2026-12-10T01:02:03.123456Z`, and the problem sequence was 11. Downgrade
+  to `0010_track_fingerprints` removed all four tables and the problem
+  sequence, preserving prior application data, fingerprints, and the track
+  sequence. Re-upgrade to `0011_catalog_problems` initialized an empty
+  collection and a singleton with a NULL timestamp. SQLite integrity and
+  foreign-key checks passed at all three stages. Deliberate downgrade
+  discards the problem data and maintenance state as designed.
+
+The 64 focused and 902 full Python passes, Ruff lint, and applicable
+formatting checks recorded above stand. This increment introduced no
+browser-facing changes, so the prior JavaScript and Firefox results stand.
+Repository-wide formatting discrepancies remain outside this increment’s
+scope. The operator verified removal of the temporary acceptance kit at
+`/tmp/wst-increment-2b-acceptance.WWQrkA`. The regular development database,
+its backups, and the actual music collection were untouched.
+
 ### 61.17 Deferred implementation decisions
 
-- **Catalog Problems persistence.** Define the catalog status and problem
-  schema and decide how existing per-track diagnostics feed the future read
-  contracts.
+- **Catalog read contracts.** Define catalog status and how existing per-track
+  diagnostics feed the future read contracts.
 - **Reconciliation and resolution.** Specify deterministic path collation,
   traversal and file-change handling, and how to preserve containment.
   Work through final-state conflicts such as a newly observed fingerprint

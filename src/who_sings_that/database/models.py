@@ -21,7 +21,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base
-from .types import UTCDateTimeText
+from .types import CatalogProblemType, UTCDateTimeText
 
 
 class PlaybackPreferenceRow(Base):
@@ -111,6 +111,88 @@ class TrackRow(Base):
         nullable=False,
         default=list,
         server_default=text("'[]'"),
+    )
+
+
+class CatalogProblemRow(Base):
+    """A reported catalog problem with an identity independent of tracks."""
+
+    __tablename__ = "catalog_problems"
+    __table_args__ = (
+        CheckConstraint(
+            "problem_type IN ("
+            + ", ".join(repr(kind.value) for kind in CatalogProblemType)
+            + ")",
+            name="ck_catalog_problems_problem_type",
+        ),
+        CheckConstraint(
+            "typeof(diagnostic_message) = 'text' AND length(diagnostic_message) > 0 "
+            "AND instr(diagnostic_message, char(0)) = 0",
+            name="ck_catalog_problems_diagnostic_message",
+        ),
+        CheckConstraint(
+            "CASE WHEN resolution_data_json IS NULL THEN 1 "
+            "WHEN typeof(resolution_data_json) = 'text' "
+            "AND instr(resolution_data_json, char(0)) = 0 "
+            "AND json_valid(resolution_data_json) = 1 "
+            "THEN json_type(resolution_data_json) = 'object' ELSE 0 END",
+            name="ck_catalog_problems_resolution_data_json",
+        ),
+        {"sqlite_autoincrement": True},
+    )
+
+    problem_id: Mapped[int] = mapped_column(
+        Integer, primary_key=True, autoincrement=True
+    )
+    problem_type: Mapped[str] = mapped_column(Text, nullable=False)
+    diagnostic_message: Mapped[str] = mapped_column(Text, nullable=False)
+    resolution_data_json: Mapped[str | None] = mapped_column(Text)
+
+
+class CatalogProblemTrackRow(Base):
+    """An unordered association from a problem to an existing catalog track."""
+
+    __tablename__ = "catalog_problem_tracks"
+    __table_args__ = (Index("ix_catalog_problem_tracks_track_id", "track_id"),)
+
+    problem_id: Mapped[int] = mapped_column(
+        ForeignKey("catalog_problems.problem_id", ondelete="CASCADE"), primary_key=True
+    )
+    track_id: Mapped[int] = mapped_column(
+        ForeignKey("tracks.track_id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class CatalogProblemPathRow(Base):
+    """An unordered association from a problem to a physical relative path."""
+
+    __tablename__ = "catalog_problem_paths"
+    __table_args__ = (
+        Index("ix_catalog_problem_paths_relative_path", "relative_path"),
+        CheckConstraint(
+            "typeof(relative_path) = 'text' AND length(relative_path) > 0 "
+            "AND instr(relative_path, char(0)) = 0",
+            name="ck_catalog_problem_paths_relative_path",
+        ),
+    )
+
+    problem_id: Mapped[int] = mapped_column(
+        ForeignKey("catalog_problems.problem_id", ondelete="CASCADE"), primary_key=True
+    )
+    relative_path: Mapped[str] = mapped_column(Text, primary_key=True)
+
+
+class CatalogMaintenanceStateRow(Base):
+    """The singleton recording the last successful comprehensive maintenance."""
+
+    __tablename__ = "catalog_maintenance_state"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="ck_catalog_maintenance_state_singleton"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    last_successful_reconciliation_at: Mapped[datetime | None] = mapped_column(
+        UTCDateTimeText()
     )
 
 
