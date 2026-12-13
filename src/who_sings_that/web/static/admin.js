@@ -1,11 +1,11 @@
-import { adminRequest } from "./admin-api.js?v=22";
-import { showMessage } from "./admin-messages.js?v=22";
+import { adminRequest } from "./admin-api.js?v=23";
+import { showMessage } from "./admin-messages.js?v=23";
 
-import { installResolvedViewer } from "./admin-resolved.js?v=22";
-import { installPlaylistEditor } from "./admin-editor.js?v=22";
+import { installResolvedViewer } from "./admin-resolved.js?v=23";
+import { installPlaylistEditor } from "./admin-editor.js?v=23";
 import {
   bindRowSelection, byId, cell, count, playlistPath, readCompositionResolution, readPlaylists, requireResponse, validPlaylist,
-} from "./admin-ui.js?v=22";
+} from "./admin-ui.js?v=23";
 
 const listing = byId("listing");
 const playlistCount = byId("playlist-count");

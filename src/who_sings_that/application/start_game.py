@@ -70,7 +70,6 @@ class SelectedPlaylistIntegrityError(RuntimeError):
 class TrackExclusionReason(Enum):
     """Why one persistent member was excluded from the structural deck."""
 
-    CATALOG_DISABLED = "catalog_disabled"
     CATALOG_INELIGIBLE = "catalog_ineligible"
     INVALID_RELATIVE_PATH = "invalid_relative_path"
     FILE_MISSING = "file_missing"
@@ -330,18 +329,11 @@ def _resolve_candidate(
     track: StoredTrack,
     inspect_media: MediaInspector,
 ) -> _CandidateResult:
-    if not track.enabled:
-        return _CandidateResult(
-            track=None,
-            reason=TrackExclusionReason.CATALOG_DISABLED,
-            detail="the catalog track is disabled",
-        )
     if not track.is_catalog_eligible:
         return _CandidateResult(
             track=None,
             reason=TrackExclusionReason.CATALOG_INELIGIBLE,
             detail=(
-                f"enabled={track.enabled}, "
                 f"metadata_status={track.metadata_status.value}, "
                 f"media_status={track.media_status.value}"
             ),

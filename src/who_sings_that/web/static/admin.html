@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Who Sings That? — Administration</title>
     <link rel="icon" href="/favicon.ico">
-    <link rel="stylesheet" href="/static/admin.css?v=22">
-    <script type="module" src="/static/admin.js?v=22"></script>
+    <link rel="stylesheet" href="/static/admin.css?v=23">
+    <script type="module" src="/static/admin.js?v=23"></script>
   </head>
   <body>
     <header class="admin-header">
@@ -356,7 +356,6 @@
               <select id="resolved-status-filter">
                 <option value="all">All songs</option>
                 <option value="available">Available</option>
-                <option value="disabled">Disabled</option>
                 <option value="media">Media problems</option>
               </select>
             </div>
@@ -378,9 +377,8 @@
                 <p>Songs must match all active filters.</p>
                 <h5>Status</h5>
                 <p>Status reflects stored catalog information. Opening this viewer does not check files or
-                  determine gameplay eligibility. Available means enabled with a valid recorded media status and
-                  no recorded media problem. Disabled songs can also match Media problems. Metadata review
-                  messages alone do not indicate a media problem.</p>
+                  determine gameplay eligibility. Available means the recorded media status is valid and there
+                  are no recorded media problems. Songs with metadata review messages can still match Available.</p>
                 <h5>Membership</h5>
                 <p>Gray marks direct membership. Other dots identify immediate included playlists, even when a
                   song comes from deeper in the composition. Hover over a dot for its name. Legend counts cover

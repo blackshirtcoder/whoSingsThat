@@ -1,7 +1,7 @@
-import { showMessage } from "./admin-messages.js?v=22";
-import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=22";
-import { installSongTable, trackCells } from "./admin-song-table.js?v=22";
-import { byId, cell, count, requireResponse, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=22";
+import { showMessage } from "./admin-messages.js?v=23";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=23";
+import { installSongTable, trackCells } from "./admin-song-table.js?v=23";
+import { byId, cell, count, requireResponse, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=23";
 
 const format = new Intl.NumberFormat();
 const labeledCount = (value, noun) => `${format.format(value)} ${noun}${value === 1 ? "" : "s"}`;
@@ -68,27 +68,23 @@ export function resolvedSongStatus(track) {
   const codes = new Set(track.problems.map(({ code }) => code));
   const mediaProblems = mediaConditions.filter(([status, code]) => track.media_status === status || codes.has(code));
   const hasMediaProblem = mediaProblems.length > 0;
-  const knownAvailable = track.media_status === "valid" && !hasMediaProblem;
+  const available = track.media_status === "valid" && !hasMediaProblem;
   const needsReview = track.metadata_status === "needs_review"
     || codes.has("metadata_missing") || codes.has("metadata_unreadable");
-  const available = track.enabled && knownAvailable;
   const labels = [];
-  if (!track.enabled) labels.push("Disabled");
   if (hasMediaProblem) labels.push(...mediaProblems.map(([, , label]) => label));
-  else if (!knownAvailable) labels.push("Availability unknown");
-  else if (available) labels.push("Available in catalog");
+  else labels.push(available ? "Available in catalog" : "Availability unknown");
   if (needsReview) labels.push("Metadata needs review");
 
-  // Available, metadata review, unknown, disabled, invalid, inaccessible, missing.
-  const rank = hasMediaProblem ? 4 + mediaConditions.indexOf(mediaProblems.at(-1))
-    : !track.enabled ? 3 : !knownAvailable ? 2 : needsReview ? 1 : 0;
-  return { label: labels.join(" · "), rank, available, disabled: !track.enabled, hasMediaProblem };
+  // Available, metadata review, unknown, invalid, inaccessible, missing.
+  const rank = hasMediaProblem ? 3 + mediaConditions.indexOf(mediaProblems.at(-1))
+    : !available ? 2 : needsReview ? 1 : 0;
+  return { label: labels.join(" · "), rank, available, hasMediaProblem };
 }
 
 export function matchesResolvedStatus({ status }, category) {
   switch (category) {
     case "available": return status.available;
-    case "disabled": return status.disabled;
     case "media": return status.hasMediaProblem;
     default: return true;
   }
@@ -99,7 +95,7 @@ function resolvedCells(row, id, track) {
   const status = cell(row, track.status.label);
   status.className = "resolved-catalog-status";
   status.dataset.severity = track.status.hasMediaProblem ? "error"
-    : track.status.rank === 0 ? "success" : track.status.disabled ? "muted" : "warning";
+    : track.status.rank === 0 ? "success" : "warning";
   if (track.problems.length) {
     const detail = document.createElement("small");
     detail.className = "track-status muted";

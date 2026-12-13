@@ -261,8 +261,8 @@ Parsed metadata is stored in SQLite and is not re-parsed during every game.
 The current initial import can store rows with inspection problems. Future
 reconciliation reports rejected new files in Catalog Problems and retains
 existing records that become unhealthy (Sections 61.5 and 61.6). The
-`enabled` field remains part of the release and is scheduled for removal
-in Section 61.3.
+`enabled` field in the v0.2.0 schema was removed in Increment 1B
+(Section 61.3).
 
 `created_at` records when the track was first inserted into the catalog. It is
 stored in UTC, is not a filesystem or release timestamp, and is shared by all
@@ -5385,10 +5385,12 @@ administration implementation sequence.
 
 ### 61.1 Release baseline and design status
 
-Catalog Administration Increment 0 establishes the documentation baseline.
-Sections 61.2–61.15 specify future behavior. Section 61.16 defines the
-implementation sequence and Section 61.17 lists decisions deferred to those
-increments. Section 60 records the accepted v0.2.0 playlist workflows.
+Catalog Administration Increment 0 established the documentation baseline.
+Increment 1A assessed the track flag dependencies. Section 61.3 records
+the Increment 1B implementation. The other design sections describe planned
+maintenance behavior. Section 61.16 defines the implementation sequence and
+Section 61.17 lists deferred decisions. Section 60 records the accepted
+v0.2.0 playlist workflows.
 
 At v0.2.0, `/admin` has one destination, **Playlists**, with stored catalog
 reads and independent administrative preview. Startup upgrades SQLite.
@@ -5400,14 +5402,13 @@ per-track JSON and cannot represent problems for paths without track rows.
 There is no persistent general Catalog Problems collection, Catalog workspace,
 or server-managed reconciliation or rebuild.
 
-The released `enabled` flag is initialized from inspection results and used
+The v0.2.0 `enabled` flag was initialized from inspection results and used
 by the persistence model, gameplay eligibility checks, administrative read
 contracts, diagnostic displays, and the resolved-song viewer's Status filter.
-The administrative HTTP API exposes the flag in catalog and resolved-track
-data. It has no enable/disable mutation endpoint. Administrative preview
-checks current file accessibility independently of the flag and stored
-diagnostics. The first implementation increment will determine the complete
-dependency scope through read-only assessment.
+The v0.2.0 administrative HTTP API exposed the flag in catalog and
+resolved-track data without a mutation endpoint. Administrative preview
+checked current file accessibility independently of the flag and stored
+diagnostics.
 
 The current recursive discovery helper sorts relative paths, does not follow
 directory symlinks, and uses `os.walk` without an error callback. Its default
@@ -5433,8 +5434,10 @@ read-only. Track paths remain relative to that root (Section 5).
 Extract metadata by strictly parsing the filename using Section 6's
 `Artist - Title` convention. If that fails to produce both usable fields,
 read embedded metadata. Report a metadata problem if neither source supplies
-both fields. The maintainer corrects the source externally and reruns
-reconciliation to incorporate changes.
+both fields. The maintainer runs Reconcile Catalog after external changes
+to the physical library so stored inspection facts reflect those changes.
+Gameplay's live file and media checks safeguard playback. Reconciliation
+is the operation that refreshes stored eligibility facts.
 
 Provide exactly two comprehensive maintenance operations, **Reconcile Catalog**
 and **Rebuild Catalog**. Discover and import new files as part of reconciliation.
@@ -5447,19 +5450,95 @@ procedure.
 
 ### 61.3 Remove manual track disabling first
 
-Begin Increment 1 with a read-only dependency assessment. Remove the manual
-track enabled/disabled capability before implementing new maintenance
-functionality. Cover the schema, persistence and application logic, gameplay
-eligibility rules and diagnostics specific to disabling, administrative HTTP
-contracts, administrative presentation and filters, documentation, and
-feature-specific tests. The assessment determines the actual dependencies.
+Increment 1B removes the track enabled/disabled flag from SQLite, catalog
+persistence, gameplay selection, and the administrative API and interface.
 
-Preserve legitimate metadata, media accessibility, media validity, and
-duration eligibility checks. Preserve playlist composition, recursive
-resolution, membership provenance, administrative preview, and unrelated
-gameplay behavior. Do not introduce an equivalent manual exclusion flag or
-playlist-specific exclusions. Keep v0.2.0 descriptions accurate as
-implementation history, including acceptance involving disabled tracks.
+Alembic revision `0009_remove_track_enabled` follows `0008_playlist_inclusions`
+and drops the column using native SQLite DDL. This preserves track identities,
+UTC insertion timestamps, health diagnostics, playlist associations, and the
+existing `AUTOINCREMENT` sequence, including a high-water mark above all
+surviving IDs. Completed-game history and installation settings remain
+intact. The online migration runs the DDL and revision stamp together in
+Alembic's transaction.
+
+Downgrade restores the original non-null Boolean column with default false
+and derives values from the original inspection rule. Records with complete
+metadata, valid media, and present artist, title, duration, and file size
+become enabled, including healthy records previously disabled manually.
+Exact restoration of the old Boolean values requires a pre-upgrade backup.
+
+Playlist selection applies those same stored-health requirements before live
+path, media, and positive finite duration validation. Healthy records formerly
+vetoed by the flag can enter the prepared deck after live validation. A record
+with ineligible stored facts stays out of the deck after a physical repair
+until its catalog facts are corrected. Playback duration rules and current
+availability checks continue to apply. Stored membership counts, composition,
+recursive resolution, provenance, and prepared and historical snapshots retain
+their existing semantics.
+
+Administrative assets v23 consume catalog, saved-resolution, and
+draft-resolution responses without `enabled`. The song tables retain problem
+messages. The resolved viewer retains the Status column, sorting, and media
+problem filtering. Available reflects recorded valid media without a recorded
+media problem. Metadata review can coexist with media availability. Gameplay
+eligibility is evaluated when preparing a deck. Administrative preview
+continues to audition a selected track based on current file access and
+browser playback, independently of stored catalog eligibility.
+
+The full Python suite passed 774 tests, up from 763 at v0.2.0. The
+JavaScript suite passed all 114 cases across 15 files. The administrative,
+production UI, and live lifecycle suites passed with Playwright's matching
+Firefox build. The administrative suite included the five-viewport
+4,100-song resolved viewer and independent media preview. Ruff and Git
+whitespace checks passed.
+
+Isolated migration fixtures on SQLite 3.53.1 with Alembic 1.20.1 verified
+upgrade, lossy downgrade, re-upgrade, foreign-key integrity, exact wide IDs,
+retained history and settings, and sequence preservation for populated and
+empty catalogs. Eligibility tests covered each stored requirement and a
+physically repaired file with stale catalog facts.
+
+#### Operator physical acceptance
+
+All five phases and applicable subphases passed on December 12, 2026.
+Increment 1 is complete, including the 1A dependency assessment and the 1B
+implementation. The operator identified no outstanding defects.
+
+- **PA1 — Database migration and preservation.** Startup migrated the isolated
+  database from `0008_playlist_inclusions` to `0009_remove_track_enabled`.
+  Both verifiers passed. All nine records and required stored data survived,
+  including playlist composition, completed-game history, and configuration.
+  The enabled column was removed, the track identity sequence stayed at 100,
+  and the foreign-key check reported zero violations. Fixture audio was
+  preserved.
+- **PA2 — Administrative song tables.** The operator verified assets v23 and
+  all nine fixture songs. The formerly disabled healthy song appeared without
+  a Disabled annotation, and media and metadata diagnostics remained visible.
+  Selection-dependent button enablement, editing, Undo, Redo, Save, reopening,
+  and Save As passed.
+- **PA3 — Resolved-song viewer.** Saved and draft inspection showed the expected
+  counts and direct, inherited, and overlapping provenance. The Status filter
+  omitted Disabled. Health filtering, sorting, matching counts, and selection
+  counts passed. Returning to the editor preserved the unsaved draft, and
+  discarding it preserved the saved composition.
+- **PA4 — Gameplay eligibility and playback safeguards.** Second Chance, a
+  healthy song formerly disabled manually, completed a game through playback,
+  buzzing, scoring, deck exhaustion, game completion, and closure.
+  PA Stored Problems showed four stored songs and returned “The selected
+  playlist contains no usable tracks.” The previous selection and lobby state
+  were preserved. The duration warning, eligible playback, short-song skip,
+  and game completion passed. Removing Vanishing Point after preparation
+  produced an unavailable-song skip, deck exhaustion, and normal game
+  completion. The operator restored the fixture file.
+- **PA5 — Independent administrative preview.** Restored Signal played in
+  preview while its stored catalog facts kept it ineligible for gameplay.
+  Missing and invalid media produced the expected preview errors. Playback,
+  pause, and seeking passed. The separate game lobby remained functional
+  throughout and closed normally.
+
+The operator verified that the isolated server was stopped and the kit at
+`/tmp/wst-inc1b-physical.TxuUVw` was removed. The regular development database,
+its backups, and the actual music collection were untouched.
 
 ### 61.4 Track identity and fingerprint uniqueness
 
@@ -5837,12 +5916,23 @@ cannot silently authorize destruction of materially different data.
 Coordinate confirmation and export with concurrent writers as specified
 in Section 61.9.
 
+#### Initializing the v1.0.0 production installation
+
+The maintainer plans to discard the entire development database, create an
+empty database with the final Alembic migration chain, and populate its
+catalog using Rebuild Catalog. This installation procedure discards all
+development data, including playlists, completed-game history, playback
+preferences, scoring settings, and identity sequences. Initial settings
+come from the fresh installation defaults. Ordinary Rebuild Catalog on an
+existing installation keeps its history, settings, and catalog ID sequence
+as specified above. Both procedures leave all physical music files intact.
+
 ### 61.16 Implementation and acceptance sequence
 
 | Increment | Scope |
 | --- | --- |
 | 0 | Documentation baseline |
-| 1 | Remove manual song enable/disable functionality, starting with a read-only dependency assessment |
+| 1 | Read-only dependency assessment (1A) and removal of manual song enable/disable functionality (1B). Complete and physically accepted on December 12, 2026. |
 | 2 | Fingerprint uniqueness and Catalog Problems persistence |
 | 3 | Reconciliation engine |
 | 4 | Server-managed maintenance operations, progress, cancellation, and gameplay exclusion |
@@ -5875,8 +5965,8 @@ acceptance remain deferred requirements.
 
 ### 61.17 Deferred implementation decisions
 
-- **Removal and persistence.** Complete the actual dependency assessment.
-  Define canonical normalization, complete and valid fingerprint criteria,
+- **Fingerprint and problem persistence.** Define canonical normalization,
+  complete and valid fingerprint criteria,
   duration representation, the SQLite uniqueness mechanism, migration
   diagnostics and procedure, and the catalog status and problem schema.
   Decide how existing per-track diagnostics feed the future read contracts.

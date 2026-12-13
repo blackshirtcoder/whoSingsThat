@@ -10,7 +10,10 @@ from alembic.config import Config
 from sqlalchemy import func, inspect, select
 from sqlalchemy.orm import Session
 
+from who_sings_that.application.start_game import resolve_selected_playlists
 from who_sings_that.catalog import (
+    CatalogProblem,
+    CatalogProblemCode,
     MediaStatus,
     MetadataSource,
     MetadataStatus,
@@ -20,6 +23,7 @@ from who_sings_that.database import (
     CompletedGameHistoryConflictError,
     add_tracks_to_playlist,
     create_playlist,
+    create_playlist_with_composition,
     create_sqlite_engine,
     delete_playlist,
     get_completed_game_history,
@@ -30,6 +34,7 @@ from who_sings_that.database import (
     list_completed_games,
     list_playlists,
     list_tracks,
+    resolve_playlist,
     save_completed_game_history,
     upgrade_database,
 )
@@ -511,6 +516,154 @@ def test_playlist_inclusion_migration_preserves_installation(tmp_path: Path) -> 
         assert get_completed_game_history(engine, existing.game_session_id) == existing
         upgrade_database(database_path)
         assert get_playlist_children(engine, parent.playlist_id) == ()
+    finally:
+        engine.dispose()
+
+
+def test_track_enabled_migration_preserves_installation_and_rederives_flag_on_downgrade(
+    tmp_path: Path,
+) -> None:
+    previous_revision = "0008_playlist_inclusions"
+    database_path = tmp_path / "from-0008.sqlite3"
+    upgrade_to_revision(database_path, previous_revision)
+    music_root = tmp_path / "music"
+    music_root.mkdir()
+    healthy = TrackMetadata(
+        relative_path=Path("Artist - Healthy.mp3"),
+        artist="Artist",
+        title="Healthy",
+        duration_seconds=183.625,
+        file_size_bytes=123,
+        metadata_source=MetadataSource.FILENAME,
+        metadata_status=MetadataStatus.COMPLETE,
+        media_status=MediaStatus.VALID,
+    )
+    missing = replace(
+        healthy,
+        relative_path=Path("Artist - Missing.mp3"),
+        title="Missing",
+        duration_seconds=None,
+        file_size_bytes=None,
+        media_status=MediaStatus.MISSING,
+        problems=(CatalogProblem(CatalogProblemCode.FILE_MISSING, "Previously missing"),),
+    )
+    engine = create_sqlite_engine(database_path)
+    try:
+        with engine.begin() as connection:
+            connection.exec_driver_sql("INSERT INTO sqlite_sequence VALUES ('tracks', ?)", (2**53,))
+        vetoed, unhealthy, deleted = import_tracks(
+            engine, [healthy, missing, replace(healthy, relative_path=Path("Deleted.mp3"))],
+        )
+        assert vetoed.track_id == 2**53 + 1
+        leaf = create_playlist_with_composition(engine, "Leaf", track_ids=[unhealthy.track_id])
+        root = create_playlist_with_composition(
+            engine, "Root", track_ids=[vetoed.track_id], child_playlist_ids=[leaf.playlist.playlist_id],
+        ).playlist
+        original_resolution = resolve_playlist(engine, root.playlist_id)
+        playback = GameSettings(40, 35, Decimal("12.25"))
+        save_remembered_playback_preferences(engine, playback)
+        with Session(engine) as session, session.begin():
+            scoring = session.get(ScoringConfigurationRow, 1)
+            remembered = session.get(PlaybackPreferenceRow, "remembered")
+            assert scoring is not None and remembered is not None
+            scoring.artist_base_score = "25"
+            scoring.maximum_score_multiplier = "2.75"
+            remembered.playlist_id = root.playlist_id
+        base = history_snapshot()
+        history = replace(
+            base,
+            selected_playlists=(SelectedPlaylistSnapshot(root.playlist_id, root.name, root.created_at, 2),),
+            deck_entries=(replace(base.deck_entries[0], track_id=vetoed.track_id), *base.deck_entries[1:]),
+        )
+        save_completed_game_history(engine, history)
+        with engine.begin() as connection:
+            # The healthy member is manually vetoed. The unhealthy member is
+            # deliberately set true so downgrade must derive both values.
+            connection.exec_driver_sql("UPDATE tracks SET enabled = 1 WHERE track_id = ?", (unhealthy.track_id,))
+            connection.exec_driver_sql("DELETE FROM tracks WHERE track_id = ?", (deleted.track_id,))
+            assert connection.exec_driver_sql("SELECT track_id, enabled FROM tracks ORDER BY track_id").all() == [
+                (vetoed.track_id, 0), (unhealthy.track_id, 1),
+            ]
+
+        def retained_data():
+            columns = ", ".join(TrackRow.__table__.columns.keys())
+            with engine.connect() as connection:
+                tables = set(inspect(connection).get_table_names()) - {"tracks", "alembic_version"}
+                return (
+                    connection.exec_driver_sql(f"SELECT {columns} FROM tracks ORDER BY track_id").all(),
+                    {table: connection.exec_driver_sql(f'SELECT * FROM "{table}"').all() for table in tables},
+                    connection.exec_driver_sql("SELECT * FROM sqlite_sequence").all(),
+                    connection.exec_driver_sql(
+                        "SELECT type, name, sql FROM sqlite_schema WHERE name <> 'tracks' ORDER BY name"
+                    ).all(),
+                )
+
+        retained = retained_data()
+        with engine.connect() as connection:
+            assert connection.exec_driver_sql("SELECT seq FROM sqlite_sequence WHERE name = 'tracks'").scalar_one() == (
+                deleted.track_id
+            )
+
+        def assert_upgraded() -> None:
+            assert "enabled" not in {column["name"] for column in inspect(engine).get_columns("tracks")}
+            assert retained_data() == retained
+            assert resolve_playlist(engine, root.playlist_id) == original_resolution
+            assert get_completed_game_history(engine, history.game_session_id) == history
+            with engine.connect() as connection:
+                assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar_one() == 1
+                assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
+                assert "AUTOINCREMENT" in connection.exec_driver_sql(
+                    "SELECT sql FROM sqlite_schema WHERE name = 'tracks'"
+                ).scalar_one()
+
+        upgrade_database(database_path)
+        assert_upgraded()
+
+        def inspect_healthy(root_path, relative_path):
+            assert (root_path, relative_path) == (music_root, healthy.relative_path.as_posix())
+            return healthy
+
+        resolution = resolve_selected_playlists(
+            engine, music_root, [root.playlist_id], inspect_media=inspect_healthy,
+        )
+        assert [track.track_id for track in resolution.resolved_playlists[0].tracks] == [vetoed.track_id]
+        assert [exclusion.track_id for exclusion in resolution.exclusions] == [unhealthy.track_id]
+
+        command.downgrade(migration_config(database_path), previous_revision)
+        enabled = next(column for column in inspect(engine).get_columns("tracks") if column["name"] == "enabled")
+        assert str(enabled["type"]) == "BOOLEAN" and enabled["nullable"] is False and enabled["default"] == "0"
+        assert retained_data() == retained
+        with engine.connect() as connection:
+            assert connection.exec_driver_sql("SELECT track_id, enabled FROM tracks ORDER BY track_id").all() == [
+                (vetoed.track_id, 1), (unhealthy.track_id, 0),
+            ]
+            assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
+
+        upgrade_database(database_path)
+        assert_upgraded()
+        (new_track,) = import_tracks(engine, [replace(healthy, relative_path=Path("New.mp3"))])
+        assert new_track.track_id == deleted.track_id + 1
+    finally:
+        engine.dispose()
+
+
+def test_track_enabled_migration_preserves_sequence_with_empty_catalog(tmp_path: Path) -> None:
+    database_path = tmp_path / "empty-0008.sqlite3"
+    upgrade_to_revision(database_path, "0008_playlist_inclusions")
+    engine = create_sqlite_engine(database_path)
+    statement = """
+        INSERT INTO tracks (track_id, created_at, relative_path, metadata_source, metadata_status, media_status)
+        VALUES (?, '2026-12-01T00:00:00Z', 'missing.mp3', 'unavailable', 'needs_review', 'missing')
+    """
+    try:
+        highest_id = 2**53 + 37
+        with engine.begin() as connection:
+            connection.exec_driver_sql(statement, (highest_id,))
+            connection.exec_driver_sql("DELETE FROM tracks")
+        upgrade_database(database_path)
+        with engine.begin() as connection:
+            assert connection.exec_driver_sql("SELECT * FROM tracks").all() == []
+            assert connection.exec_driver_sql(statement, (None,)).lastrowid == highest_id + 1
     finally:
         engine.dispose()
 

@@ -196,9 +196,12 @@ def test_upgrade_from_track_only_schema_preserves_tracks_exactly(tmp_path: Path)
             text("SELECT * FROM tracks ORDER BY track_id")
         ).mappings().all()
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-            "0008_playlist_inclusions"
+            "0009_remove_track_enabled"
         )
-    assert upgraded_rows == original_rows
+    assert upgraded_rows == [
+        {column: value for column, value in row.items() if column != "enabled"}
+        for row in original_rows
+    ]
     assert list_playlists(upgraded_engine) == ()
     upgraded_engine.dispose()
 
@@ -546,7 +549,7 @@ def test_member_retrieval_uses_stored_metadata_and_preserves_ineligible_membersh
     with engine.begin() as connection:
         connection.execute(
             text(
-                "UPDATE tracks SET enabled = 0, media_status = 'missing' "
+                "UPDATE tracks SET media_status = 'missing' "
                 "WHERE track_id = :track_id"
             ),
             {"track_id": stored_track.track_id},
@@ -558,7 +561,6 @@ def test_member_retrieval_uses_stored_metadata_and_preserves_ineligible_membersh
     assert member.relative_path == relative_path
     assert member.artist == stored_track.artist
     assert member.title == stored_track.title
-    assert member.enabled is False
     assert member.media_status is MediaStatus.MISSING
     assert member.is_catalog_eligible is False
     assert get_playlist_by_id(engine, playlist.playlist_id).song_count == 1  # type: ignore[union-attr]

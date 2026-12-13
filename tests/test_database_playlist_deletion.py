@@ -114,27 +114,23 @@ def test_diamond_overlap_and_atomic_deletion_preserve_stored_data(
     database: Engine,
 ) -> None:
     shared, ordinary, survivor = import_three_tracks(database)
-    disabled, ineligible = (
+    invalid, ineligible = (
         track.track_id
         for track in import_tracks(
             database,
             [
-                track_metadata("Disabled.mp3"),
+                track_metadata("Invalid.mp3", media_status=MediaStatus.INVALID),
                 track_metadata("Missing.mp3", media_status=MediaStatus.MISSING),
             ],
         )
     )
-    with database.begin() as connection:
-        connection.exec_driver_sql(
-            "UPDATE tracks SET enabled = 0 WHERE track_id = ?", (disabled,)
-        )
     catalog = list_tracks(database)
-    assert any(track.track_id == disabled and not track.enabled for track in catalog)
+    assert any(track.track_id == invalid and not track.is_catalog_eligible for track in catalog)
     assert any(
         track.track_id == ineligible and not track.is_catalog_eligible
         for track in catalog
     )
-    leaf = playlist(database, "Leaf", tracks=(shared, disabled))
+    leaf = playlist(database, "Leaf", tracks=(shared, invalid))
     target = playlist(
         database, "Target", tracks=(ordinary, ineligible), children=(leaf,)
     )
@@ -171,7 +167,7 @@ def test_diamond_overlap_and_atomic_deletion_preserve_stored_data(
             True,
             4,
             0,
-            tuple(sorted((shared, ordinary, disabled, ineligible))),
+            tuple(sorted((shared, ordinary, invalid, ineligible))),
         ),
         AffectedPlaylist(zero, "Zero", True, 5, 5, ()),
         AffectedPlaylist(top, "Top", False, 5, 3, (ordinary, ineligible)),
@@ -202,12 +198,12 @@ def test_diamond_overlap_and_atomic_deletion_preserve_stored_data(
     assert list_tracks(database) == catalog
     assert get_completed_game_history(database, history.game_session_id) == history
     for root, expected_ids in [
-        (leaf, {shared, disabled}),
-        (alternate, {survivor, shared, disabled}),
-        (partial, {survivor, shared, disabled}),
+        (leaf, {shared, invalid}),
+        (alternate, {survivor, shared, invalid}),
+        (partial, {survivor, shared, invalid}),
         (complete, set()),
-        (zero, {ordinary, ineligible, survivor, shared, disabled}),
-        (top, {survivor, shared, disabled}),
+        (zero, {ordinary, ineligible, survivor, shared, invalid}),
+        (top, {survivor, shared, invalid}),
     ]:
         assert set(resolve_playlist(database, root).resolved_track_ids) == expected_ids
 

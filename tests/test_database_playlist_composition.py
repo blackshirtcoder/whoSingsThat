@@ -170,39 +170,32 @@ def test_diamond_resolution_and_immediate_child_provenance(database: Engine) -> 
     )
 
 
-def test_resolution_includes_disabled_and_catalog_ineligible_tracks(
+def test_resolution_includes_unhealthy_direct_and_inherited_tracks(
     database: Engine,
 ) -> None:
-    disabled, missing = import_tracks(
+    invalid, missing = import_tracks(
         database,
         [
-            track_metadata("Catalog/Disabled.mp3"),
+            track_metadata("Catalog/Invalid.mp3", media_status=MediaStatus.INVALID),
             track_metadata("Catalog/Missing.mp3", media_status=MediaStatus.MISSING),
         ],
     )
-    with database.begin() as connection:
-        connection.exec_driver_sql(
-            "UPDATE tracks SET enabled = (track_id = ?)", (missing.track_id,)
-        )
     leaf = create_playlist_with_composition(
         database, "Missing", track_ids=(missing.track_id,)
     )
     root = create_playlist_with_composition(
         database,
         "Root",
-        track_ids=(disabled.track_id,),
+        track_ids=(invalid.track_id,),
         child_playlist_ids=(leaf.playlist.playlist_id,),
     )
 
     resolved = resolve_playlist(database, root.playlist.playlist_id)
-    assert resolved.resolved_track_ids == (disabled.track_id, missing.track_id)
-    assert [
-        (track.enabled, track.is_catalog_eligible) for track in resolved.tracks
-    ] == [
-        (False, False),
-        (True, False),
+    assert resolved.resolved_track_ids == (invalid.track_id, missing.track_id)
+    assert all(not track.is_catalog_eligible for track in resolved.tracks)
+    assert [track.media_status for track in resolved.tracks] == [
+        MediaStatus.INVALID, MediaStatus.MISSING,
     ]
-    assert resolved.tracks[1].media_status is MediaStatus.MISSING
 
 
 def test_deep_resolution_and_cycle_validation_are_iterative(database: Engine) -> None:

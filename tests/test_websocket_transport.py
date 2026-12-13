@@ -1664,9 +1664,9 @@ async def test_composite_discovery_and_selection_isolate_corrupt_roots(
 ) -> None:
     database = running_server.app.state.database_engine
     flat = _add_secret_playlist(running_server, include_second_track=True)
-    good, disabled = get_playlist_tracks(database, flat)
+    good, invalid = get_playlist_tracks(database, flat)
     with database.begin() as connection:
-        connection.exec_driver_sql("UPDATE tracks SET enabled = 0 WHERE track_id = ?", (disabled.track_id,))
+        connection.exec_driver_sql("UPDATE tracks SET media_status = 'invalid' WHERE track_id = ?", (invalid.track_id,))
     (ineligible,) = import_tracks(database, [TrackMetadata(
         relative_path=Path("private/Ineligible Artist - Ineligible Title.mp3"),
         artist="Ineligible Artist", title="Ineligible Title", duration_seconds=None,

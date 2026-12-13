@@ -170,7 +170,7 @@ _CONFLICT = {409: {"model": ErrorResponse, "description": "State, name, or integ
 
 @router.get("/catalog")
 def catalog(request: Request) -> CatalogResponse:
-    """Read the complete stored catalog, including disabled and problematic tracks."""
+    """Read the complete stored catalog, including tracks with recorded problems."""
     return CatalogResponse(tracks=tuple(
         TrackResponse.model_validate(track)
         for track in list_tracks(request.app.state.database_engine)

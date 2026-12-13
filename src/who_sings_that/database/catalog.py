@@ -48,19 +48,17 @@ class StoredTrack:
     metadata_status: MetadataStatus
     media_status: MediaStatus
     problems: tuple[CatalogProblem, ...]
-    enabled: bool
 
     @property
     def is_catalog_eligible(self) -> bool:
         """Return whether stored facts permit later live gameplay validation.
 
-        This does not prove the source file remains present or playable. Start
-        Game must still perform its required live filesystem/media validation.
+        This does not prove the source file remains present or playable.
+        Playlist selection still performs live filesystem and media validation.
         """
 
         return (
-            self.enabled
-            and self.metadata_status is MetadataStatus.COMPLETE
+            self.metadata_status is MetadataStatus.COMPLETE
             and self.media_status is MediaStatus.VALID
             and self.artist is not None
             and self.title is not None
@@ -99,7 +97,6 @@ def import_tracks(
                 raise DuplicateTrackPathError(relative_path)
 
             batch_paths.add(relative_path)
-            enabled = _initial_enabled_status(metadata)
             problems_payload = [
                 {"code": problem.code.value, "message": problem.message}
                 for problem in metadata.problems
@@ -115,7 +112,6 @@ def import_tracks(
                 metadata_status=metadata.metadata_status.value,
                 media_status=metadata.media_status.value,
                 problems=problems_payload,
-                enabled=enabled,
             )
             session.add(row)
             imported_rows.append(row)
@@ -163,17 +159,6 @@ def _portable_relative_path(relative_path: str | PathLike[str]) -> str:
     return path.as_posix()
 
 
-def _initial_enabled_status(metadata: TrackMetadata) -> bool:
-    return (
-        metadata.metadata_status is MetadataStatus.COMPLETE
-        and metadata.media_status is MediaStatus.VALID
-        and metadata.artist is not None
-        and metadata.title is not None
-        and metadata.duration_seconds is not None
-        and metadata.file_size_bytes is not None
-    )
-
-
 def _stored_track_from_row(row: TrackRow) -> StoredTrack:
     return StoredTrack(
         track_id=row.track_id,
@@ -193,5 +178,4 @@ def _stored_track_from_row(row: TrackRow) -> StoredTrack:
             )
             for problem in row.problems
         ),
-        enabled=row.enabled,
     )

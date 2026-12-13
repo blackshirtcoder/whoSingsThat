@@ -100,11 +100,6 @@ class TrackRow(Base):
         default=list,
         server_default=text("'[]'"),
     )
-    enabled: Mapped[bool] = mapped_column(
-        Boolean,
-        nullable=False,
-        server_default=text("0"),
-    )
 
 
 class PlaylistRow(Base):

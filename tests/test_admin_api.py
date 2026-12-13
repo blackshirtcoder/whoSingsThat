@@ -97,7 +97,7 @@ def test_catalog_listing_edit_state_and_save_as(client, tracks):
     assert catalog[0] == {
         "track_id": bad, "created_at": catalog[0]["created_at"],
         "relative_path": "other/Unknown.mp3", "artist": None, "title": None,
-        "duration_seconds": None, "file_size_bytes": 0, "enabled": False,
+        "duration_seconds": None, "file_size_bytes": 0,
         "metadata_source": "unavailable", "metadata_status": "needs_review",
         "media_status": "invalid",
         "problems": [{"code": "invalid_mp3", "message": "Invalid MP3 fixture"}],
@@ -105,7 +105,7 @@ def test_catalog_listing_edit_state_and_save_as(client, tracks):
     assert catalog[1] == {
         "track_id": good, "created_at": catalog[1]["created_at"],
         "relative_path": "rock/band/Artist - Title.mp3", "artist": "Artist", "title": "Title",
-        "duration_seconds": 120.5, "file_size_bytes": 100, "enabled": True,
+        "duration_seconds": 120.5, "file_size_bytes": 100,
         "metadata_source": "filename", "metadata_status": "complete",
         "media_status": "valid", "problems": [],
     }
@@ -333,7 +333,9 @@ def test_saved_and_draft_resolution_share_provenance_contract(client, tracks):
         "track": inherited["track"], "is_direct": False,
         "inherited_from_child_ids": [playlist_id(left)],
     }
-    assert inherited["track"]["track_id"] == bad and not inherited["track"]["enabled"]
+    assert inherited["track"]["track_id"] == bad
+    assert inherited["track"]["media_status"] == "invalid"
+    assert "enabled" not in inherited["track"] and "enabled" not in direct["track"]
 
     engine = client.app.state.database_engine
     statements = []

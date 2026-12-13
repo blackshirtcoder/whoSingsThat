@@ -1,10 +1,10 @@
-import { showMessage } from "./admin-messages.js?v=22";
-import { bindPreviewAction } from "./admin-preview.js?v=22";
-import { alphabetical, SongSelection, sortSongs } from "./admin-song-query.js?v=22";
+import { showMessage } from "./admin-messages.js?v=23";
+import { bindPreviewAction } from "./admin-preview.js?v=23";
+import { alphabetical, SongSelection, sortSongs } from "./admin-song-query.js?v=23";
 import {
   bindMultiSelection, byId, cell, compositionRequest, playlistPath, readCompositionResolution,
   readPlaylists, requireResponse, songColumns, sortableHeadings, updateSortHeadings, validateEditState,
-} from "./admin-ui.js?v=22";
+} from "./admin-ui.js?v=23";
 
 const format = new Intl.NumberFormat();
 export const sourceItemCount = (n, label) => `${format.format(n)} ${label}${n === 1 ? "" : "s"}`;

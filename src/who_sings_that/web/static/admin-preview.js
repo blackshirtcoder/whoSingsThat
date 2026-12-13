@@ -1,5 +1,5 @@
-import { showMessage } from "./admin-messages.js?v=22";
-import { trackId } from "./admin-ui.js?v=22";
+import { showMessage } from "./admin-messages.js?v=23";
+import { trackId } from "./admin-ui.js?v=23";
 
 export const previewReady = "wst-preview-ready";
 export const previewLoad = "wst-preview-load";

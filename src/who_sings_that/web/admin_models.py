@@ -71,7 +71,6 @@ class TrackResponse(BaseModel):
     duration_seconds: float | None
     relative_path: str
     file_size_bytes: int | None
-    enabled: bool
     metadata_source: MetadataSource
     metadata_status: MetadataStatus
     media_status: MediaStatus

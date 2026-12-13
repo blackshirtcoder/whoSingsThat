@@ -1,4 +1,4 @@
-import { adminRequest, AdminApiError } from "./admin-api.js?v=22";
+import { adminRequest, AdminApiError } from "./admin-api.js?v=23";
 
 export const byId = (id) => document.getElementById(id);
 export const count = (value) => Number.isInteger(value) && value >= 0;
@@ -32,7 +32,7 @@ export function validCatalogTrack(track) {
     && (track.artist === null || typeof track.artist === "string")
     && (track.title === null || typeof track.title === "string")
     && (track.duration_seconds === null || Number.isFinite(track.duration_seconds))
-    && typeof track.enabled === "boolean" && Array.isArray(track.problems);
+    && Array.isArray(track.problems);
 }
 
 export function validateEditState(state, id) {

@@ -863,15 +863,16 @@ def check_editor_layout(page: Page, url: str, database: Path) -> None:
         engine.dispose()
     with sqlite_connect(database) as connection:
         connection.execute(
-            "UPDATE tracks SET artist = NULL, title = NULL, duration_seconds = NULL, enabled = 0, "
-            "media_status = 'missing' WHERE track_id = ?", (tracks[0],),
+            "UPDATE tracks SET artist = NULL, title = NULL, duration_seconds = NULL, "
+            "metadata_status = 'needs_review', media_status = 'missing', problems = ? WHERE track_id = ?",
+            ('[{"code":"file_missing","message":"Fixture file is missing"}]', tracks[0]),
         )
         connection.executemany("UPDATE tracks SET duration_seconds = ? WHERE track_id = ?",
                                [(12 * 60 + 34, tracks[1]), (123 * 60 + 45, tracks[2])])
     button(page, "Refresh").click()
     open_editor(page, "Long editor fixture")
     expect(page.locator("#source-songs")).to_contain_text("Artist - Long List 00.mp3")
-    expect(page.locator("#direct-songs")).to_contain_text("Disabled")
+    expect(page.locator("#direct-songs")).to_contain_text("Fixture file is missing")
     draft_counts(page, 65, 14, 65)
     for selector in ("#source-songs", "#direct-songs"):
         table = page.locator(selector)
@@ -1093,18 +1094,18 @@ def check_source_songs(page: Page, url: str, database: Path) -> None:
     first, second, third, fourth, root_song, accented, plain = range(first_id, first_id + 7)
     with sqlite_connect(database) as connection:
         connection.executemany(
-            "INSERT INTO tracks (track_id, relative_path, artist, title, duration_seconds, enabled, "
+            "INSERT INTO tracks (track_id, relative_path, artist, title, duration_seconds, "
             "created_at, metadata_source, metadata_status, media_status, problems) "
-            "VALUES (?, ?, ?, ?, ?, ?, '2026-01-01T00:00:00Z', 'filename', 'complete', 'valid', ?)",
+            "VALUES (?, ?, ?, ?, ?, '2026-01-01T00:00:00Z', 'filename', ?, 'valid', ?)",
             [
-                (first, "Rock/first.mp3", "Atlas", "First Light", 600, 1, "[]"),
-                (second, "Rock/Archive/second.mp3", "Atlas Live", "Second Light", 120, 1, "[]"),
-                (third, "Rock/Archive/third.mp3", "atlas", "Third Light", 7425, 1, "[]"),
-                (fourth, "Rockabilly/Archive/fourth.mp3", "Zenith", "Fourth Light", 600, 1, "[]"),
-                (root_song, "source-root-song.mp3", None, None, None, 0,
+                (first, "Rock/first.mp3", "Atlas", "First Light", 600, "complete", "[]"),
+                (second, "Rock/Archive/second.mp3", "Atlas Live", "Second Light", 120, "complete", "[]"),
+                (third, "Rock/Archive/third.mp3", "atlas", "Third Light", 7425, "complete", "[]"),
+                (fourth, "Rockabilly/Archive/fourth.mp3", "Zenith", "Fourth Light", 600, "complete", "[]"),
+                (root_song, "source-root-song.mp3", None, None, None, "needs_review",
                  '[{"code":"metadata_missing","message":"Fixture catalog problem"}]'),
-                (accented, "Café/Artists/accented.mp3", "Ärzte", "Ärzte Theme (Instrumental)", 180, 1, "[]"),
-                (plain, "Cafe/Artists/plain.mp3", "Arzte", "Arzte Theme", 180, 1, "[]"),
+                (accented, "Café/Artists/accented.mp3", "Ärzte", "Ärzte Theme (Instrumental)", 180, "complete", "[]"),
+                (plain, "Cafe/Artists/plain.mp3", "Arzte", "Arzte Theme", 180, "complete", "[]"),
             ],
         )
     left = create_state(page, url, "Source child left", direct_track_ids=[second, third]).rsplit("/", 1)[1]
@@ -1266,7 +1267,7 @@ def check_source_songs(page: Page, url: str, database: Path) -> None:
     expect(directory).to_have_value("")
     expect(membership).to_have_value("all")
     directory.select_option(".")
-    expect(song(root_song)).to_contain_text("Disabled · Fixture catalog problem")
+    expect(song(root_song)).to_contain_text("Fixture catalog problem")
     expect(song(first)).to_have_count(0)
     clear.click()
     history_counts(page, 0, 0)
@@ -2344,9 +2345,9 @@ def check_source_bulk(page: Page, url: str, database: Path) -> None:
     with sqlite_connect(database) as connection:
         count = connection.execute("SELECT count(*) FROM tracks").fetchone()[0]
         connection.executemany(
-            "INSERT INTO tracks (relative_path, artist, title, duration_seconds, enabled, created_at, "
+            "INSERT INTO tracks (relative_path, artist, title, duration_seconds, created_at, "
             "metadata_source, metadata_status, media_status) "
-            "VALUES (?, ?, ?, ?, 1, '2026-01-01T00:00:00Z', 'filename', 'complete', 'valid')",
+            "VALUES (?, ?, ?, ?, '2026-01-01T00:00:00Z', 'filename', 'complete', 'valid')",
             [
                 (f"Bulk/Disc {index % 18}/Song {index:04}.mp3", f"Bulk Artist {index % 80:02}",
                  f"Bulk Song {index:04}", 90 + index % 700)
@@ -2870,20 +2871,20 @@ def membership_column_widths(page: Page, capacity: int) -> list[float]:
 def check_resolved_viewer(page: Page, url: str, database: Path) -> None:
     first = 2**60
     tracks = [
-        (first, "Rock/Archive/Shared 2.mp3", "Álva 2", "Shared 2", 60, 1, "valid", "[]"),
-        (first + 1, "Rock/Missing.mp3", "Alva 2", "Shared 2", None, 0, "missing",
+        (first, "Rock/Archive/Shared 2.mp3", "Álva 2", "Shared 2", 60, "valid", "[]"),
+        (first + 1, "Rock/Missing.mp3", "Alva 2", "Shared 2", None, "missing",
          '[{"code":"file_missing","message":"Stored missing file detail"}]'),
-        (first + 2, "Rockabilly/Unreadable.mp3", "Alva 10", "Shared 10", None, 1, "unreadable", "[]"),
-        (first + 3, "Invalid.mp3", None, None, None, 1, "invalid", "[]"),
-        (first + 4, "Rock/Archive/Short.mp3", "Other", "Short", 4, 1, "valid",
+        (first + 2, "Rockabilly/Unreadable.mp3", "Alva 10", "Shared 10", None, "unreadable", "[]"),
+        (first + 3, "Invalid.mp3", None, None, None, "invalid", "[]"),
+        (first + 4, "Rock/Archive/Short.mp3", "Other", "Short", 4, "valid",
          '[{"code":"metadata_unreadable","message":"Stored ID3 detail"}]'),
-        (first + 5, "Rock/New.mp3", "Other", "New addition", 15, 1, "valid", "[]"),
+        (first + 5, "Rock/New.mp3", "Other", "New addition", 15, "valid", "[]"),
     ]
     with sqlite_connect(database) as connection:
         connection.executemany(
-            "INSERT INTO tracks (track_id, relative_path, artist, title, duration_seconds, enabled, media_status, "
+            "INSERT INTO tracks (track_id, relative_path, artist, title, duration_seconds, media_status, "
             "problems, created_at, metadata_source, metadata_status) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, '2026-01-01T00:00:00Z', 'filename', 'complete')", tracks,
+            "VALUES (?, ?, ?, ?, ?, ?, ?, '2026-01-01T00:00:00Z', 'filename', 'complete')", tracks,
         )
     left = create_state(page, url, "Inspect Left", direct_track_ids=[first, first + 1, first + 2])
     left_id = left.rsplit("/", 1)[1]
@@ -2937,7 +2938,7 @@ def check_resolved_viewer(page: Page, url: str, database: Path) -> None:
     page.keyboard.press("Tab")
     expect(artist).to_be_focused()
     assert ids() == [first, first + 1, first + 2, first + 4, first + 3]
-    expect(songs.nth(1)).to_contain_text("Disabled · Missing")
+    expect(songs.nth(1)).to_contain_text("Missing")
     expect(songs.nth(1)).to_contain_text("Stored missing file detail")
     expect(songs.nth(2)).to_contain_text("Inaccessible")
     expect(songs.nth(3)).to_contain_text("Metadata needs review")
@@ -2991,8 +2992,7 @@ def check_resolved_viewer(page: Page, url: str, database: Path) -> None:
     assert ids() == [first + 1]
     songs.first.press("Control+a")
     expect(counts).to_have_text("1 matching · 1 selected")
-    status.select_option("disabled")
-    assert ids() == [first + 1]
+    assert "Disabled" not in status.locator("option").all_text_contents()
     status.select_option("available")
     assert ids() == [first]
     expect(counts).to_have_text("1 matching · 0 selected")

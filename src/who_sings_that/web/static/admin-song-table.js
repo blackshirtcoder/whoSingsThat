@@ -1,10 +1,10 @@
-import { showMessage } from "./admin-messages.js?v=22";
-import { bindPreviewAction } from "./admin-preview.js?v=22";
+import { showMessage } from "./admin-messages.js?v=23";
+import { bindPreviewAction } from "./admin-preview.js?v=23";
 import {
   compileSongExpression, matchingSongs, songDirectoryFilter, songInheritance, songMembershipFilter,
   naturalSongOrder, SongSelection, sortSongs,
-} from "./admin-song-query.js?v=22";
-import { bindMultiSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=22";
+} from "./admin-song-query.js?v=23";
+import { bindMultiSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=23";
 
 const unrestricted = compileSongExpression("");
 const format = new Intl.NumberFormat();
@@ -14,11 +14,10 @@ export function trackCells(row, id, track, { showCatalogNotes = true } = {}) {
   const title = cell(row, track ? track.title || track.relative_path : `Unavailable track (ID ${id})`, { heading: true });
   title.classList.add("song-title");
   if (track) title.title = track.relative_path;
-  if (showCatalogNotes && track && (!track.enabled || track.problems.length)) {
+  if (showCatalogNotes && track?.problems.length) {
     const note = document.createElement("small");
     note.className = "track-status muted";
-    note.textContent = [track.enabled ? "" : "Disabled", ...track.problems.map(({ message }) => message)]
-      .filter(Boolean).join(" · ");
+    note.textContent = track.problems.map(({ message }) => message).filter(Boolean).join(" · ");
     title.append(note);
   }
   const seconds = track?.duration_seconds;

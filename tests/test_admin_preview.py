@@ -48,13 +48,13 @@ def preview(tmp_path):
             ]
         ])
         assert (neighbor.track_id, audition.track_id) == (WIDE_ID - 1, WIDE_ID)
-        assert not audition.enabled and audition.problems
+        assert audition.media_status is MediaStatus.MISSING and audition.problems
         (settings.music_root / neighbor.relative_path).write_bytes(b"neighbor")
         (settings.music_root / audition.relative_path).write_bytes(BYTES)
         yield client, settings, audition
 
 
-def test_preview_reads_exact_disabled_track_with_stored_problem(preview):
+def test_preview_reads_exact_restored_track_with_stored_problem(preview):
     client, _, stored = preview
     engine = client.app.state.database_engine
     controller = client.app.state.game_controller

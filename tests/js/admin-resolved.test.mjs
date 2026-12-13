@@ -5,7 +5,7 @@ import { matchesResolvedStatus, resolvedMembership, resolvedSongStatus } from ".
 import { naturalSongOrder, sortSongs } from "../../src/who_sings_that/web/static/admin-song-query.js";
 
 function status(fields = {}) {
-  return resolvedSongStatus({ enabled: true, media_status: "valid", problems: [], ...fields });
+  return resolvedSongStatus({ media_status: "valid", problems: [], ...fields });
 }
 
 test("resolved catalog statuses distinguish available, unknown and metadata review", () => {
@@ -22,19 +22,18 @@ test("resolved catalog statuses distinguish available, unknown and metadata revi
   assert.equal(matchesResolvedStatus({ status: review }, "media"), false);
 });
 
-test("recorded media states and codes preserve overlapping disabled and problem categories", () => {
+test("recorded media states and codes both produce media problems", () => {
   for (const [media_status, code, label] of [
     ["missing", "file_missing", "Missing"],
     ["unreadable", "file_unreadable", "Inaccessible"],
     ["invalid", "invalid_mp3", "Invalid MP3"],
   ]) {
     assert.equal(status({ media_status }).label, label);
-    const disabled = status({ enabled: false, problems: [{ code }] });
-    assert.equal(disabled.label, `Disabled · ${label}`);
-    assert.equal(matchesResolvedStatus({ status: disabled }, "all"), true);
-    assert.equal(matchesResolvedStatus({ status: disabled }, "available"), false);
-    assert.equal(matchesResolvedStatus({ status: disabled }, "disabled"), true);
-    assert.equal(matchesResolvedStatus({ status: disabled }, "media"), true);
+    const recorded = status({ problems: [{ code }] });
+    assert.equal(recorded.label, label);
+    assert.equal(matchesResolvedStatus({ status: recorded }, "all"), true);
+    assert.equal(matchesResolvedStatus({ status: recorded }, "available"), false);
+    assert.equal(matchesResolvedStatus({ status: recorded }, "media"), true);
   }
 });
 
@@ -43,8 +42,8 @@ test("resolved sorting uses natural metadata, numeric status and exact ID tie-br
   const second = first + 1n;
   const songs = [
     { track_id: 3, artist: "Älva 10", title: "Song", status_order: 0 },
-    { track_id: second, artist: "alva 2", title: "Song", status_order: 6 },
-    { track_id: first, artist: "Alva 2", title: "Song", status_order: 6 },
+    { track_id: second, artist: "alva 2", title: "Song", status_order: status({ media_status: "missing" }).rank },
+    { track_id: first, artist: "Alva 2", title: "Song", status_order: status({ media_status: "missing" }).rank },
     { track_id: 4, artist: null, title: "Song", status_order: 2 },
   ];
   const sortIds = (key, direction) =>

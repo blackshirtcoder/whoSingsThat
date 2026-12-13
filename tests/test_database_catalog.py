@@ -86,7 +86,6 @@ def test_alembic_head_creates_versioned_catalog_schema(
         "metadata_status",
         "media_status",
         "problems",
-        "enabled",
     }
     assert database_inspector.get_pk_constraint("tracks")["constrained_columns"] == [
         "track_id"
@@ -102,7 +101,7 @@ def test_alembic_head_creates_versioned_catalog_schema(
     )} == {"uq_tracks_relative_path"}
     with engine.connect() as connection:
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-            "0008_playlist_inclusions"
+            "0009_remove_track_enabled"
         )
         create_statement = connection.scalar(
             text("SELECT sql FROM sqlite_master WHERE name = 'tracks'")
@@ -133,7 +132,6 @@ def test_imports_and_retrieves_complete_track_metadata(
     assert stored.metadata_status is MetadataStatus.COMPLETE
     assert stored.media_status is MediaStatus.VALID
     assert stored.problems == ()
-    assert stored.enabled is True
     assert stored.is_catalog_eligible is True
     assert get_track_by_id(engine, stored.track_id) == stored
     assert get_track_by_relative_path(engine, stored.relative_path) == stored
@@ -175,11 +173,10 @@ def test_stores_incomplete_metadata_and_invalid_media_without_fabricated_values(
     assert retrieved.duration_seconds is None
     assert retrieved.file_size_bytes is None
     assert retrieved.problems == problems
-    assert retrieved.enabled is False
     assert retrieved.is_catalog_eligible is False
 
 
-def test_incomplete_valid_record_starts_disabled(
+def test_valid_record_without_file_size_is_catalog_ineligible(
     migrated_database: tuple[Path, Engine],
 ) -> None:
     _, engine = migrated_database
@@ -197,7 +194,6 @@ def test_incomplete_valid_record_starts_disabled(
     (stored,) = import_tracks(engine, [metadata])
 
     assert stored.file_size_bytes is None
-    assert stored.enabled is False
     assert stored.is_catalog_eligible is False
 
 

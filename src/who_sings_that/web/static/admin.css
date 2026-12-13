@@ -499,7 +499,6 @@ html:has(#resolved-dialog[open]) { overflow: hidden; }
 .resolved-catalog-status[data-severity="error"] { color: #952632; }
 .resolved-catalog-status[data-severity="warning"] { color: #775009; }
 .resolved-catalog-status[data-severity="success"] { color: #23683e; }
-.resolved-catalog-status[data-severity="muted"] { color: var(--muted); }
 
 @media (min-width: 1000px) {
   #resolved-content .song-filters {

@@ -59,7 +59,8 @@ def _seed(database: Path) -> int:
             )
             for title in (_FIRST, _WIDE, _MISSING, _DAMAGED)
         ])
-        assert wide.track_id == first.track_id + 1 and first.track_id > _MAX_SAFE_ID and not wide.enabled
+        assert wide.track_id == first.track_id + 1 and first.track_id > _MAX_SAFE_ID
+        assert wide.media_status is MediaStatus.MISSING
         child = create_playlist_with_composition(engine, "Preview Leaf", track_ids=[first.track_id])
         create_playlist_with_composition(
             engine, "Preview Fixture", track_ids=[first.track_id, wide.track_id],
@@ -306,8 +307,14 @@ def check_admin_preview(
         expect(page.locator("#editor-workspace")).to_be_visible()
         _playing(player)
         page.locator("#playlist-description").fill("Saved while previewing")
-        page.locator("#save-playlist").click()
-        expect(page.locator("#playlist-management")).to_be_visible()
+        with page.expect_response(
+            lambda response: "/api/admin/playlists/" in response.url and response.request.method == "PUT",
+            timeout=15000,
+        ) as saved:
+            page.locator("#save-playlist").click()
+        assert saved.value.ok, saved.value.text()
+        assert saved.value.json()["playlist"]["description"] == "Saved while previewing"
+        expect(page.locator("#playlist-management")).to_be_visible(timeout=15000)
         _playing(player)
         page.locator("#edit-playlist").click()
         expect(page.locator("#editor-workspace")).to_be_visible()
