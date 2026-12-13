@@ -281,10 +281,11 @@ New catalog records receive database-generated integer `track_id` values. The
 SQLite implementation uses non-reusing autoincrement semantics: an ID belonging
 to a previously committed record is not assigned to a later record after the
 original is deleted. Track identity is independent of relative paths, metadata,
-and the recording fingerprint specified in Section 61.4. The release
-schema enforces unique relative paths. Sections 61.4 and 61.5 define the
-planned fingerprint constraint, path-first reconciliation, and preservation
-of track IDs, original UTC insertion timestamps, and playlist memberships.
+and the recording fingerprint specified in Section 61.4. The schema
+enforces unique relative paths, and Increment 2A enforces uniqueness of
+non-NULL fingerprints. Section 61.5 defines planned path-first reconciliation
+and preservation of track IDs, original UTC insertion timestamps, and
+playlist memberships.
 
 ## 8. `/admin`
 
@@ -5392,12 +5393,20 @@ administration implementation sequence.
 
 ### 61.1 Release baseline and design status
 
-Catalog Administration Increment 0 established the documentation baseline.
-Increment 1A assessed the track flag dependencies. Section 61.3 records
-the Increment 1B implementation. The other design sections describe planned
-maintenance behavior. Section 61.16 defines the implementation sequence and
-Section 61.17 lists deferred decisions. Section 60 records the accepted
-v0.2.0 playlist workflows.
+Catalog Administration Increments 0, 1, 2A, and 2B are complete and accepted.
+Sections 61.3, 61.4, and 61.6 record removal of the track flag, fingerprint
+uniqueness, and Catalog Problems persistence. Section 61.5 records the
+approved reconciliation engine design completed in Increment 3A.
+The engine remains unimplemented. Section 61.16 defines the implementation
+sequence and Section 61.17 lists deferred decisions. Section 60 records
+the accepted v0.2.0 playlist workflows.
+
+The Increment 3A starting checkout was clean on `master` at `ef72188`
+(Implement Catalog Problems persistence), matching `origin/master`.
+The application version is v0.2.0, administrative assets are v23, and
+the repository Alembic head is `0011_catalog_problems`. The recorded
+regression baseline is 902 passing Python tests and 114 passing JavaScript
+cases across 15 files. All three Firefox suites passed during Increment 1.
 
 At v0.2.0, `/admin` has one destination, **Playlists**, with stored catalog
 reads and independent administrative preview. Startup upgrades SQLite.
@@ -5417,10 +5426,10 @@ resolved-track data without a mutation endpoint. Administrative preview
 checked current file accessibility independently of the flag and stored
 diagnostics.
 
-The current recursive discovery helper sorts relative paths, does not follow
-directory symlinks, and uses `os.walk` without an error callback. Its default
-handling can omit an inaccessible subtree. That implementation needs review
-against the complete-traversal failure policy in Section 61.8 before reuse.
+The initial-import scanner uses `os.walk` without an error callback, which
+can omit an inaccessible subtree. Reconciliation Discovery must surface
+traversal failures and follow the enumeration, ordering, and filesystem
+boundary requirements in Section 61.5.
 
 The earlier idea of a rebuild that preserves track identities and playlists
 is superseded by the destructive rebuild in Section 61.15. Routine
@@ -5551,8 +5560,8 @@ its backups, and the actual music collection were untouched.
 
 Retain the database-generated integer `track_id` and its non-reusing SQLite
 autoincrement semantics. Track identity is independent of path, metadata, and
-fingerprint. Ordinary reconciliation preserves existing track IDs, original
-UTC insertion timestamps, and playlist memberships wherever possible.
+fingerprint. Reconciliation preserves existing track IDs, original UTC
+insertion timestamps, and playlist memberships.
 
 The recording fingerprint combines four stored values in order: artist,
 title, duration in seconds, and file size in bytes. Normalize artist and title
@@ -5620,81 +5629,324 @@ and existing HTTP and WebSocket payloads retain their existing behavior.
 
 ### 61.5 Reconcile Catalog
 
-#### Discovery
+#### Component boundaries and discrepancy handling
 
-Read the existing catalog and recursively examine the complete configured
-music library. Discover MP3s, extract metadata, inspect media, and compute
-fingerprints where possible. Keep all discovered relative paths in the
-temporary in-memory inventory, including files whose inspection fails or
-is incomplete. Discovery performs no persistent writes.
+The engine has three independently callable and testable components.
+Discovery reads the catalog and observes the physical collection, returning a
+Discovery Snapshot. Analysis consumes that snapshot and returns a
+Reconciliation Plan. Database Update validates and applies the plan atomically.
+Use explicit internal representations at each boundary.
 
-#### Analysis
+Analysis has no access to SQLite or the filesystem. Identical inputs yield
+identical results, and synthetic matching tests can supply snapshots without
+building databases or MP3 fixtures. Database Update executes the plan without
+making matching, admission, or conflict-resolution decisions of its own.
 
-Match catalog records to files by exact relative path first. Then consider
-remaining unmatched records and files using complete, valid fingerprints.
-Use the complete discovery inventory and proposed final catalog state for
-matching and conflict detection. Results must be independent of traversal
-order. Identify unchanged records, refreshes, relocations, healthy new
-recordings, missing files, duplicate physical files, ambiguous relocations,
-existing-record fingerprint conflicts, and metadata, accessibility, and media
-validity problems. Build a proposed catalog change set and a full replacement
-Catalog Problems collection in memory. Analysis performs no persistent writes.
+Reconcile safe, unambiguous discrepancies automatically. Examples include
+admitting healthy new recordings, relocating established tracks, updating
+recording information, and restoring missing or unhealthy tracks that have
+recovered. Catalog Problems represent outstanding issues requiring maintainer
+attention through assisted or external resolution. A successful run can
+correct many discrepancies and leave zero outstanding problems. The maintainer
+can address a subset of the problems and reconcile again to verify external
+changes.
 
-#### Database Update
+#### Discovery Snapshot
 
-Apply the change set, replace the previous Catalog Problems collection, and
-update the last-successful-maintenance timestamp in one SQLite transaction.
-Preserve unaffected catalog records and playlist memberships. Resolve
-unambiguous cases automatically. Record exceptional cases for later review
-and continue without interactive decisions. Unresolved problems can be
-the result of a successful operation.
+The immutable or effectively immutable snapshot holds two independent
+collections in memory.
 
-#### Matching and admission policies
+- Existing catalog records include track ID, relative path, artist, title,
+  duration, file size, recording fingerprint, metadata source and status,
+  media status, diagnostics, and original creation timestamp. Reuse existing
+  internal catalog representations where appropriate.
+- Physical recording observations include relative path, observed artist,
+  title, duration and file size, fingerprint when computable, metadata
+  source and status, media status, and diagnostics. They carry no catalog
+  identity or creation timestamp. Every enumerated eligible MP3 path
+  produces an observation, including unsuccessful inspections.
 
-1. **Exact relative path.** Refresh extracted artist, title, duration, file
-   size, fingerprint, metadata source, and diagnostic status as appropriate.
-   Keep track ID, insertion time, and playlist memberships. A fingerprint
-   change at the same path ordinarily preserves identity. Handle uniqueness
-   conflicts under the conflict policy below.
-2. **Unambiguous relocation.** If the original path is absent and exactly
-   one eligible unmatched file has the same complete, valid fingerprint,
-   update the reference and refresh applicable information. Keep identity,
-   insertion time, and memberships.
-3. **Healthy new recording.** Import a healthy recording with no
-   corresponding catalog identity, allocate a new ID and insertion
-   timestamp, and leave it out of playlists until the maintainer adds it.
-4. **Duplicate physical files.** When the established catalog path remains
-   present, keep it and report additional copies. When no copy has an
-   established catalog identity, import the alphabetically first relative
-   path using deterministic ordering and report the others. When an
-   existing path is absent and multiple eligible replacement paths match,
-   record an ambiguous relocation and leave the choice to the maintainer.
-   Include relevant paths. Leave all physical copies untouched.
-5. **Missing song.** If neither an exact-path match nor an unambiguous
-   fingerprint match establishes presence, keep the record, track ID,
-   metadata, last known path, fingerprint, insertion time, and playlist
-   memberships. Set media status to missing and record the problem. A later
-   reconciliation can restore healthy status if the file returns or is
-   unambiguously relocated.
-6. **Existing-record fingerprint conflict.** If distinct existing records
-   acquire the same observed fingerprint, preserve their identities and
-   memberships and withhold conflicting updates that would violate
-   uniqueness. Report the involved records, paths, and observed information
-   and distinguish the unresolved condition from healthy records whose
-   stored fingerprints accurately describe their files. Continue applying
-   unrelated changes. A maintainer chooses the survivor through the assisted
-   merge in Section 61.7. The handling of larger groups and representation
-   of observed versus stored metadata remain deferred.
-7. **Simultaneous path and fingerprint change.** Use no fuzzy or speculative
-   matching. The original record may remain missing and a healthy recording
-   may be imported independently. The maintainer can explicitly use general
-   song replacement to establish the intended relationship.
-8. **Invalid or inaccessible individual file.** For a new file with unusable
-   metadata, unreadable media, invalid MP3 data, or incomplete required
-   inspection, record a problem with the path and diagnostic without
-   creating a track. For an existing catalog record, preserve identity and
-   memberships and record unhealthy status and applicable diagnostics.
-   Later reconciliation can clear the problem after external correction.
+Discovery reports observations without establishing catalog relationships or
+deciding outcomes, and performs no persistent writes. The snapshot needs no
+playlist memberships, existing Catalog Problems, game history, or unrelated
+settings. Retaining both collections in memory suits the expected collection
+size. Disk-backed or streaming analysis is outside scope.
+
+#### Discovery enumeration and inspection
+
+Recursively enumerate the complete configured music root, accepting the MP3
+extension case-insensitively on ordinary regular files. Ignore other file
+extensions and special entries such as named pipes, sockets, and devices.
+Ignore all symbolic links beneath the root, including links to files or
+directories and broken links, without generating problems for them. The
+configured root itself may be a symlink to an explicitly selected directory.
+Treat hard-linked files as ordinary file entries and handle duplicates by
+fingerprint. Use ordinary traversal without special hard-link identity or
+filesystem-specific machinery.
+
+Retain the enumerated relative paths and sort them before sequential
+inspection. The retained list supplies the file count and the inspection
+inputs in one traversal. Compare paths component by component, ignoring case
+and accents and following the administrative collation conventions where
+practical. Use the original, unmodified relative path as the deterministic
+secondary key. Preserve
+its spelling, capitalization, and accents. The normalized key affects
+ordering alone. Exact path equality, stored paths, fingerprints, and recording
+identity use their own existing rules. Use the same ordering when selecting a
+representative among previously uncataloged recordings with equal fingerprints.
+
+Inspect every enumerated recording, including existing, new, and previously
+unhealthy files. Reuse existing metadata extraction and media inspection and
+preserve Section 6's filename and ID3 rules. Inspect local and network-mounted
+collections under the same policy. Cached timestamps, sizes, and previous
+inspection results never substitute for inspection. Initial inspection is
+sequential. Consider performance optimization later if measurements warrant it.
+A successfully enumerated empty root yields a valid snapshot with an empty
+physical collection and skips inspection.
+
+An individual inspection failure, including unreadable or corrupt media,
+unavailable duration, invalid metadata, or file disappearance after
+enumeration, yields an unsuccessful observation with the available facts and
+diagnostics. Continue inspecting other files. A missing, inaccessible, or
+non-directory root, an inaccessible or disappearing directory during traversal,
+an unexpected traversal failure, or failure to read the catalog is fatal.
+Surface traversal errors so an incomplete inventory cannot be interpreted as
+a smaller collection. Fatal Discovery failure discards the incomplete snapshot
+and prevents Analysis and Database Update.
+
+The maintainer is expected to leave the physical collection stable during the
+run. Discovery provides best-effort change detection. Compare size and
+modification timestamp before and after each inspection. Retry once on a
+detected change and retain an unsuccessful observation with a diagnostic if
+the file changes again. Preserve an unsuccessful observation for an
+enumerated file that disappears before or during inspection. A directory
+disappearance that makes traversal incomplete aborts Discovery. Files added
+after enumeration or changed after successful inspection may be picked up on
+a later run. Size and timestamp checks can miss changes that leave those
+values unchanged. The engine uses no transactional filesystem snapshot,
+collection locks, continuous monitoring, second traversal, persistent
+modification timestamps, or timestamp-based caching.
+
+#### Discovery callbacks
+
+Discovery accepts optional progress and cooperative cancellation callbacks
+independent of HTTP, browsers, and server infrastructure. Report two internal
+stages within the Discovery phase.
+
+- **Enumeration** reports the current relative directory and running number
+  of eligible MP3s discovered, with indeterminate progress.
+- **Inspection** reports the current relative directory, final enumerated
+  total, number examined, healthy and unhealthy counts, and progress as the
+  number examined divided by the enumerated total. Count an unsuccessful
+  inspection as examined and count each retried path once. The proportion
+  describes examination of the enumerated files. The operation controller
+  measures elapsed time, and the overall operation continues through
+  Analysis and Database Update.
+
+Check cancellation before reading the catalog, between enumeration
+operations, before inspecting each recording, before retrying an inconsistent
+inspection, and before returning the snapshot. Allow an inspection underway
+to finish. Cancellation is distinct from failure and discards incomplete
+observations. Only successful Discovery returns a complete snapshot.
+
+#### Analysis matching and existing records
+
+Establish all exact relative-path relationships before considering
+fingerprints. Then determine possible fingerprint relationships among
+remaining records and observations, classify unmatched entries, resolve
+and validate global final-state fingerprint ownership, and construct the plan
+and its problem collection. The implementation may arrange these passes
+differently if it preserves their behavior. A proposed match still requires
+final-state validation. Results depend on the whole collection and are
+independent of filesystem, database, and input iteration order.
+
+An exact-path observation stays associated with the established identity.
+For a healthy observation, leave identical stored fields untouched and update
+changed recording information, health, and diagnostics. Restore eligibility
+under the existing rules when a missing or unhealthy recording recovers.
+A different healthy recording at the established path can replace the stored
+recording information subject to the fingerprint policy below. Keep track ID,
+original creation timestamp, and playlist memberships.
+
+For unsuccessful inspection at an exact path, retain the coherent set of last
+known recording information and fingerprint. Update applicable health and
+diagnostic fields, report the appropriate Catalog Problems, and apply existing
+unhealthy-record eligibility rules. Keep the established identity and
+memberships. Observed partial information can appear in diagnostic or
+structured problem facts. A fingerprint must never combine partial observed
+components with retained stored components.
+
+After exact-path matching, compare each absent record's valid stored
+fingerprint with those of remaining healthy unmatched observations.
+
+- With no matching observation, keep the original path and recording
+  information, including the fingerprint. Set the media status to missing,
+  which makes the record ineligible. Report `MISSING_RECORDING` unless a
+  more specific approved diagnosis describes the absence.
+- With one matching observation, propose relocation to that path and
+  refresh recording information from the healthy observation. Count the
+  validated update as a relocation and produce no relocation problem.
+- With multiple matching observations, keep the original path and mark the
+  record missing. Report one `AMBIGUOUS_RELOCATION` naming the track and
+  all candidate paths. Reserve those candidates from new admission and
+  defer their ordinary duplicate reporting until resolution. This problem
+  replaces the ordinary missing problem for that ambiguity.
+
+All three cases preserve identity, original creation timestamp, and
+memberships. A NULL fingerprint cannot establish a relocation. Filename
+resemblance, artist or title similarity, and partial metadata cannot establish
+one either. When both path and fingerprint change, the original can remain
+missing while the healthy new recording is admitted independently. General
+song replacement can establish the intended relationship during maintenance.
+
+#### Final fingerprint ownership and conflicts
+
+Validate uniqueness against the proposed final catalog. Permit transfers,
+chains, and exchanges when the result is unique. For example, a record can
+acquire FP2 when the former FP2 owner successfully acquires FP3, and two
+established records can exchange fingerprints at their original paths.
+
+If an otherwise healthy exact-path update would create a genuine final-state
+conflict with another established track, reject the conflicting recording
+information changes. Keep the involved identities, memberships, and retained
+stored recording information and fingerprints. An established track that
+continues to own a fingerprint keeps it. When multiple established tracks
+compete for the same available fingerprint and none has a continuing claim,
+reject all their competing recording information updates. The
+alphabetical selection rule for new recordings gives no established track
+priority in these conflicts.
+
+A rejected update can retain a fingerprint that another proposed update
+expected to acquire. Propagate these dependencies to a deterministic,
+terminating result with unique final ownership. Report each connected
+conflict together in a `FINGERPRINT_CONFLICT` problem with the involved
+identities, paths, and relevant stored and observed facts. Continue with
+unrelated safe changes. Straightforward two-track cases with healthy
+corresponding files may qualify for future assistance under Section 61.7.
+Complicated interconnected cases initially require external resolution.
+
+Missing tracks retain their stored fingerprints. If a healthy exact-path
+update conflicts with such a fingerprint, reject the recording information
+update and mark the absent track missing under ordinary rules. Preserve both
+identities and memberships. The conflict encompasses both tracks and their
+circumstances and replaces the ordinary `MISSING_RECORDING` problem for
+the absence it describes. This variation initially requires external
+resolution. Future general deletion or song replacement can assist the
+maintainer through their own workflows.
+
+A rejected fingerprint update adds no catalog health status or
+conflict-specific gameplay exclusion. Existing eligibility remains in effect,
+including the ordinary rules for missing or unhealthy recordings. The
+maintainer accepts the occasional gameplay inconsistency that can arise from
+retained stale information. Outstanding problems alone never block game
+creation or gameplay.
+
+#### Admission of previously uncataloged recordings
+
+Finalize established-track ownership before making new admission decisions.
+A successfully relinquished fingerprint is available for new admission.
+A fingerprint retained after a rejected update is still owned. For example,
+if established A.mp3 changes from FP1 to FP2 and uncataloged B.mp3 has FP1,
+A.mp3 keeps its identity and memberships and B.mp3 can receive a new identity
+with FP1. Apply path precedence without inferring the maintainer's intentions
+from the rearrangement.
+
+Admit a healthy, unique, previously uncataloged recording with a new identity
+and creation timestamp and no initial playlist memberships. Reject unhealthy
+uncataloged recordings and report `INVALID_MEDIA`, `INVALID_METADATA`, or
+both as appropriate, with the physical path and no track identity.
+
+For each applicable duplicate fingerprint group, keep the established
+identity when one owns the fingerprint. Otherwise, if the fingerprint is
+available and several healthy uncataloged recordings compete, admit the
+first path under the approved Discovery ordering. In either case report the
+redundant paths together in one `DUPLICATE_RECORDING` problem for the group.
+Ambiguous relocation candidates remain reserved under the relocation policy.
+Leave all physical recordings untouched.
+
+#### Reconciliation Plan and result counts
+
+Analysis returns an immutable or effectively immutable plan with existing
+record updates, new record insertions, planned Catalog Problems, and summary
+statistics. An existing record update identifies the track and its complete
+intended final catalog information. Omit update instructions for unchanged
+tracks. The plan has no automatic deletion collection. Retain the original
+catalog snapshot or an equivalent complete precondition representation.
+
+Planned problems may reference established track IDs or proposed insertions
+by their relative paths. Database Update resolves insertion references using
+the identities SQLite actually assigns. Analysis never predicts, allocates,
+or reserves IDs.
+
+Each existing track is counted exactly once as **Unchanged**, **Updated**, or
+**Relocated**. Updated covers recording information, health, or diagnostic
+changes at the existing path. Relocated covers successful path changes
+including any accompanying field changes. Also count newly cataloged
+recordings, final total catalog records, physical recordings examined, and
+total outstanding Catalog Problems with counts by classification. Problem
+counts are independent of track categories. Field-specific counts, separate
+missing or recovered track counts, and resolved-problem counts are outside
+the summary. Analysis does not compare old and new problem collections.
+The proposed counts become a successful result only after commit. Elapsed
+time comes from orchestration.
+
+#### Database Update preconditions and transaction
+
+Acquire an appropriate write transaction before comparing the current catalog
+with the original snapshot. Require the same complete set of records and
+equivalence of IDs, relative paths, artist, title, duration, file size,
+fingerprint, metadata source and status, media status, diagnostics, and
+original creation timestamps. Playlist memberships, composite inclusions,
+game history, previous problems, and unrelated configuration are outside
+this comparison. Reject stale plans without automatic retry or
+reinterpretation. Use the stored field comparison without introducing
+persistent revision counters or modification timestamps. Database Update
+performs no physical reinspection.
+
+Preserve the following transaction ordering dependencies.
+
+1. Acquire the write transaction and validate the original catalog state.
+2. Temporarily clear to SQL NULL only the changing fingerprints that need
+   release for final reassignment under the uniqueness constraint.
+3. Apply the planned existing record updates.
+4. Insert the admitted records and obtain their assigned identities.
+5. Resolve new-record problem references and replace the entire Catalog
+   Problems collection.
+6. Update the successful reconciliation timestamp in UTC and commit.
+
+No external observer may see temporary fingerprint releases. Preserve
+existing track IDs, original creation timestamps, playlist memberships,
+composite inclusions, history, unrelated configuration, and identity sequence
+invariants. Reconciliation never automatically deletes an existing record.
+Avoid unnecessary writes to unchanged tracks. Even an unchanged successful
+run replaces the problems and updates the timestamp.
+
+Any failure before commit rolls back the whole plan. An unexpected database
+constraint violation is an operation failure. Applying only the writes
+that succeeded is prohibited.
+
+#### Synchronous orchestration
+
+Provide one public synchronous entry point taking database access, the
+configured root, and optional progress and cancellation callbacks. Define
+project-appropriate concrete signatures during implementation. Coordinate
+Discovery, Analysis, the final cancellation check immediately before
+Database Update, atomic application, and result reporting. Distinguish
+successful, canceled, and failed outcomes. Success may include outstanding
+Catalog Problems. Canceled and failed operations commit no reconciliation
+changes.
+
+Analysis supports cooperative cancellation and lightweight progress. Its
+progress may remain indeterminate without estimating internal pass effort.
+Once Database Update begins, cancellation is unavailable and the operation
+proceeds to commit or complete rollback.
+
+The engine is synchronous and independent of the web application.
+Increment 3 contains no worker threads, asynchronous tasks, global operation
+state, HTTP endpoints, or browser-facing infrastructure. Increment 4
+provides the server-managed operation controller, maintenance exclusion,
+game-state restrictions, progress state, and cancellation coordination
+under Sections 61.8 and 61.9.
 
 ### 61.6 Catalog Problems persistence and lifecycle
 
@@ -5710,12 +5962,13 @@ associations, and resolution data directly without parsing the diagnostic.
 | `MISSING_RECORDING` | `missing_recording` | External |
 | `DUPLICATE_RECORDING` | `duplicate_recording` | External |
 | `AMBIGUOUS_RELOCATION` | `ambiguous_relocation` | Assisted |
-| `FINGERPRINT_CONFLICT` | `fingerprint_conflict` | Assisted |
+| `FINGERPRINT_CONFLICT` | `fingerprint_conflict` | Assisted where eligible, otherwise external |
 | `INVALID_MEDIA` | `invalid_media` | External |
 | `INVALID_METADATA` | `invalid_metadata` | External |
 
 Future resolution logic derives available assistance from the type and
-structured data. Particular cases may still require external correction.
+structured data. Sections 61.5 and 61.7 describe which fingerprint conflicts
+may qualify for assistance and which initially require external resolution.
 General catalog record deletion and song replacement have their own
 workflows. Increment 2B supplies the data storage for these later features.
 
@@ -5843,9 +6096,13 @@ completed-game history.
 
 #### Merge a recording-fingerprint conflict
 
-Show the songs, physical paths, and useful playlist membership information.
-Keep internal track IDs out of ordinary display. In a two-record conflict,
-provide one descriptive action button per possible survivor and **Cancel**.
+Offer specialized assistance for eligible straightforward two-record
+conflicts involving healthy corresponding physical files. Conflicts involving
+missing recordings or complicated dependent groups initially require external
+resolution. Show the songs, physical paths, and useful playlist membership
+information. Keep internal track IDs out of ordinary display. Provide one
+descriptive **Keep Record A** or **Keep Record B** action per possible
+survivor, labeled for the songs involved, and **Cancel**.
 Choosing an action directly confirms which record to keep. A separate radio
 selection and generic Merge button are unnecessary. Atomically transfer
 direct memberships, deduplicate associations, delete the redundant record,
@@ -5870,21 +6127,25 @@ repair tools are outside scope.
 
 ### 61.8 Operational failures and cancellation
 
-An unreadable individual MP3 is a catalog problem. An inaccessible directory
-or another error preventing reliable, complete traversal is an operational
-failure. Abort the entire operation and present a standard semantic ERROR
-dialog with useful diagnostic information.
-Preserve the catalog, playlists, Catalog Problems collection, and
-last-successful-maintenance timestamp. Operational failure diagnostics stay
-out of the persistent problems collection.
+Discovery distinguishes unsuccessful individual MP3 observations from fatal
+operational failures under Section 61.5. Analysis determines which individual
+observations produce Catalog Problems. Abort on operational failure and
+preserve the catalog, playlists, current problems, and maintenance timestamp.
+Present a standard semantic ERROR dialog with useful diagnostics once the
+administrative UI is available. Operational diagnostics stay outside the
+persistent problem collection.
 
-Accept cancellation during Discovery and Analysis. The server establishes
-the authoritative boundary between accepting cancellation and beginning
-the Database Update transaction. Once the transaction starts, cancellation
-is unavailable. Successful cancellation leaves persistent data untouched.
-Transaction failure rolls back all changes.
+The engine accepts cooperative cancellation during Discovery and Analysis
+and checks again immediately before entering Database Update. Once that
+phase begins, cancellation is unavailable. Successful cancellation leaves
+persistent data untouched and transaction failure rolls back all changes.
+Increment 4 coordinates server-side cancellation requests with the engine's
+authoritative transition into Database Update.
 
 ### 61.9 Server ownership and gameplay coordination
+
+Increment 4 implements server-side maintenance coordination around the
+synchronous engine in Section 61.5.
 
 Keep catalog browsing, searching, Song Details, Catalog Problems inspection,
 and independent administrative song preview available throughout the game
@@ -5986,9 +6247,13 @@ color alone. Put the phase name and a short description below each circle.
 | Analysis | Identify changes and catalog problems. |
 | Database Update | Apply changes in one transaction. |
 
-Show the current activity, indeterminate progress, MP3s examined, elapsed
-time, and the current directory during Discovery. Avoid a preliminary
-traversal solely for progress measurement and omit estimated percentages.
+Show elapsed time measured by the operation controller. During Discovery
+enumeration, show the current relative directory, running MP3 count, and
+indeterminate progress. During inspection, show the current relative
+directory, enumerated total, examined count, and healthy and unhealthy
+counts. Show the proportion examined as inspection progress. Both stages
+use the same enumeration, and the dialog presents them within the single
+Discovery phase. Analysis may use indeterminate progress.
 
 Provide distinct **Close** and **Cancel** controls. Close dismisses the
 dialog and leaves the server operation running. Cancel requests cancellation.
@@ -6000,11 +6265,11 @@ across administrative tabs. Show in-progress status and a gold
 **View Progress…** action in Songs to reopen the dialog.
 
 On success, refresh the committed information and show a standard SUCCESS
-summary. For reconciliation, report applicable counts for physical MP3s
-examined, new songs added, existing songs updated, relocations, unchanged
-songs, total catalog songs, and outstanding problems by type, along with
-elapsed time. Rebuild uses the same presentation with appropriate statistics.
-Precise count semantics are deferred. When problems remain, add a semantic
+summary. For reconciliation, use the committed counts in Section 61.5
+for physical MP3s examined, new songs added, existing tracks unchanged,
+updated or relocated, final catalog size, and outstanding problems in total
+and by classification. Include elapsed time. Rebuild uses the same
+presentation with appropriate statistics. When problems remain, add a semantic
 WARNING section with their number and classification. **Close** returns to
 the refreshed Songs workspace. **View Problems** is the explicit navigation
 action. When no problems remain, say so and omit that action. Persist the
@@ -6084,10 +6349,10 @@ as specified above. Both procedures leave all physical music files intact.
 
 | Increment | Scope |
 | --- | --- |
-| 0 | Documentation baseline |
+| 0 | Documentation baseline. Complete and accepted. |
 | 1 | Read-only dependency assessment (1A) and removal of manual song enable/disable functionality (1B). Complete and physically accepted on December 12, 2026. |
 | 2 | Fingerprint uniqueness and Catalog Problems persistence. Both increments complete and accepted on December 13, 2026. |
-| 3 | Catalog Reconciliation Engine. Next implementation increment, currently unstarted. |
+| 3 | Catalog Reconciliation Engine. Incomplete. Increment 3A is complete and 3B through 3G are unstarted. |
 | 4 | Server-managed maintenance operations, progress, cancellation, and gameplay exclusion |
 | 5 | Catalog Songs workspace and Song Details dialog |
 | 6 | Reconciliation controls, progress dialog, and results dialog |
@@ -6115,6 +6380,24 @@ for v0.3.0. The developer scoring parameters remain maintainer settings
 under Section 34.1. Player-facing button harmonization, final sound asset
 replacement, release documentation, stabilization, and v1.0.0 production
 acceptance remain deferred requirements.
+
+#### Increment 3 delivery sequence
+
+| Subincrement | Scope | Status |
+| --- | --- | --- |
+| 3A | Record and reconcile the approved detailed engine design in PROJECT.md. | Documentation complete |
+| 3B | Implement the Discovery Snapshot representations, catalog snapshot retrieval, enumeration, deterministic path ordering, inspection, failure handling, and Discovery callbacks. | Unstarted |
+| 3C | Implement pure analysis foundations for exact paths, unchanged and updated tracks, unhealthy observations, missing tracks, fingerprint relocations, and ambiguous relocations. Identify behavior that depends on global fingerprint ownership in 3D. | Unstarted |
+| 3D | Complete pure analysis with final-state ownership, safe transfers, chains and exchanges, established identity conflicts and dependencies, missing-record conflicts, competing established tracks, new admission and duplicate selection, final problem generation, the plan, and summary statistics. | Unstarted |
+| 3E | Implement atomic Database Update with stale-plan validation, fingerprint release and reassignment, updates and insertions, problem reference resolution and replacement, and the maintenance timestamp. | Unstarted |
+| 3F | Implement the synchronous entry point, phase reporting, progress callbacks, cooperative cancellation and its final boundary, and distinct outcomes. | Unstarted |
+| 3G | Perform integrated regression verification and operator acceptance of Increment 3. | Unstarted |
+
+Verify and commit each implementation subincrement independently before
+proceeding where practical. Use controlled isolated databases and synthetic
+physical recording fixtures for integrated verification as appropriate.
+Any later exercise against the regular development catalog and actual music
+collection requires explicit authorization.
 
 #### Increment 2A progress
 
@@ -6230,8 +6513,8 @@ synthetic fixtures.
 
 All four phases passed on December 13, 2026. The operator identified no
 defects. Increment 2B is complete and accepted. Increment 2 as a whole is
-complete, including both Increment 2A and Increment 2B. Increment 3,
-Catalog Reconciliation Engine, is next and remains unstarted.
+complete, including both Increment 2A and Increment 2B. At acceptance,
+Catalog Reconciliation Engine was the next increment and remained unstarted.
 
 - **PA1 — Migration and initialization.** An isolated snapshot of the actual
   development database upgraded from `0010_track_fingerprints` to
@@ -6287,24 +6570,52 @@ scope. The operator verified removal of the temporary acceptance kit at
 `/tmp/wst-increment-2b-acceptance.WWQrkA`. The regular development database,
 its backups, and the actual music collection were untouched.
 
+#### Development database upgrade after Increment 2 acceptance
+
+On December 13, 2026, the regular development database
+`wst-development.sqlite3` was upgraded separately from the isolated
+acceptance exercises. It advanced from `0007_scoring_configuration` through
+`0008_playlist_inclusions`, `0009_remove_track_enabled`,
+`0010_track_fingerprints`, and `0011_catalog_problems`. All four migrations
+and subsequent verification passed. The database now matches the repository
+Alembic head.
+
+Verification recorded 4,101 catalog records with 4,101 valid distinct
+fingerprints, zero invalid fingerprints, and zero duplicate fingerprint
+groups. The database contained three playlists, 128 direct playlist
+memberships, zero composite playlist inclusions, 21 completed games with
+their associated historical records, and a track identity sequence of 4,101.
+The Catalog Problems and association tables were empty. The initialized
+catalog maintenance singleton had a NULL reconciliation timestamp.
+
+Original catalog fields, identities, timestamps, diagnostics, playlist data,
+historical hashes, and configuration were preserved, accounting for intended
+schema changes. SQLite integrity and foreign-key checks passed. No physical
+music files were modified.
+
+The retained backup is
+`wst-development.sqlite3.before-catalog-problems-20261213-110739.bak`.
+
+| Database copy | SHA-256 |
+| --- | --- |
+| Pre-upgrade database and retained backup | `8902d41bdf783238507c68ecdb5c6ff05d6354ef37564ea369f8b27cc3dd7574` |
+| Post-upgrade database | `6ba7f315483274cd00518e69ceeb6e05bcfb423864d94419982732deebcd19e5` |
+
 ### 61.17 Deferred implementation decisions
 
 - **Catalog read contracts.** Define catalog status and how existing per-track
   diagnostics feed the future read contracts.
-- **Reconciliation and resolution.** Specify deterministic path collation,
-  traversal and file-change handling, and how to preserve containment.
-  Work through final-state conflicts such as a newly observed fingerprint
-  colliding with one retained by a missing record. Define larger conflict
-  groups, storage and display of observed versus stored information, how
-  overlapping diagnoses appear in the problem collection, and stale-resolution
-  and action-specific confirmation checks. Preserve the agreed identity,
-  uniqueness, and atomicity policies in these cases.
+- **Engine implementation and assisted resolution.** Define concrete Python
+  signatures, internal types, and module layout during implementation of
+  Section 61.5. Define problem-specific resolution data and display details,
+  stale-resolution checks, and action-specific confirmations during the
+  relevant subincrements.
 - **Operation coordination and presentation.** Define status and terminal
   result contracts, operation identity, polling or other delivery,
   stale-response protection, cancellation synchronization, game creation
   exclusion, and concurrency with playlist edits. Define how rebuild
   confirmation and export stay consistent with the data subject to
-  destruction. Finalize count semantics and copy-icon artwork.
+  destruction. Finalize rebuild-specific counts and copy-icon artwork.
 - **Portable playlist import/export.** Define the UI, JSON schema and format
   validation, matching normalization details, existing-name conflicts,
   inclusion dependency handling and cycle prevention, unresolved-match
