@@ -2,6 +2,7 @@
 
 from os import PathLike
 from pathlib import Path
+from typing import BinaryIO
 
 from mutagen import MutagenError
 from mutagen.id3 import ID3, ID3NoHeaderError
@@ -49,24 +50,11 @@ def extract_track_metadata(
     root = Path(music_root)
     relative = _validated_relative_path(relative_path)
     absolute_path = root / relative
-    problems: list[CatalogProblem] = []
-
-    filename_metadata = parse_filename_metadata(relative.name)
-    artist: str | None = None
-    title: str | None = None
-    metadata_source = MetadataSource.UNAVAILABLE
-    if filename_metadata is not None:
-        artist, title = filename_metadata
-        metadata_source = MetadataSource.FILENAME
-
     try:
         file_size_bytes = absolute_path.stat().st_size
     except FileNotFoundError:
         return _unavailable_file_result(
             relative,
-            artist,
-            title,
-            metadata_source,
             MediaStatus.MISSING,
             CatalogProblemCode.FILE_MISSING,
             "file disappeared before it could be inspected",
@@ -74,16 +62,29 @@ def extract_track_metadata(
     except OSError as error:
         return _unavailable_file_result(
             relative,
-            artist,
-            title,
-            metadata_source,
             MediaStatus.UNREADABLE,
             CatalogProblemCode.FILE_UNREADABLE,
             f"file attributes could not be read ({type(error).__name__})",
         )
 
+    return _inspect_track_metadata(absolute_path, relative, file_size_bytes)
+
+
+def _inspect_track_metadata(
+    source: Path | BinaryIO,
+    relative: Path,
+    file_size_bytes: int,
+) -> TrackMetadata:
+    """Inspect a path or freshly opened stream with an already observed size."""
+    problems: list[CatalogProblem] = []
+    filename_metadata = parse_filename_metadata(relative.name)
+    artist, title = filename_metadata or (None, None)
+    metadata_source = (
+        MetadataSource.FILENAME if filename_metadata else MetadataSource.UNAVAILABLE
+    )
+
     if filename_metadata is None:
-        artist, title, id3_problem = _read_id3_metadata(absolute_path)
+        artist, title, id3_problem = _read_id3_metadata(source)
         if artist is not None or title is not None:
             metadata_source = MetadataSource.ID3
         if id3_problem is not None:
@@ -103,7 +104,9 @@ def extract_track_metadata(
         )
 
     try:
-        duration_seconds = float(MP3(absolute_path).info.length)
+        if not isinstance(source, Path):
+            source.seek(0)
+        duration_seconds = float(MP3(source).info.length)
         media_status = MediaStatus.VALID
     except FileNotFoundError:
         duration_seconds = None
@@ -113,15 +116,6 @@ def extract_track_metadata(
             CatalogProblem(
                 CatalogProblemCode.FILE_MISSING,
                 "file disappeared during MP3 inspection",
-            )
-        )
-    except PermissionError as error:
-        duration_seconds = None
-        media_status = MediaStatus.UNREADABLE
-        problems.append(
-            CatalogProblem(
-                CatalogProblemCode.FILE_UNREADABLE,
-                f"MP3 data could not be read ({type(error).__name__})",
             )
         )
     except OSError as error:
@@ -157,10 +151,10 @@ def extract_track_metadata(
 
 
 def _read_id3_metadata(
-    path: Path,
+    source: Path | BinaryIO,
 ) -> tuple[str | None, str | None, CatalogProblem | None]:
     try:
-        tags = ID3(path)
+        tags = ID3(source)
     except ID3NoHeaderError:
         return None, None, None
     except FileNotFoundError:
@@ -212,20 +206,17 @@ def _validated_relative_path(relative_path: str | PathLike[str]) -> Path:
 
 def _unavailable_file_result(
     relative_path: Path,
-    artist: str | None,
-    title: str | None,
-    metadata_source: MetadataSource,
     media_status: MediaStatus,
     problem_code: CatalogProblemCode,
     problem_message: str,
 ) -> TrackMetadata:
-    metadata_status = (
-        MetadataStatus.COMPLETE
-        if _usable_text(artist) and _usable_text(title)
-        else MetadataStatus.NEEDS_REVIEW
+    filename_metadata = parse_filename_metadata(relative_path.name)
+    artist, title = filename_metadata or (None, None)
+    metadata_source = (
+        MetadataSource.FILENAME if filename_metadata else MetadataSource.UNAVAILABLE
     )
     problems = [CatalogProblem(problem_code, problem_message)]
-    if metadata_status is MetadataStatus.NEEDS_REVIEW:
+    if filename_metadata is None:
         problems.append(
             CatalogProblem(
                 CatalogProblemCode.METADATA_MISSING,
@@ -240,7 +231,11 @@ def _unavailable_file_result(
         duration_seconds=None,
         file_size_bytes=None,
         metadata_source=metadata_source,
-        metadata_status=metadata_status,
+        metadata_status=(
+            MetadataStatus.COMPLETE
+            if filename_metadata
+            else MetadataStatus.NEEDS_REVIEW
+        ),
         media_status=media_status,
         problems=tuple(problems),
     )

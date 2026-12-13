@@ -5397,8 +5397,8 @@ Catalog Administration Increments 0, 1, 2A, and 2B are complete and accepted.
 Sections 61.3, 61.4, and 61.6 record removal of the track flag, fingerprint
 uniqueness, and Catalog Problems persistence. Section 61.5 records the
 approved reconciliation engine design completed in Increment 3A.
-The engine remains unimplemented. Section 61.16 defines the implementation
-sequence and Section 61.17 lists deferred decisions. Section 60 records
+Discovery is implemented in Increment 3B. Section 61.16 tracks implementation
+and acceptance, and Section 61.17 lists deferred decisions. Section 60 records
 the accepted v0.2.0 playlist workflows.
 
 The Increment 3A starting checkout was clean on `master` at `ef72188`
@@ -5748,6 +5748,82 @@ operations, before inspecting each recording, before retrying an inconsistent
 inspection, and before returning the snapshot. Allow an inspection underway
 to finish. Cancellation is distinct from failure and discards incomplete
 observations. Only successful Discovery returns a complete snapshot.
+
+#### Discovery implementation (Increment 3B)
+
+`who_sings_that.catalog.reconciliation_discovery` owns the synchronous Python
+entry point `discover_catalog(engine, music_root, *, on_progress=None,
+is_cancelled=None)`, the snapshot, observations, and progress types. The caller
+supplies the SQLAlchemy engine for the existing catalog and owns the returned
+`DiscoverySnapshot`. It contains two tuples of frozen value objects with
+frozen diagnostic entries.
+`existing_tracks` reuses `StoredTrack` and preserves all stored catalog fields,
+including wide IDs, original UTC creation timestamps, statuses, and NULL
+fingerprints. The existing `list_tracks()` uses one SELECT of the tracks table,
+converts the records in stored relative-path order, and closes its private
+session before enumeration. Discovery works with a read-only SQLite
+connection. `observations` contains `RecordingObservation` values in inspection
+order. Each has the observed fields, a portable relative path, diagnostics,
+and a computed fingerprint when available. Observations carry neither IDs
+nor creation timestamps.
+
+Discovery resolves the configured root once, accepting an explicitly
+selected directory symlink. A single iterative `os.scandir()` traversal
+checks entry types with no symlink following and retains regular MP3 paths.
+It compares directory identity when found in the parent, before opening
+for enumeration, and after scanning. Filesystem errors during
+root resolution, entry classification, or traversal abort the inventory.
+The stored path uses the original spelling and POSIX separators. The reusable
+`reconciliation_path_sort_key()` splits that path on `/` and compares the
+component tuple by Unicode code point. Each component undergoes NFD,
+`casefold()`, NFD again, and removal of all Unicode mark-category characters.
+This follows the administrative case and accent conventions without depending
+on browser or host collation. A complete normalized tie compares the
+original path by code point. Normalization applies only to ordering.
+
+Inspection checks the ancestors and the file with `lstat()`, opens the
+recording read-only, and uses the shared filename, ID3, and Mutagen inspection
+core with the observed size. The inspector accepts the opened stream and
+rewinds it before structural inspection. The legacy `extract_track_metadata()`
+and `scan_music_library()` entry points retain their behavior and the legacy
+scanner retains its traversal. Discovery compares the pre- and post-inspection
+byte size and nanosecond modification timestamp. A mismatch triggers one
+retry after checking cancellation. The observation uses facts from the final
+attempt, including the size measured at the start of that attempt when
+available. A second change is recorded with `FILE_UNREADABLE` and a diagnostic
+explaining the change. A failed post-inspection check preserves observed
+facts and records `FILE_MISSING` or `FILE_UNREADABLE` as appropriate.
+
+An observation is healthy when metadata is complete and Discovery's media
+status is valid, which requires a positive finite duration, positive size,
+and successful consistency checks. The existing health statuses and
+inspection diagnostic codes are reused. The version 1 fingerprint helper
+runs on the available components independently of health, so a failed
+observation may still have a fingerprint and an extremely short positive
+duration may be healthy while rounding to zero fingerprint milliseconds.
+There is one observation per enumerated path, including failed inspections.
+Detection is best effort. Checks can miss changes that preserve both size
+and timestamp, races between path checks and opening, and changes after
+inspection. The maintainer must keep the collection stable.
+
+The optional synchronous progress callback receives frozen
+`EnumerationProgress` and `InspectionProgress` values with a distinct
+`stage`. Both use `.` for the root relative directory. Enumeration has
+`fraction=None` and emits the initial count, directory and count updates,
+and a terminal update with `complete=True`. A nonempty inventory then
+emits an inspection entry at zero examined and one update per completed
+observation. Inspection fractions use `examined / enumerated`, even for
+unhealthy observations, and reach 1 for a completed nonempty inventory.
+An empty inventory finishes after Enumeration.
+
+A true result from the optional synchronous `is_cancelled()` check raises
+`DiscoveryCancelled`. Discovery checks it before catalog access, throughout
+enumeration, before each inspection and retry, and before returning.
+An in-flight inspection is allowed to finish. Incomplete catalog reads
+or inventories raise `DiscoveryError` with the underlying error as the
+cause when available. Unexpected defects and callback exceptions propagate.
+Successful calls alone return a complete snapshot. Discovery neither writes
+persistent state nor makes reconciliation decisions.
 
 #### Analysis matching and existing records
 
@@ -6352,7 +6428,7 @@ as specified above. Both procedures leave all physical music files intact.
 | 0 | Documentation baseline. Complete and accepted. |
 | 1 | Read-only dependency assessment (1A) and removal of manual song enable/disable functionality (1B). Complete and physically accepted on December 12, 2026. |
 | 2 | Fingerprint uniqueness and Catalog Problems persistence. Both increments complete and accepted on December 13, 2026. |
-| 3 | Catalog Reconciliation Engine. Incomplete. Increment 3A is complete and 3B through 3G are unstarted. |
+| 3 | Catalog Reconciliation Engine. Incomplete. Increment 3A is complete, 3B is complete and operator accepted, and 3C through 3G are unstarted. |
 | 4 | Server-managed maintenance operations, progress, cancellation, and gameplay exclusion |
 | 5 | Catalog Songs workspace and Song Details dialog |
 | 6 | Reconciliation controls, progress dialog, and results dialog |
@@ -6386,7 +6462,7 @@ acceptance remain deferred requirements.
 | Subincrement | Scope | Status |
 | --- | --- | --- |
 | 3A | Record and reconcile the approved detailed engine design in PROJECT.md. | Documentation complete |
-| 3B | Implement the Discovery Snapshot representations, catalog snapshot retrieval, enumeration, deterministic path ordering, inspection, failure handling, and Discovery callbacks. | Unstarted |
+| 3B | Implement the Discovery Snapshot representations, catalog snapshot retrieval, enumeration, deterministic path ordering, inspection, failure handling, and Discovery callbacks. | Complete and operator accepted on December 13, 2026. |
 | 3C | Implement pure analysis foundations for exact paths, unchanged and updated tracks, unhealthy observations, missing tracks, fingerprint relocations, and ambiguous relocations. Identify behavior that depends on global fingerprint ownership in 3D. | Unstarted |
 | 3D | Complete pure analysis with final-state ownership, safe transfers, chains and exchanges, established identity conflicts and dependencies, missing-record conflicts, competing established tracks, new admission and duplicate selection, final problem generation, the plan, and summary statistics. | Unstarted |
 | 3E | Implement atomic Database Update with stale-plan validation, fingerprint release and reassignment, updates and insertions, problem reference resolution and replacement, and the maintenance timestamp. | Unstarted |
@@ -6601,13 +6677,103 @@ The retained backup is
 | Pre-upgrade database and retained backup | `8902d41bdf783238507c68ecdb5c6ff05d6354ef37564ea369f8b27cc3dd7574` |
 | Post-upgrade database | `6ba7f315483274cd00518e69ceeb6e05bcfb423864d94419982732deebcd19e5` |
 
+#### Increment 3B implementation and acceptance
+
+The clean starting checkout was `master` at `6a5a0b1`, matching the local
+`origin/master` ref. The committed baseline passed all 902 Python tests.
+Section 61.5 records the implemented contracts. The focused Discovery and
+legacy scanner and metadata run passed 55 tests, including 36 new cases.
+Coverage includes a read-only connection, detached records and diagnostics,
+wide identities, unchanged database bytes, strict inventory and path
+ordering, synthetic MP3 and ID3 inspection, injected failures, retries,
+progress counts, and cancellation at each boundary. The full Python suite
+passed 938 tests. An earlier run hit a SQLAlchemy listener-removal race in
+the existing WebSocket regression. The affected case passed in isolation
+and in the full rerun. Ruff lint, Python
+formatting checks for the three changed Python files, and Git whitespace
+checks passed. JavaScript and Firefox regressions retain their previous
+results.
+
+All three operator acceptance phases passed on December 13, 2026. The
+operator identified no defects. Increment 3B is complete and accepted.
+Increment 3 remains incomplete. Increments 3C through 3G are unstarted.
+
+**PA1 — Controlled successful Discovery.** Discovery retained all four
+stored catalog records and returned five observations for five eligible
+physical recordings, with four healthy and one unhealthy. Inspection
+followed the exact expected deterministic order. Separate hard-linked paths
+had identical fingerprints. Discovery ignored symbolic links and non-MP3
+entries, extracted metadata from filenames, and fell back to ID3 when
+needed. Observations carried no catalog identities. The stored unhealthy
+record and the corresponding physical observation retained independent
+recording information. Enumeration completed before Inspection began.
+Inspection reached 100% with correct examined, healthy, and unhealthy
+counts. The database and physical fixtures remained unchanged.
+
+**PA2 — Cancellation and operational failures.** All four exercises passed.
+
+- **PA2.1.** Enumeration canceled after one eligible entry, before Inspection.
+- **PA2.2.** Inspection canceled after two of five recordings, at 40%.
+- **PA2.3.** A nonexistent music root raised `DiscoveryError` before reporting
+  completed Enumeration or beginning Inspection.
+- **PA2.4.** A valid empty music root returned all four stored records, zero
+  observations, and Enumeration-only progress.
+
+Both cancellation exercises raised `DiscoveryCancelled` without returning a
+completed snapshot. The database and physical fixtures remained unchanged
+throughout.
+
+**PA3 — Actual local music collection.** The production Discovery entry
+point examined `/home/chubbard/Music` using an isolated read-only copy of the
+development database at Alembic revision `0011_catalog_problems`.
+
+| Measurement | Result |
+| --- | ---: |
+| Existing catalog records | 4,101 |
+| Enumerated physical recordings | 4,101 |
+| Observations returned | 4,101 |
+| Healthy observations | 4,101 |
+| Unhealthy observations | 0 |
+| Catalog read plus startup | 0.069 s |
+| Enumeration and sorting | 0.127 s |
+| Recording inspection | 9.906 s |
+| Total Discovery elapsed time | 10.103 s |
+| Average inspection throughput | 414.00 recordings/s |
+| Peak process RSS through Discovery return | 77.80 MiB |
+
+Timings used a monotonic clock and production progress callback boundaries.
+Stage times include in-stage progress work. Peak RSS measures the whole
+process through Discovery return, including the interpreter and dependencies.
+Inspection progress advanced consistently and reached 100%. All snapshot
+completeness, exact path uniqueness, deterministic ordering, and progress
+accounting assertions passed.
+
+The isolated database SHA-256 matched before and after Discovery:
+`d07064ce4ffbe76caf3917fef6554195a22bea424368c0ba0b4f4f04495f765a`.
+Database bytes remained unchanged, with no persistent reconciliation writes
+or SQLite sidecar files. The regular development database, retained backups,
+and physical music collection remained unchanged.
+
+The measured local performance supports retaining sequential inspection and
+the in-memory Discovery Snapshot. Enumeration and sorting accounted for
+approximately 1.3% of total Discovery elapsed time. These measurements give
+no reason to parallelize inspection or pursue other performance optimization.
+Filesystem cache conditions were uncontrolled. Measure network-mounted
+collections separately before drawing throughput conclusions for them.
+The equal catalog and observation counts describe inventory size.
+Recording correspondence and reconciliation correctness remain responsibilities
+of the subsequent Analysis increments.
+
+The temporary acceptance kit at `/tmp/wst-increment-3b-acceptance.EUIBSh`
+remains pending operator cleanup.
+
 ### 61.17 Deferred implementation decisions
 
 - **Catalog read contracts.** Define catalog status and how existing per-track
   diagnostics feed the future read contracts.
 - **Engine implementation and assisted resolution.** Define concrete Python
-  signatures, internal types, and module layout during implementation of
-  Section 61.5. Define problem-specific resolution data and display details,
+  signatures, internal types, and module layout for Analysis, Database Update,
+  and orchestration during implementation of Section 61.5. Define problem-specific resolution data and display details,
   stale-resolution checks, and action-specific confirmations during the
   relevant subincrements.
 - **Operation coordination and presentation.** Define status and terminal
