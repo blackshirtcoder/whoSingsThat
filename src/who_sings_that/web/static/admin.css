@@ -684,3 +684,122 @@ body:has(#catalog-workspace:not([hidden])) > main,
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+
+/* Catalog Problems */
+.admin-header nav { flex-wrap: wrap; }
+body:has(#problems-workspace:not([hidden])) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+body:has(#problems-workspace:not([hidden])) > main,
+#problems-workspace {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.problems-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem .75rem;
+  margin: .75rem 0;
+}
+.problems-controls label { font-weight: 600; }
+#problems-panels {
+  --problems-table-share: 50fr;
+  --problems-details-share: 50fr;
+  display: grid;
+  grid-template-rows: minmax(6rem, var(--problems-table-share)) 1rem minmax(7rem, var(--problems-details-share));
+  flex: 1;
+  min-height: 15rem;
+  height: 34rem;
+}
+@media (min-height: 420px) {
+  body:has(#problems-workspace:not([hidden])) { height: 100dvh; }
+  #problems-panels { height: auto; }
+}
+#problems-table-scroll, #problem-details { overflow: auto; overscroll-behavior: contain; }
+#problems-table { min-width: 25rem; }
+#problems-table thead { position: sticky; top: 0; z-index: 1; }
+#problems-table .problem-subject { white-space: pre-wrap; }
+#problems-table tbody tr { scroll-margin-top: 3rem; user-select: none; }
+#problems-table th:is(:first-child, :last-child) { width: 1%; }
+#problems-table :is(th, td):is(:first-child, :last-child) { white-space: nowrap; }
+#problems-empty { padding: .6rem .75rem; }
+#problems-empty:empty { display: none; }
+#problems-divider {
+  display: grid;
+  place-items: center;
+  cursor: ns-resize;
+  touch-action: none;
+}
+#problems-divider::before {
+  width: 3rem;
+  height: .25rem;
+  border-radius: .2rem;
+  background: var(--muted);
+  opacity: .55;
+  content: "";
+}
+#problems-divider:is(:hover, :focus-visible)::before { opacity: 1; }
+#problem-details {
+  padding: .75rem;
+  border: 1px solid var(--border);
+  border-radius: .35rem;
+  background: var(--surface);
+}
+#problem-details-heading { font-size: 1.05rem; margin: 0 0 .5rem; }
+#problem-details .catalog-facts { grid-template-columns: clamp(7rem, 25%, 11rem) minmax(0, 1fr); }
+#problem-details-content section + section { margin-top: 1rem; }
+#problem-details-content p + p { margin-top: .5rem; }
+#problem-details-content table { min-width: 34rem; }
+#problem-details-content :is(th, td) { padding: .3rem .55rem; vertical-align: top; }
+#problem-details-content :is(.problem-path, .copyable-fact > span) { white-space: pre-wrap; }
+#problem-details-content .table-scroll + .table-scroll { margin-top: .6rem; }
+#problem-details-content details { margin-top: .55rem; }
+
+#problem-details-content .conflict-path {
+  margin-block: .5rem;
+  font-weight: 600;
+}
+#problem-details-content .conflict-file-status { margin-top: .4rem; }
+
+#problem-details-content :is(.conflict-claims, .conflict-additional-files) th {
+  overflow-wrap: normal;
+  word-break: normal;
+  vertical-align: middle;
+}
+#problem-details-content .conflict-claims th:is(:nth-child(3), :nth-child(4)) {
+  white-space: nowrap;
+}
+#problem-details-content :is(.conflict-claims, .conflict-additional-files) :is(th, td):nth-child(2) {
+  width: 1%;
+  white-space: nowrap;
+}
+#problem-details-content :is(.conflict-claims, .conflict-additional-files) td:nth-child(2) .copyable-fact > span {
+  white-space: nowrap;
+}
+#problem-details-content .conflict-claims :is(th, td):nth-child(n + 3),
+#problem-details-content .conflict-additional-files :is(th, td):last-child {
+  width: 1%;
+  min-width: 4.5rem;
+}
+.conflict-reference {
+  white-space: nowrap;
+  text-decoration: underline dotted;
+}
+.conflict-reference-tooltip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  max-inline-size: min(30rem, calc(100% - 1rem));
+  padding: .35rem .55rem;
+  border: 1px solid var(--border);
+  border-radius: .3rem;
+  background: var(--surface);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+#problem-details-content .conflict-additional-files th:first-child { width: 38%; }

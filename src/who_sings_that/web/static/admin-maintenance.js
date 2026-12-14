@@ -1,7 +1,7 @@
-import { adminRequest } from "./admin-api.js?v=27";
-import { fact } from "./admin-catalog.js?v=27";
-import { showMessage } from "./admin-messages.js?v=27";
-import { byId, requireResponse } from "./admin-ui.js?v=27";
+import { adminRequest } from "./admin-api.js?v=31";
+import { fact } from "./admin-catalog.js?v=31";
+import { showMessage } from "./admin-messages.js?v=31";
+import { byId, requireResponse } from "./admin-ui.js?v=31";
 
 const idle = { state: "idle", operation_id: null, active: false };
 const number = new Intl.NumberFormat();
@@ -91,9 +91,10 @@ export function reconciliationProgress({ progress, cancellation_pending }) {
   return { message: cancellation_pending ? "Canceling…" : message, fraction, rows };
 }
 
-export function installMaintenance(catalog) {
+export function installMaintenance(catalog, catalogProblems, openProblems) {
   const action = byId("catalog-maintenance");
   const viewResults = byId("catalog-results");
+  const viewProblems = byId("results-view-problems");
   const notice = byId("maintenance-notice");
   const progressDialog = byId("maintenance-progress-dialog");
   const progressNotice = byId("maintenance-progress-notice");
@@ -152,6 +153,7 @@ export function installMaintenance(catalog) {
     summary.replaceChildren();
     problems.replaceChildren();
     byId("maintenance-success-content").hidden = !success;
+    viewProblems.disabled = !success || !(snapshot.result.summary.outstanding_problems > 0);
     if (success) {
       const { elapsed_seconds, summary: counts } = snapshot.result;
       showMessage(message, "Catalog reconciliation completed successfully.", "success");
@@ -204,7 +206,10 @@ export function installMaintenance(catalog) {
     const terminal = !next.active && next.state !== "idle";
     const completed = terminal && (changed || previous.active);
     if (progressDialog.open && (!next.active || next.operation_id !== progressId)) progressDialog.close();
-    if (completed && next.state === "succeeded") catalog.reconcileCompleted();
+    if (completed && next.state === "succeeded") {
+      catalog.reconcileCompleted();
+      catalogProblems.reconcileCompleted(next.operation_id);
+    }
     if (completed && !changed && previous.active) {
       if (catalog.visible) openOutcome(next);
       else if (next.state !== "succeeded") {
@@ -280,6 +285,12 @@ export function installMaintenance(catalog) {
       renderProgress(monitor.current);
       monitor.refresh();
     }
+  });
+
+  viewProblems.addEventListener("click", () => {
+    if (viewProblems.disabled || !outcomeDialog.open) return;
+    outcomeDialog.close();
+    openProblems();
   });
 
   viewResults.addEventListener("click", () => {

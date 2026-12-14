@@ -43,9 +43,20 @@ from who_sings_that.database import (
     save_playlist_composition,
 )
 from who_sings_that.database.catalog import read_stored_track
-from who_sings_that.database.catalog_problems import find_problems_by_track
+from who_sings_that.database.catalog_problems import (
+    find_problems_by_track,
+    get_maintenance_state,
+    get_problem,
+    list_problems,
+)
 from who_sings_that.database.playlist_composition import read_track_playlist_memberships
 
+from .admin_catalog_problems import (
+    CatalogProblemDetails,
+    CatalogProblemsResponse,
+    problem_details,
+    problem_summary,
+)
 from .admin_models import (
     CatalogResponse,
     ConfirmDeletionRequest,
@@ -233,6 +244,44 @@ async def cancel_maintenance(
         request.app.state.maintenance_controller
     )
     return MaintenanceStatusResponse.model_validate(controller.cancel(operation_id))
+
+
+@router.get("/catalog-problems")
+def catalog_problems(request: Request) -> CatalogProblemsResponse:
+    """Read the current problems and completion timestamp from one snapshot."""
+    with Session(request.app.state.database_engine) as session, session.begin():
+        session.connection().exec_driver_sql("BEGIN")
+        problems = list_problems(session)
+        timestamp = get_maintenance_state(session).last_successful_reconciliation_at
+    return CatalogProblemsResponse(
+        last_successful_reconciliation_at=timestamp,
+        total=len(problems),
+        problems=tuple(map(problem_summary, problems)),
+    )
+
+
+@router.get(
+    "/catalog-problems/{problem_id}",
+    response_model=CatalogProblemDetails,
+    responses={
+        404: {"model": ErrorResponse, "description": "Problem no longer exists"}
+    },
+)
+def catalog_problem(
+    request: Request, problem_id: Annotated[int, Path(gt=0, le=2**63 - 1)]
+) -> CatalogProblemDetails | JSONResponse:
+    """Read the last committed facts for one problem identity."""
+    with Session(request.app.state.database_engine) as session:
+        problem = get_problem(session, problem_id)
+    if problem is None:
+        return _error_response(
+            404,
+            ErrorDetail(
+                code="catalog_problem_not_found",
+                message="This catalog problem is no longer in the current results.",
+            ),
+        )
+    return problem_details(problem)
 
 
 @router.get("/catalog")

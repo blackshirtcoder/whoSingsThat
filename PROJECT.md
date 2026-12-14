@@ -4052,10 +4052,12 @@ Artist and Title searches ignore case and accent marks. Use canonical
 Unicode decomposition and remove combining marks from searchable text,
 while preserving the original display values and stored paths.
 
-Song Details copy icons are contextual utility controls and an approved
-exception to the gold action-button convention. They use native buttons
-with an unframed resting icon, subtle hover feedback, and the standard
-visible keyboard focus outline.
+Song Details and Catalog Problems copy icons are contextual utility controls
+and an approved exception to the gold action-button convention. They use
+native buttons with an unframed resting icon, subtle hover feedback, and
+the standard visible keyboard focus outline. Successful clipboard copies
+are silent. Clipboard failures retain the manual-selection fallback and its
+guidance.
 
 **Application-wide sorting standard.** Apply natural text ordering for new
 user-facing lists and tables where applicable. Compare case and accent
@@ -6654,9 +6656,11 @@ routes.
 
 **Decision 46 — Catalog Songs.** The approved tab order is Playlists,
 Catalog Songs, Catalog Problems, Playback Defaults, Scoring, and Game History.
-Opening `/admin` selects Playlists. The administrative page exposes Playlists and Catalog
-Songs. The existing dark blue headings, light blue-gray workspaces, gold
-actions, and semantic feedback styles apply to the new workspace.
+Opening `/admin` selects Playlists. Playlists, Catalog Songs, and Catalog Problems
+are implemented. Their links sit to the right of the title in the existing
+dark blue administrative header. The current workspace link uses gold text
+and an underline. The existing dark blue headings, light blue-gray workspaces,
+gold actions, and semantic feedback styles apply.
 
 Catalog Songs loads the complete persisted catalog in one request. Its
 independently scrolling table has stationary column headings, filters, counts,
@@ -6728,18 +6732,127 @@ responses. Unknown recording IDs return the existing `track_not_found` error.
 
 ### 61.12 Catalog Problems workspace
 
-Use a compact, independently scrolling problems table with a detail area
-below it. Provide a **Problem Type** filter, **Refresh**, total, matching,
-and selected problem counts, and the timestamp of the last successful
-reconciliation or rebuild.
+**Decision 55 — Layout and navigation.** Catalog Problems follows Catalog Songs
+in the existing administrative header, with Playlists selected by default.
+The workspace shows the heading, gold **Refresh Table** action, last successful
+reconciliation timestamp, **Problem Type** filter, and total and matching counts.
+The independently scrolling table and contextual **Problem Details** panel
+share the available height. Drag the horizontal divider or use its Up, Down,
+Home, and End keys to resize the panels. The sortable columns are **Problem Type**,
+**Artist / Title or File**, and **Resolution**. The initial problem type sort is
+ascending. Sort naturally with case and accent variants equivalent, missing
+subjects last, fixed ascending secondary keys, and problem ID as the final
+tie-breaker.
 
-The table shows **Problem Type**, **Artist / Title or File**, and resolution
-classification such as **Assisted** or **External**. The selection drives
-the detail area, which shows a problem heading, relevant song information,
-associated physical paths, diagnostic message, useful context, and applicable
-resolution actions. Use the same right-justified copy icons as Song Details
-for paths and diagnostics. Specialized actions open appropriate modals.
-External-only problems may have diagnostics and no specialized action.
+**Decision 56 — Selection and refresh.** Initially the detail panel prompts
+the maintainer to select a problem. Click a row or use the standard
+single-selection table keys. Sorting preserves selection, and filtering retains
+it while the row matches. Header navigation retains filter, sort, selection,
+both scroll positions, and divider setting in the current page session.
+**Refresh Table** rereads persisted problems, preserves filter and sort, clears
+selection, and returns the table to the top. A successful reconciliation
+also clears the prior selection.
+
+**Decision 57 — Classification.** Display **Assisted** or **External** as
+ordinary text. Ambiguous relocation is Assisted. Missing file, Duplicate
+song, Invalid media, and Invalid metadata are External. The server uses the
+persisted reconciliation assistance candidate and confirms that two associated
+records, one direct conflict, and healthy corresponding file observations
+are present, with no blocked admissions. Complex conflicts and insufficient
+evidence yield External. This is presentation only. Section 61.7 governs
+the future assisted workflows and their applicability checks.
+
+**Decision 58 — Status and observation.** Display the last successful
+reconciliation time, or indicate that there is none. An empty collection
+without a successful reconciliation displays **INFO: The catalog has not
+yet been reconciled.** A successfully reconciled empty collection displays
+**SUCCESS: No outstanding catalog problems.** A filter that excludes every
+outstanding problem shows **No matching catalog problems** and the total
+and zero matching counts. One page-wide maintenance observer refreshes
+the visible Catalog Problems workspace after a successful commit or marks
+its cache stale and reloads on return. The prior collection remains
+available during maintenance and following cancellation or failure. Each
+successful operation is processed once.
+
+**Decision 59 — Contextual details.** Details describe the last committed
+findings. They use dark blue section headers, aligned fact labels, compact
+association tables, and the accepted unframed copy icons for paths,
+fingerprints, and diagnostics. Copy uses the existing clipboard and HTTP
+fallback. Missing file shows the expected path and stored fingerprint.
+Duplicate song shows the retained catalog record, shared fingerprint, and
+associated paths, with explicit verified and unverified owner qualifications.
+Ambiguous relocation shows the original catalog record and every candidate
+with its available observation in natural path order. A conflict shows one
+section per affected song with the file path, a compact catalog/file
+comparison, and file metadata and media status. Catalog details split into
+original and retained rows when their relevant facts differ. Claims retain
+causal order and show rejected changes and blocked admissions when present.
+Affected catalog records receive sequential, problem-local references in
+heading order. The claims and additional-file tables use those numbers,
+with the full song name shown on hover or keyboard focus. The reference
+columns stay compact, and grouped fingerprints and copy icons stay together
+while descriptive columns wrap.
+Invalid media and Invalid metadata show
+the affected file, available artist and title, inspection diagnostics and
+metadata source. Metadata that was unexamined is identified as such. Missing
+optional facts are omitted or indicated as unavailable. Values are rendered
+as text, preserving stored Unicode and full fingerprints. Version 1
+fingerprints are displayed and copied in groups of four hexadecimal digits,
+as in Song Details. Diagnostic prose uses sentence case while copying the
+exact diagnostic. Exact associated catalog IDs are available under a
+disclosure control.
+
+**Decision 60 — Resolution guidance.** The final section describes practical
+next steps for the specific finding. Restore or locate a missing file,
+or consider future deletion of an obsolete catalog record. Review duplicate
+paths before removing any unwanted copies externally. Identify the intended
+candidate for an ambiguous relocation. Future assistance for a simple
+fingerprint conflict will help choose the retained catalog identity.
+Investigate linked or otherwise ineligible conflicts externally. Repair or
+replace invalid MP3s and correct filenames or embedded metadata as appropriate.
+Reconcile after external changes. Who Sings That? leaves physical MP3s
+untouched. Assignment D owns assisted actions and catalog changes.
+
+**Decision 61 — Results navigation.** The **View Problems** button in
+Reconciliation Results is enabled only for a successful committed summary
+with outstanding problems. It closes the dialog, opens Catalog Problems,
+and reloads the collection with **All Problem Types**, no selection, and
+the table at the top. The existing sort and divider position are preserved.
+Reconciliation remains a Catalog Songs action.
+
+#### Read-only HTTP interface
+
+| Method and route | Successful response |
+| --- | --- |
+| `GET /api/admin/catalog-problems` | Last successful reconciliation timestamp or null, total count, and all persisted problem summaries. Each summary has an ID, type, server classification, and available subject facts. Filtering and matching counts are computed locally. |
+| `GET /api/admin/catalog-problems/{problem_id}` | Summary, diagnostic message, exact associated catalog IDs and paths, and structured facts for the detail panel. |
+
+Both routes use the trusted-LAN administrative access policy and no-store
+responses. The list reads problems and timestamp from one SQLite read
+snapshot. Detail is a single persisted lookup. Obsolete IDs return
+`404 catalog_problem_not_found`. The browser discards outdated detail
+responses, including responses to selections superseded by a refresh.
+Problem IDs and nested track identities cross the HTTP boundary as decimal
+strings. Wide diagnostic integers are also sent as strings when needed
+for exactness. Browsing and Refresh Table use no music-file inspection or
+reconciliation.
+
+#### User-facing terminology
+
+Use **song** for music in the catalog or a playlist, **file** for a physical
+MP3, and **catalog record** when the database identity matters. Avoid
+unnecessary use of “recording” in new user-facing labels, messages, and
+guidance. Internal enumeration values, diagnostic facts, database fields,
+and technical names retain their established meaning. The problem types
+are presented as **Missing file**, **Duplicate song**, **Ambiguous relocation**,
+**Fingerprint conflict**, **Invalid media**, and **Invalid metadata**.
+
+Before v1.0.0, audit existing user-facing terminology, including Catalog
+Songs reconciliation progress and results. Eventual wording includes
+“Enumerating files…”, “Inspecting files…”, “Songs examined”, “Unchanged
+songs”, “Updated songs”, “Relocated songs”, and “New songs”. The terminology
+audit and the separate application-wide sorting and UI harmonization
+reviews remain deferred.
 
 ### 61.13 Maintenance progress and results
 
@@ -6777,7 +6890,7 @@ no-problems message and distinguishes the total outstanding count.
 Both sections use dark blue heading bars with white text. The SUCCESS
 message remains the operational outcome when problems are present. Canceled and failed outcomes show
 a short message, including the server's public failure explanation when
-available. View Problems becomes available with Assignment C.
+available. View Problems follows Decision 61 in Section 61.12.
 
 A run observed in progress presents its outcome automatically when
 Catalog Songs is visible, even if Progress was closed. While Playlists is
@@ -6879,7 +6992,7 @@ as specified above. Both procedures leave all physical music files intact.
 | 4 | Server-managed maintenance operations, progress, cancellation, and gameplay exclusion. Complete and accepted through automated verification. |
 | 5 | Catalog Songs workspace and Song Details dialog. Complete and accepted. |
 | 6 | Reconciliation controls, progress dialog, and results dialog. Complete and accepted. |
-| 7 | Catalog Problems workspace |
+| 7 | Catalog Problems workspace. Complete and accepted. |
 | 8 | Catalog deletion, song replacement, and assisted problem resolution |
 | 9 | Portable playlist export/import |
 | 10 | Rebuild Catalog, including convenient playlist export |
@@ -6889,10 +7002,10 @@ as specified above. Both procedures leave all physical music files intact.
 | --- | --- |
 | A | Increment 4 — Server-managed maintenance operations |
 | B | Increments 5 and 6 — Catalog Songs workspace, Song Details, reconciliation controls, progress, and results. Complete and accepted. |
-| C | Increment 7 — Catalog Problems workspace |
-| D | Increment 8 — Catalog deletion, replacement, and assisted resolution |
-| E | Increment 9 — Portable playlist export/import |
-| F | Increments 10 and 11 — Rebuild Catalog and integrated catalog maintenance verification |
+| C | Increment 7 — Catalog Problems workspace. Complete and accepted. |
+| D | Increment 8 — Catalog deletion, replacement, and assisted resolution. Unstarted. |
+| E | Increment 9 — Portable playlist export/import. Unstarted. |
+| F | Increments 10 and 11 — Rebuild Catalog and integrated catalog maintenance verification. Unstarted. |
 
 Group work into cohesive implementation assignments. Close implementation,
 automated verification, and documentation together. Use risk-proportionate
@@ -7742,7 +7855,6 @@ HTTP test, repository-wide Ruff lint, focused formatting, and Git whitespace
 checks passed.
 
 Increments 5 and 6 and Assignment B are complete and accepted.
-Assignments C through F remain unstarted.
 
 ##### Isolated physical operator acceptance
 
@@ -7783,6 +7895,146 @@ remove the generated fixture from the same shell.
 rm -r -- "$WST_ACCEPTANCE_DIR"
 unset WST_ACCEPTANCE_DIR
 ```
+
+#### Assignment C / Increment 7 verification and physical acceptance
+
+The administrative assets advance to v28. The release stays v0.2.0 with
+Alembic head `0011_catalog_problems`. The clean baseline passed 1,102 Python
+tests and 116 JavaScript cases across 16 files. Assignment C passed 1,106
+Python tests and 118 JavaScript cases across 17 files. Coverage includes the
+read snapshot, all six persisted problem types, classification and diagnostics,
+exact wide identities, obsolete IDs, and natural sorting. The Catalog Problems
+Firefox workflow exercises selection, filtering, scrolling, divider movement,
+copy fallback, stale detail responses, refresh and maintenance observation,
+and the Results shortcut. The existing administrative, Catalog Songs, and
+live lifecycle Firefox suites also pass. Repository-wide Ruff lint, focused
+formatting, and whitespace checks pass. The repository-wide formatter reports
+the same 53 files as the clean baseline. The physical review and final
+closure are recorded below.
+
+Use desktop Firefox and FFmpeg. The script requires a fresh, empty temporary
+directory. It establishes nine healthy catalog records, then stages changes
+for one reconciliation. From the repository root, start the isolated server.
+
+```bash
+WST_PROBLEMS_ACCEPTANCE_DIR=$(mktemp -d /tmp/wst-problems-acceptance.XXXXXX)
+.venv/bin/python tools/prepare_catalog_problems_acceptance.py "$WST_PROBLEMS_ACCEPTANCE_DIR" &&
+env -u WST_PUBLIC_URL WST_DATABASE_PATH="$WST_PROBLEMS_ACCEPTANCE_DIR/catalog.sqlite3" \
+  WST_MUSIC_ROOT="$WST_PROBLEMS_ACCEPTANCE_DIR/music" WST_HOST=127.0.0.1 WST_PORT=8066 \
+  .venv/bin/python -m who_sings_that.web
+```
+
+1. Open `http://127.0.0.1:8066/admin` in Firefox. Switch to **Catalog Songs**,
+   choose **Reconcile Catalog**, and click **View Problems** in the results.
+   Assess the header, workspace styling, and clarity of the transition.
+2. Review the six types with the filter and keyboard. Compare the two
+   Duplicate song examples and the Assisted and External Fingerprint conflict
+   examples. The external conflict includes three catalog records, a restored
+   claim, and a blocked file. Check whether the paths, evidence, and guidance
+   make the intended next steps clear.
+3. Drag the divider while reading a longer detail and scroll both panels.
+   Switch workspaces and return. Check that the layout and navigation feel
+   consistent with Catalog Songs. Try copying a path or fingerprint and
+   assess the icon, hover treatment, and keyboard focus.
+
+Stop the foreground server with Ctrl+C, close the Firefox tab, and remove
+the isolated fixture from the same shell.
+
+```bash
+if [[ -n "${WST_PROBLEMS_ACCEPTANCE_DIR:-}" && "$WST_PROBLEMS_ACCEPTANCE_DIR" == /tmp/wst-problems-acceptance.* ]]; then
+  rm -r -- "$WST_PROBLEMS_ACCEPTANCE_DIR"
+fi
+unset WST_PROBLEMS_ACCEPTANCE_DIR
+```
+
+##### Assignment C presentation refinement (assets v29)
+
+The operator completed PA1, PA2, and PA3. Navigation, geometry, divider and
+scrolling, filtering, sorting, single selection, keyboard interaction, state
+preservation, and copying were accepted. All six detail presentations were
+reviewed. At that point the operator reserved final review for the requested
+presentation changes, particularly the redundant fingerprint conflict tables.
+
+Problem Type now fits the longest supported label at ordinary desktop widths.
+Resolution stays compact and Artist / Title or File uses the remaining space.
+The compact assisted and external conflict views put the affected path and
+copy icon above the comparison. Related paths use natural, case- and
+accent-insensitive ordering. Fingerprint Claims follow the order in which
+the reconciliation analysis recorded them.
+
+The reconciliation planner creates a healthy exact-path or unique-relocation
+proposal directly from the observation. A unique relocation preserves the
+stored fingerprint and can change the path or other stored facts. An unhealthy
+exact-path or absent-file proposal preserves stored artist, title, path, and
+fingerprint while updating applicable health or diagnostics. Absent inventory
+can yield no exact observation, with zero, one, or several relocation
+candidates. An unhealthy observation can contain partial or unexamined
+metadata. Accordingly, a claim can be contested by an owner whose file is
+missing, unhealthy, or being relocated.
+
+A rejected fingerprint acquisition retains the original record and its
+proposal is represented by the healthy exact-path observation. A proposal
+that survives is represented by the retained catalog record. A separate
+Proposed row would repeat one of these views. Catalog (orig) and Catalog
+(new) are shown when relevant facts differ, including a different relative
+path or a health or metadata change. The browser identifies unavailable
+observations and keeps distinct paths and specific diagnostics available.
+These relationships were checked against the production planner and the
+existing direct-claim, dependent-claim, recovery, and absent-owner tests.
+
+The JavaScript suite passed all 120 cases across 17 files. The focused
+asset HTTP and reconciliation-plan checks passed all 47 Python tests. The
+Catalog Problems and Catalog Songs Firefox suites verified column sizing,
+natural candidate ordering, grouped fingerprints, silent successful copying,
+and manual-selection fallback. The Catalog Problems suite exercised both
+compact conflict classifications and real reconciliation results for a unique
+relocation and an absent owner. The full administrative Firefox suite also
+passed. Repository-wide Ruff lint, focused formatting, JavaScript syntax, and
+Git whitespace checks passed.
+
+##### Assignment C closure (assets v30)
+
+The operator physically accepted all six v29 refinements including column
+sizing, diagnostic capitalization, grouped fingerprints, natural candidate
+ordering, compact conflict details, and silent clipboard success. The final
+approved change gives each identified catalog record a sequential number
+local to the displayed conflict. The callouts in Owner, Claimants, Rejected
+Updates, and Catalog Owner match the numbered section headings. Each
+number has its own full-name tooltip on hover and keyboard focus. Unavailable
+references use a dash. The catalog-record ID disclosure remains available.
+
+Grouped fingerprints and their copy icons fit together in both claims
+tables. The compact number columns leave room for the Conflict and Reason
+text. The detail table scrolls horizontally when needed at narrow widths.
+
+Focused Firefox verification covered persisted assisted and interconnected
+external conflicts, along with presentation variants for multiple claimants,
+missing or unavailable owners, and long artist and title strings. The test
+checked reference mapping, hover and keyboard tooltips, complete grouped
+fingerprints with their copy icons, and the existing claims, blocked files,
+diagnostics, resolution guidance, and record IDs. It checked table sizing
+at 1280 and 1920 pixels. All 120 JavaScript cases across 17 files and the
+focused administrative asset-version HTTP test passed. Repository-wide Ruff
+lint, focused formatting, JavaScript syntax, and Git whitespace checks passed.
+
+Assignment C and Increment 7 are complete and accepted. Assignments D
+through F remain unstarted.
+
+##### Assignment C claims table header correction (assets v31)
+
+Physical inspection of v30 accepted the numbered references and grouped
+fingerprint sizing. At ordinary desktop widths, the compact columns could
+split heading words. Owner and Claimants now stay on one line. Rejected
+Updates and Catalog Owner can wrap between words. All headings center
+vertically and keep words intact. Fingerprints and copy icons stay together,
+individual reference numbers stay on one line, and Conflict and Reason
+remain flexible. Narrow layouts retain horizontal table scrolling.
+
+Focused Firefox checks measured heading and individual word wrapping,
+vertical alignment, and fingerprint fit at 1100, 1150, 1200, and 1920 CSS
+pixels. They also exercised the reference tooltips at each width. The
+administrative asset-version and whitespace checks passed. Assignment C
+and Increment 7 remain complete and accepted.
 
 ### 61.17 Deferred implementation decisions
 

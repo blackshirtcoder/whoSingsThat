@@ -244,6 +244,7 @@ class ErrorDetail(BaseModel):
             "invalid_playlist_name",
             "duplicate_playlist_name",
             "track_not_found",
+            "catalog_problem_not_found",
             "media_unavailable",
             "unsupported_media_type",
             "playlist_reference_not_found",

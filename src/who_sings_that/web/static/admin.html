@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Who Sings That? — Administration</title>
     <link rel="icon" href="/favicon.ico">
-    <link rel="stylesheet" href="/static/admin.css?v=27">
-    <script type="module" src="/static/admin.js?v=27"></script>
+    <link rel="stylesheet" href="/static/admin.css?v=31">
+    <script type="module" src="/static/admin.js?v=31"></script>
   </head>
   <body>
     <header class="admin-header">
@@ -14,6 +14,7 @@
       <nav aria-label="Administration">
         <a id="playlists-tab" href="/admin" aria-current="page">Playlists</a>
         <a id="catalog-tab" href="#catalog-workspace">Catalog Songs</a>
+        <a id="problems-tab" href="#problems-workspace">Catalog Problems</a>
       </nav>
     </header>
 
@@ -349,6 +350,39 @@
           <div id="catalog-songs" class="table-scroll member-scroll"></div>
         </div>
       </section>
+      <section id="problems-workspace" aria-labelledby="problems-heading" hidden>
+        <div class="toolbar">
+          <h2 id="problems-heading" tabindex="-1">Catalog Problems</h2>
+          <button id="problems-refresh" type="button">Refresh Table</button>
+        </div>
+        <p id="problems-timestamp" class="muted">Last successful reconciliation: Loading…</p>
+        <p id="problems-notice" class="admin-message" role="status"></p>
+        <div class="problems-controls">
+          <label for="problems-filter">Problem Type</label>
+          <select id="problems-filter">
+            <option value="">All Problem Types</option>
+          </select>
+          <p id="problems-counts" class="muted" role="status"></p>
+        </div>
+        <div id="problems-panels">
+          <div id="problems-table-scroll" class="table-scroll">
+            <table id="problems-table" class="selectable-table" aria-label="Catalog problems" hidden>
+              <thead><tr></tr></thead>
+              <tbody></tbody>
+            </table>
+            <p id="problems-empty" class="muted" role="status"></p>
+          </div>
+          <div id="problems-divider" role="separator" aria-label="Resize problem table and details"
+            aria-orientation="horizontal" aria-controls="problems-table-scroll problem-details"
+            aria-valuemin="20" aria-valuemax="80" aria-valuenow="50" tabindex="0"></div>
+          <section id="problem-details" aria-labelledby="problem-details-heading">
+            <h3 id="problem-details-heading">Problem Details</h3>
+            <p id="problem-details-status" class="muted" role="status">Select a catalog problem to view its details.</p>
+            <p id="problem-details-notice" class="admin-message" role="status"></p>
+            <div id="problem-details-content"></div>
+          </section>
+        </div>
+      </section>
     </main>
 
     <template id="shared-song-search-help">
@@ -599,6 +633,7 @@
         </div>
       </div>
       <footer class="dialog-actions">
+        <button id="results-view-problems" type="button" disabled>View Problems</button>
         <form method="dialog"><button type="submit" autofocus>Close</button></form>
       </footer>
     </dialog>

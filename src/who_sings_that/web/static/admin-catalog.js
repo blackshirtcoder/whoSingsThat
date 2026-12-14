@@ -1,9 +1,9 @@
-import { showMessage } from "./admin-messages.js?v=27";
-import { bindPreviewAction } from "./admin-preview.js?v=27";
-import { matchesResolvedStatus, resolvedSongStatus } from "./admin-resolved.js?v=27";
-import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=27";
-import { installSongTable, songLength, trackCells } from "./admin-song-table.js?v=27";
-import { byId, cell, compositionRequest, requireResponse, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=27";
+import { showMessage } from "./admin-messages.js?v=31";
+import { bindPreviewAction } from "./admin-preview.js?v=31";
+import { matchesResolvedStatus, resolvedSongStatus } from "./admin-resolved.js?v=31";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=31";
+import { installSongTable, songLength, trackCells } from "./admin-song-table.js?v=31";
+import { byId, cell, compositionRequest, requireResponse, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=31";
 
 const number = new Intl.NumberFormat();
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -18,11 +18,11 @@ export function fact(container, label, value) {
   container.append(term, description);
 }
 
-function copyable(text, label, notice) {
+export function copyable(text, label, notice, displayText = text) {
   const field = document.createElement("div");
   field.className = "copyable-fact";
   const value = document.createElement("span");
-  value.textContent = text;
+  value.textContent = displayText;
   const copy = document.createElement("button");
   copy.type = "button";
   copy.className = "copy-fact";
@@ -35,9 +35,12 @@ function copyable(text, label, notice) {
   copy.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(text);
-      showMessage(notice, `Copied ${label}.`, "success");
+      value.textContent = displayText;
+      if (notice.dataset.severity === "warning") showMessage(notice);
       return;
     } catch {
+      // Select the exact source text for the legacy clipboard and manual copy.
+      value.textContent = text;
       const range = document.createRange();
       range.selectNodeContents(value);
       const selection = window.getSelection();
@@ -49,10 +52,13 @@ function copyable(text, label, notice) {
       } catch {
         // Leave the selected text available for manual copying.
       }
-      if (copied) selection.removeAllRanges();
-      showMessage(notice, copied ? `Copied ${label}.`
-        : "Clipboard access is unavailable. The text is selected for manual copying.",
-      copied ? "success" : "warning");
+      if (copied) {
+        selection.removeAllRanges();
+        value.textContent = displayText;
+        if (notice.dataset.severity === "warning") showMessage(notice);
+      } else {
+        showMessage(notice, "Clipboard access is unavailable. The text is selected for manual copying.", "warning");
+      }
     }
   });
   field.append(value, copy);
@@ -133,9 +139,6 @@ function installDetails() {
 
 export function installCatalog() {
   const workspace = byId("catalog-workspace");
-  const playlistWorkspace = byId("playlist-workspace");
-  const catalogTab = byId("catalog-tab");
-  const playlistsTab = byId("playlists-tab");
   const details = byId("catalog-details");
   const notice = byId("catalog-notice");
   const refreshButton = byId("catalog-refresh");
@@ -198,26 +201,11 @@ export function installCatalog() {
     }
   }
 
-  function showCatalog(show) {
-    workspace.hidden = !show;
-    playlistWorkspace.hidden = show;
-    (show ? playlistsTab : catalogTab).removeAttribute("aria-current");
-    (show ? catalogTab : playlistsTab).setAttribute("aria-current", "page");
-    if (show && stale && !loading) void refresh();
-  }
-
-  for (const [tab, show] of [[catalogTab, true], [playlistsTab, false]]) {
-    tab.addEventListener("click", (event) => {
-      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      showCatalog(show);
-    });
-  }
   refreshButton.addEventListener("click", () => void refresh());
   details.addEventListener("click", openSelected);
-  if (location.hash === "#catalog-workspace") showCatalog(true);
 
   return {
+    enter() { if (stale && !loading) void refresh(); },
     get visible() { return !workspace.hidden; },
     reconcileCompleted() {
       stale = true;

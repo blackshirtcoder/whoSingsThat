@@ -1,13 +1,14 @@
-import { adminRequest } from "./admin-api.js?v=27";
-import { installCatalog } from "./admin-catalog.js?v=27";
-import { installMaintenance } from "./admin-maintenance.js?v=27";
-import { showMessage } from "./admin-messages.js?v=27";
+import { adminRequest } from "./admin-api.js?v=31";
+import { installCatalogProblems } from "./admin-catalog-problems.js?v=31";
+import { installCatalog } from "./admin-catalog.js?v=31";
+import { installMaintenance } from "./admin-maintenance.js?v=31";
+import { showMessage } from "./admin-messages.js?v=31";
 
-import { installResolvedViewer } from "./admin-resolved.js?v=27";
-import { installPlaylistEditor } from "./admin-editor.js?v=27";
+import { installResolvedViewer } from "./admin-resolved.js?v=31";
+import { installPlaylistEditor } from "./admin-editor.js?v=31";
 import {
   bindRowSelection, byId, cell, count, playlistPath, readCompositionResolution, readPlaylists, requireResponse, validPlaylist,
-} from "./admin-ui.js?v=27";
+} from "./admin-ui.js?v=31";
 
 const listing = byId("listing");
 const playlistCount = byId("playlist-count");
@@ -275,4 +276,35 @@ confirmDelete.addEventListener("click", async () => {
 
 void refreshPlaylists();
 
-installMaintenance(installCatalog());
+const catalog = installCatalog();
+const problems = installCatalogProblems();
+const workspaces = [
+  { tab: byId("playlists-tab"), panel: byId("playlist-workspace") },
+  { tab: byId("catalog-tab"), panel: byId("catalog-workspace"), workspace: catalog },
+  { tab: byId("problems-tab"), panel: byId("problems-workspace"), workspace: problems },
+];
+let active = workspaces[0];
+
+function switchWorkspace(next, fresh = false) {
+  if (active !== next) active.workspace?.leave?.();
+  for (const { tab, panel } of workspaces) {
+    panel.hidden = panel !== next.panel;
+    if (panel.hidden) tab.removeAttribute("aria-current");
+    else tab.setAttribute("aria-current", "page");
+  }
+  active = next;
+  next.workspace?.enter(fresh);
+}
+
+for (const entry of workspaces) {
+  entry.tab.addEventListener("click", (event) => {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (active !== entry) switchWorkspace(entry);
+  });
+}
+switchWorkspace(workspaces.find(({ panel }) => location.hash === `#${panel.id}`) ?? active);
+installMaintenance(catalog, problems, () => {
+  switchWorkspace(workspaces[2], true);
+  byId("problems-heading").focus();
+});

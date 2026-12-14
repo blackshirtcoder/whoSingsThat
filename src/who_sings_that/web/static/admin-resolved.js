@@ -1,7 +1,7 @@
-import { showMessage } from "./admin-messages.js?v=27";
-import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=27";
-import { installSongTable, trackCells } from "./admin-song-table.js?v=27";
-import { byId, cell, count, requireResponse, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=27";
+import { showMessage } from "./admin-messages.js?v=31";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=31";
+import { installSongTable, trackCells } from "./admin-song-table.js?v=31";
+import { byId, cell, count, requireResponse, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=31";
 
 const format = new Intl.NumberFormat();
 const labeledCount = (value, noun) => `${format.format(value)} ${noun}${value === 1 ? "" : "s"}`;

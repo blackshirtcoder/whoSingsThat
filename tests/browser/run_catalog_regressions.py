@@ -385,7 +385,7 @@ def test_catalog(page: Page, url: str, database: Path, ids):
       });
     }""")
     page.keyboard.press("Space")
-    expect(locator(page, "song-details-notice")).to_contain_text("Copied fingerprint.")
+    expect(locator(page, "song-details-notice")).to_be_empty()
     assert page.evaluate(
         "() => /^[a-f0-9]{4}(-[a-f0-9]{4}){3}$/.test(window.copiedFingerprint)"
     )
@@ -728,6 +728,7 @@ def test_maintenance_snapshots(page: Page, url: str):
     expect(locator(page, "maintenance-problems")).to_contain_text(
         "No outstanding catalog problems."
     )
+    expect(result.get_by_role("button", name="View Problems")).to_be_disabled()
     result.get_by_role("button", name="Close").click()
     expect(
         locator(page, "maintenance-problems").locator(".catalog-problem-total")

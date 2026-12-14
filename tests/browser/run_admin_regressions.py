@@ -96,7 +96,7 @@ def expect_playlist_count(page: Page, count: int) -> None:
     expect(page.locator("#playlist-heading")).to_have_text(f"Playlists ({count:,})")
     expect(
         page.get_by_role("navigation", name="Administration").get_by_role("link")
-    ).to_have_text(["Playlists", "Catalog Songs"])
+    ).to_have_text(["Playlists", "Catalog Songs", "Catalog Problems"])
 
 
 def check_listing(page: Page, url: str, database: Path) -> tuple[dict[str, str], int]:
