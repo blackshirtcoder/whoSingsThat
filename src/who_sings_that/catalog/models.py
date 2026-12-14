@@ -54,6 +54,7 @@ class TrackMetadata:
     ``relative_path`` is always relative to the caller's configured music root.
     A ``VALID`` media status means Mutagen could inspect the MP3 structure and
     obtain a duration; it is not a guarantee that every audio frame will decode.
+    ``metadata_unexamined`` records when I/O prevented inspection of needed tags.
     """
 
     relative_path: Path
@@ -65,3 +66,4 @@ class TrackMetadata:
     metadata_status: MetadataStatus
     media_status: MediaStatus
     problems: tuple[CatalogProblem, ...] = ()
+    metadata_unexamined: bool = False

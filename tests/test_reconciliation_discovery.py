@@ -6,7 +6,9 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import FrozenInstanceError, replace
 from datetime import UTC, datetime
+from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import Engine, create_engine, event
@@ -702,3 +704,80 @@ def test_progress_callback_error_propagates(library):
 
     with pytest.raises(OSError, match="callback bug"):
         discovery.discover_catalog(engine, root, on_progress=fail_callback)
+
+
+@pytest.mark.parametrize(
+    ("name", "inspection", "media", "metadata", "unexamined"),
+    [
+        (
+            "No delimiter.mp3",
+            "readable",
+            MediaStatus.VALID,
+            MetadataStatus.NEEDS_REVIEW,
+            False,
+        ),
+        (
+            "No delimiter.mp3",
+            "no access",
+            MediaStatus.UNREADABLE,
+            MetadataStatus.NEEDS_REVIEW,
+            True,
+        ),
+        (
+            "A - Title.mp3",
+            "no access",
+            MediaStatus.UNREADABLE,
+            MetadataStatus.COMPLETE,
+            False,
+        ),
+        (
+            "No delimiter.mp3",
+            "stream error",
+            MediaStatus.INVALID,
+            MetadataStatus.NEEDS_REVIEW,
+            True,
+        ),
+        (
+            "No delimiter.mp3",
+            "corrupt",
+            MediaStatus.INVALID,
+            MetadataStatus.NEEDS_REVIEW,
+            False,
+        ),
+    ],
+)
+def test_observation_separates_unexamined_tags_from_confirmed_missing_metadata(
+    monkeypatch, name, inspection, media, metadata, unexamined
+):
+    header = bytes.fromhex("fffb9064")
+    data = (header + bytes(417 - len(header))) * 20
+    if inspection == "corrupt":
+        data = b"not an MPEG or an ID3 tag"
+
+    class UnreadableStream(BytesIO):
+        def read(self, size=-1):
+            if size == 0:
+                return b""
+            raise OSError("read failed after opening")
+
+    def open_recording(path, mode):
+        if inspection == "no access":
+            raise PermissionError("open denied")
+        if inspection == "stream error":
+            return UnreadableStream(data)
+        return BytesIO(data)
+
+    monkeypatch.setattr(Path, "open", open_recording)
+    monkeypatch.setattr(
+        discovery,
+        "_recording_stat",
+        lambda *args: SimpleNamespace(st_size=len(data), st_mtime_ns=0),
+    )
+    observation = discovery._observe_recording(Path("synthetic"), Path(name), None)
+    assert observation.media_status is media
+    assert observation.metadata_status is metadata
+    assert observation.metadata_unexamined is unexamined
+    assert (
+        CatalogProblemCode.METADATA_MISSING
+        in {item.code for item in observation.problems}
+    ) == (metadata is MetadataStatus.NEEDS_REVIEW)

@@ -82,9 +82,10 @@ def _inspect_track_metadata(
     metadata_source = (
         MetadataSource.FILENAME if filename_metadata else MetadataSource.UNAVAILABLE
     )
+    metadata_unexamined = False
 
     if filename_metadata is None:
-        artist, title, id3_problem = _read_id3_metadata(source)
+        artist, title, id3_problem, metadata_unexamined = _read_id3_metadata(source)
         if artist is not None or title is not None:
             metadata_source = MetadataSource.ID3
         if id3_problem is not None:
@@ -147,16 +148,17 @@ def _inspect_track_metadata(
         metadata_status=metadata_status,
         media_status=media_status,
         problems=tuple(problems),
+        metadata_unexamined=metadata_unexamined,
     )
 
 
 def _read_id3_metadata(
     source: Path | BinaryIO,
-) -> tuple[str | None, str | None, CatalogProblem | None]:
+) -> tuple[str | None, str | None, CatalogProblem | None, bool]:
     try:
         tags = ID3(source)
     except ID3NoHeaderError:
-        return None, None, None
+        return None, None, None, False
     except FileNotFoundError:
         return (
             None,
@@ -165,6 +167,7 @@ def _read_id3_metadata(
                 CatalogProblemCode.METADATA_UNREADABLE,
                 "file disappeared while ID3 metadata was being read",
             ),
+            True,
         )
     except (OSError, MutagenError) as error:
         return (
@@ -174,9 +177,13 @@ def _read_id3_metadata(
                 CatalogProblemCode.METADATA_UNREADABLE,
                 f"ID3 metadata could not be read ({type(error).__name__})",
             ),
+            # Mutagen can wrap an underlying stream I/O failure.
+            isinstance(error, OSError)
+            or isinstance(error.__cause__, OSError)
+            or isinstance(error.__context__, OSError),
         )
 
-    return _tag_text(tags.get("TPE1")), _tag_text(tags.get("TIT2")), None
+    return _tag_text(tags.get("TPE1")), _tag_text(tags.get("TIT2")), None, False
 
 
 def _tag_text(frame: object | None) -> str | None:
@@ -238,4 +245,5 @@ def _unavailable_file_result(
         ),
         media_status=media_status,
         problems=tuple(problems),
+        metadata_unexamined=filename_metadata is None,
     )

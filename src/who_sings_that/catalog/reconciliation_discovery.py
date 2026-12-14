@@ -38,7 +38,10 @@ class DiscoveryCancelled(Exception):
 
 @dataclass(frozen=True, slots=True)
 class RecordingObservation:
-    """Facts from one physical path and its final inspection attempt."""
+    """Facts from one physical path and its final inspection attempt.
+
+    Metadata can need review even when I/O prevented inspection of needed tags.
+    """
 
     relative_path: str
     artist: str | None
@@ -50,6 +53,7 @@ class RecordingObservation:
     metadata_status: MetadataStatus
     media_status: MediaStatus
     problems: tuple[CatalogProblem, ...]
+    metadata_unexamined: bool = False
 
     @property
     def healthy(self) -> bool:
@@ -314,6 +318,7 @@ def _observe_recording(
         metadata_status=facts.metadata_status,
         media_status=facts.media_status,
         problems=facts.problems,
+        metadata_unexamined=facts.metadata_unexamined,
     )
 
 

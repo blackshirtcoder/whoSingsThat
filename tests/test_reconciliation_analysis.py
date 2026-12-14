@@ -69,7 +69,8 @@ def stored(observation, track_id=WIDE_ID):
         created_at=datetime(2024, 8, 21, 23, 4, 2, 128, UTC),
         **{
             field.name: getattr(observation, field.name)
-            for field in fields(observation)
+            for field in fields(StoredTrack)
+            if field.name not in {"track_id", "created_at"}
         },
     )
 
@@ -276,8 +277,8 @@ def test_disappearance_is_an_exact_relationship_even_with_observed_fingerprint(
     assert match.proposed.problems == (DISAPPEARED,)
     assert match.relocation_candidates == ()
     (problem,) = match.problems
-    assert problem.problem_type is CatalogProblemType.INVALID_MEDIA
-    assert problem.diagnostic_message == DISAPPEARED.message
+    assert problem.problem_type is CatalogProblemType.MISSING_RECORDING
+    assert DISAPPEARED.message in problem.diagnostic_message
     assert result.reserved_observations == (failed,)
     assert result.unmatched_observations == (candidate,)
 
@@ -519,7 +520,7 @@ def test_progress_reports_stage_entry_and_can_cancel_synchronously():
     analyze(on_progress=stages.append)
     assert stages == [AnalysisStage.EXACT_PATHS, AnalysisStage.RELOCATIONS]
 
-    for cancel_at in AnalysisStage:
+    for cancel_at in (AnalysisStage.EXACT_PATHS, AnalysisStage.RELOCATIONS):
         stages.clear()
         with pytest.raises(AnalysisCancelled):
             analyze(
