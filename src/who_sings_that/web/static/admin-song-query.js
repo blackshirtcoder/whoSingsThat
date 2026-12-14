@@ -235,6 +235,11 @@ export class SongSelection {
     }
   }
 
+  clear() {
+    this.selected.clear();
+    this.anchor = null;
+  }
+
   selectAll(from) {
     this.anchor ??= this.contains(from) ? from : this.ids[0] ?? null;
     this.selected = new Set(this.ids);

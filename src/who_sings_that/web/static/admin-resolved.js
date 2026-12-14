@@ -1,7 +1,7 @@
-import { showMessage } from "./admin-messages.js?v=23";
-import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=23";
-import { installSongTable, trackCells } from "./admin-song-table.js?v=23";
-import { byId, cell, count, requireResponse, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=23";
+import { showMessage } from "./admin-messages.js?v=27";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=27";
+import { installSongTable, trackCells } from "./admin-song-table.js?v=27";
+import { byId, cell, count, requireResponse, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=27";
 
 const format = new Intl.NumberFormat();
 const labeledCount = (value, noun) => `${format.format(value)} ${noun}${value === 1 ? "" : "s"}`;
@@ -79,7 +79,7 @@ export function resolvedSongStatus(track) {
   // Available, metadata review, unknown, invalid, inaccessible, missing.
   const rank = hasMediaProblem ? 3 + mediaConditions.indexOf(mediaProblems.at(-1))
     : !available ? 2 : needsReview ? 1 : 0;
-  return { label: labels.join(" · "), rank, available, hasMediaProblem };
+  return { label: labels.join(" · "), rank, available, hasMediaProblem, needsReview };
 }
 
 export function matchesResolvedStatus({ status }, category) {

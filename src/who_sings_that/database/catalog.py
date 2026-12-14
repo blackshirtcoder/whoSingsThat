@@ -183,8 +183,13 @@ def get_track_by_id(engine: Engine, track_id: int) -> StoredTrack | None:
     """Retrieve one stored track by stable identity without touching music files."""
 
     with Session(engine) as session:
-        row = session.get(TrackRow, track_id)
-        return None if row is None else _stored_track_from_row(row)
+        return read_stored_track(session, track_id)
+
+
+def read_stored_track(session: Session, track_id: int) -> StoredTrack | None:
+    """Retrieve a track in the caller's transaction."""
+    row = session.get(TrackRow, track_id)
+    return None if row is None else _stored_track_from_row(row)
 
 
 def get_track_by_relative_path(

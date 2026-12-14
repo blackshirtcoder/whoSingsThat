@@ -35,8 +35,9 @@ No outstanding defects were identified.
 
 Section 61 establishes the agreed catalog administration requirements for
 v0.3.0. Following catalog administration, the remaining administrative work
-includes Playback Defaults, Scoring, and Game History. Player-facing button
-harmonization, final sound asset replacement, release documentation,
+includes Playback Defaults, Scoring, and Game History. The sorting audit,
+player-facing button and message harmonization, final sound asset replacement,
+release documentation,
 stabilization, and v1.0.0 production acceptance remain deferred.
 
 Before initial production deployment for v1.0.0, consolidate the developmental
@@ -4046,14 +4047,32 @@ blue keyboard-focus outline. Only the active column displays a triangle,
 adjacent to its heading text on the same line. The upward triangle means
 ascending and the downward triangle means descending. Expose the direction
 through `aria-sort`. Sortable headings are table navigation controls and
-are an intentional exception to gold action-button styling. For new
-alphabetical administrative sorts, reuse an English (en-US) collator with
-base sensitivity. Compare case and accent variants as equivalent at the
-primary level, preserve the displayed text, and use deterministic secondary
-fields and stable identities to break ties. Administrative Artist and Title
-searches also ignore case and accent marks. Use canonical Unicode
-decomposition and remove combining marks from searchable text, while
-preserving the original display values and stored paths.
+are an intentional exception to gold action-button styling. Administrative
+Artist and Title searches ignore case and accent marks. Use canonical
+Unicode decomposition and remove combining marks from searchable text,
+while preserving the original display values and stored paths.
+
+Song Details copy icons are contextual utility controls and an approved
+exception to the gold action-button convention. They use native buttons
+with an unframed resting icon, subtle hover feedback, and the standard
+visible keyboard focus outline.
+
+**Application-wide sorting standard.** Apply natural text ordering for new
+user-facing lists and tables where applicable. Compare case and accent
+variants as equivalent and preserve the original display text. For song
+tables, Artist sorts by Title on ties, Title sorts by Artist on ties, and
+other primary columns use Artist then Title. Use the stable track ID as the
+final tie-breaker. Use appropriate deterministic tie-breakers for other
+lists. Keep secondary keys ascending when the primary direction changes,
+keep missing values last in either direction, and preserve selection across
+sort changes. Explicitly ranked or chronological displays retain their
+intended primary order.
+
+Before v1.0.0, audit existing administrative and player-facing lists and
+tables for this standard. Include the Playlist editor's Source and
+Destination song tables, which currently use alphabetical text ordering,
+and the Songmaster Controls playlist selector, whose sort remains
+unverified. Review other user-facing lists and tables where applicable.
 
 Operational messages use the shared `admin-messages.js` renderer and
 `admin.css` styles. Each begins with a bold uppercase severity and a colon.
@@ -5379,7 +5398,7 @@ defects were identified.
 The temporary acceptance database was removed. The regular development
 database and actual music files were not modified during acceptance.
 
-### Deferred player-facing button-style harmonization
+### Deferred player-facing button and message harmonization
 
 After the current playlist administration development sequence, replace
 the player-facing primary and secondary action-button styles with the
@@ -5390,6 +5409,12 @@ Evaluate red buttons for destructive player-facing actions individually,
 subject to operator visual approval. Preserve existing gameplay behavior.
 This is a deferred visual refinement, not part of the current playlist
 administration implementation sequence.
+
+During pre-v1.0.0 production-readiness polishing, also review player-facing
+informational, success, warning, and error messages. Harmonize them with the
+administrative INFO, SUCCESS, WARNING, and ERROR presentation where
+appropriate. The operator specifically approved the administrative message
+presentation during Assignment B physical review.
 
 ## 61. Catalog Administration (v0.3.0)
 
@@ -6564,9 +6589,9 @@ A null fraction indicates indeterminate progress. Counts from Discovery
 remain available during Analysis and Database Update. The worker publishes
 progress and outcomes under a short lock, which also protects reads and the
 cancellation gate. Filesystem inspection, database work, and worker joins
-run outside that lock. The future UI will poll ordinary HTTP status every
-250 milliseconds while observing a running operation and stop active polling
-on terminal completion. Section 61.13 defines the single progress bar.
+run outside that lock. The administrative page polls ordinary HTTP status every 250 milliseconds
+while observing a running operation and approximately every two seconds when
+inactive. Section 61.13 defines the single progress bar.
 There are no artificial phase display delays.
 
 **Decision 42 — Orderly shutdown.** Lifespan shutdown stops maintenance
@@ -6627,45 +6652,79 @@ routes.
 
 ### 61.10 Administrative navigation and Catalog Songs
 
-Extend standalone `/admin` with a top-level **Catalog** destination containing
-**Songs** and **Problems**. Keep **Playlists** as its own destination with
-its accepted appearance and behavior. Expose destinations as their
-functionality becomes available. Reuse existing infrastructure and the
-Section 60.10 conventions for dark blue structural headings, light
-workspaces, gold ordinary actions, semantic messages, and disabled, hover,
-pressed, and keyboard-focus states.
+**Decision 46 — Catalog Songs.** The approved tab order is Playlists,
+Catalog Songs, Catalog Problems, Playback Defaults, Scoring, and Game History.
+Opening `/admin` selects Playlists. The administrative page exposes Playlists and Catalog
+Songs. The existing dark blue headings, light blue-gray workspaces, gold
+actions, and semantic feedback styles apply to the new workspace.
 
-Provide a desktop-oriented, independently scrolling Songs table. All
-columns are sortable.
+Catalog Songs loads the complete persisted catalog in one request. Its
+independently scrolling table has stationary column headings, filters, counts,
+and controls. Artist, Title, Length, File Size, Relative Path, Date Added, and
+Status are sortable. The initial order is Artist then Title, ascending.
+Catalog Songs follows the natural ordering, fixed ascending tie-breakers,
+and missing-last behavior in Section 60.10. The selected column determines
+the ordering independently of previous sorts. Artist, Title, and Relative
+Path use the extra width on wide displays. Length, File Size, Date Added,
+and Status stay compact, and Length and File Size align right.
+The browser applies Boolean Artist and Title expressions, recursive directory
+filtering including the catalog root, and stored status filtering. Available
+tracks have valid media and no stored media diagnostic. Metadata review can
+coexist with availability. The status filter also offers Metadata needs review
+and Media problems. Search Help shares the playlist editor's Boolean
+explanation and adds guidance on Catalog Songs filters. Expanded help uses
+available vertical space. Preview Song, Song Details, Reconcile Catalog, and
+Refresh Table are available. The Catalog Songs heading stays to the left
+of the actions. The actions share one row when space allows and wrap into
+right-aligned rows beside the heading on narrower windows. Replace and Delete belong to Assignment D. Rebuild Catalog belongs
+to Assignment F and will also start here.
 
-| Columns | Filters |
-| --- | --- |
-| Artist, Title, Length, File Size, Relative Path, Date Added, Status | Artist and Title with existing Boolean search, Directory using existing hierarchy conventions, Status by applicable catalog health |
+**Decision 47 — Selection.** The recording table uses the playlist editor's
+row selection, Ctrl toggle, Shift range, and keyboard navigation. Ctrl+A
+selects all matching rows in the table, including rows outside the viewport.
+Search inputs keep normal text selection. Sorting preserves selected
+identities. Filtering removes identities that leave the matching set.
+Preview Song and Song Details require one selection. Preview Song also
+requires stored media availability.
 
-Keep internal track IDs and raw fingerprints out of ordinary columns.
-Reuse Search help, selection and keyboard shortcuts, sort conventions,
-matching counts, and compact administrative table styling from Section 60.
-Provide **Reconcile Catalog…**, **Rebuild Catalog…**, and **Refresh**. For
-exactly one selected record, offer **Preview Song**, **View Song Details…**,
-and **Replace Song…**. Offer **Delete Songs…** for one or more selected
-records. Combine selection requirements with authoritative operation
-capabilities. The workspace has no track enable/disable controls.
+**Decision 48 — Refresh and context.** Refresh Table retrieves persisted catalog
+contents. Refresh Table and successful reconciliation clear selection and return the
+table to the top. Artist and Title expressions, Status, and sort survive.
+Directory survives while it remains represented, otherwise it resets to All
+directories. Navigation keeps workspace context in page memory. Reload starts
+a fresh session.
+
+**Decision 49 — Preview.** Catalog Songs, Song Details, and Playlists share
+the existing standalone preview session and player window. Closing Details,
+changing selection, and switching workspaces leave playback running. A new
+Preview request uses the same window. Catalog Songs and Details disable
+Preview for stored missing, inaccessible, or invalid media. The media route
+still checks the file when playback is requested. Preview is available during
+gameplay and reconciliation.
 
 ### 61.11 Song Details
 
-Provide a read-only modal displaying stored artist, title, length, file
-size, relative path, date added, metadata source, metadata status, media
-status, associated Catalog Problems, and playlist memberships. Opening
-the dialog performs no filesystem inspection.
+**Decision 50 — Song Details.** The read-only modal shows Song
+Information (Artist, Title, Length, File Size, Relative Path, Date Added, and
+the grouped recording fingerprint), Catalog Problems (Status, Metadata Source,
+Media Status, and persisted diagnostics), and Playlist Membership (Direct,
+Inherited, or Both). Membership follows the full chain of composite playlists
+and lists each containing playlist once. Empty diagnostics and membership and
+an unavailable fingerprint are labeled. Dark blue heading bars with white
+text separate the three sections. Compact, accessible copy icons accompany
+relative path, fingerprint, and individual diagnostic messages. On trusted-LAN HTTP, the
+dialog attempts browser copy and selects the text for manual copying when
+clipboard access is unavailable. Preview Song and Close use the existing
+standalone player and modal behavior.
 
-List every playlist whose resolved composition contains the song. Show
-applicable membership counts and a **Membership** column with **Direct**,
-**Inherited**, or **Direct and inherited**. Use the existing independent
-administrative player for **Preview Song** and provide **Close**.
-
-Provide right-justified copy icons for the relative path and each diagnostic
-message. Include tooltips, accessible labels, keyboard focus, and brief
-successful-copy feedback. Exact icon artwork is deferred.
+`GET /api/admin/catalog` retains its existing stored-track contract.
+`GET /api/admin/catalog/{track_id}/details` returns the same stored track
+record, the formatted fingerprint or null, a deduplicated list of stored
+diagnostic messages, and playlist entries with `is_direct` and `is_inherited`.
+The new route uses one SQLite read snapshot for recording facts, diagnostics,
+and reverse playlist traversal. Catalog and Details do not inspect music
+files. Both use the existing administrative access policy and no-store
+responses. Unknown recording IDs return the existing `track_not_found` error.
 
 ### 61.12 Catalog Problems workspace
 
@@ -6684,48 +6743,61 @@ External-only problems may have diagnostics and no specialized action.
 
 ### 61.13 Maintenance progress and results
 
-Use one conventional progress dialog for both operations, with a single
-progress bar and a short status message driven by the server-managed
-operation state. Measured reconciliation time is dominated by Discovery.
-Discovery retains its enumeration and inspection stages, followed by
-Analysis and Database Update. Continue to issue the underlying phase and
-progress notifications and observe the cancellation boundary in Section 61.8.
+**Decision 51 — Reconciliation initiation.** Reconcile Catalog immediately
+requests server admission using Section 61.9. The start button disables
+while the request is outstanding. On acceptance, the Catalog Songs view
+opens the progress dialog and offers Reconciliation Progress while the
+operation is active. Reconciliation Progress also works for a run started
+in another browser.
+Start conflicts use the existing administrative error presentation and
+require an explicit retry.
 
-| Status message | Progress bar | Cancellation |
+**Decision 52 — Progress and cancellation.** One progress bar and a short
+message reflect the latest server phase.
+
+| Status message | Progress bar | Additional information |
 | --- | --- | --- |
-| Enumerating recordings… | Indeterminate | Enabled |
-| Inspecting recordings… | Determinate, with counts and percentage | Enabled |
-| Analyzing catalog… | Indeterminate | Enabled |
-| Updating database… | Indeterminate | Disabled |
+| Enumerating recordings… | Indeterminate | Current directory and discovered count |
+| Inspecting recordings… | Determinate | Directory, examined and total counts, percentage, healthy and unhealthy counts |
+| Analyzing catalog… | Indeterminate | Cancellation availability from the server |
+| Updating database… | Indeterminate | Transaction completion message and disabled Cancel |
 
-Show elapsed time measured by the operation controller. During enumeration,
-show the current relative directory and running MP3 count. During inspection,
-show the current relative directory, enumerated total, examined count,
-percentage examined, and healthy and unhealthy observation counts. Use the
-enumerated total from the same Discovery run. The browser may miss brief
-intermediate stages. Advance on authoritative status and impose no artificial
-delay or minimum phase-display duration.
+Cancel requests cooperative cancellation for the observed UUID. The
+server governs the cancellation window. When it reports cancellation pending,
+the dialog displays Canceling… and keeps Close available. A late request can
+be rejected during Database Update and the dialog continues to observe the
+actual result. Close dismisses the dialog and leaves the operation and polling
+running. Short phases can pass between polls.
 
-Provide distinct **Close** and **Cancel** controls. Close dismisses the
-dialog and leaves the server operation running. Cancel requests cancellation.
-During Discovery and Analysis, explain that successful cancellation leaves
-the database unchanged. During Database Update disable Cancel and explain
-that the transaction is being completed. Throughout a run, both maintenance
-initiation controls and other prohibited catalog mutations are disabled
-across administrative tabs. Show in-progress status and a gold
-**View Progress…** action in Songs to reopen the dialog.
+**Decision 53 — Results and terminal outcomes.** Success displays the server's
+committed elapsed time, examined, unchanged, updated, relocated, new, and
+total catalog counts, including zeros, under Reconciliation Summary.
+The Catalog Problems section shows the nonzero problem categories or a
+no-problems message and distinguishes the total outstanding count.
+Both sections use dark blue heading bars with white text. The SUCCESS
+message remains the operational outcome when problems are present. Canceled and failed outcomes show
+a short message, including the server's public failure explanation when
+available. View Problems becomes available with Assignment C.
 
-On success, refresh the committed information and show a standard SUCCESS
-summary. For reconciliation, use the committed counts in Section 61.5
-for physical MP3s examined, new songs added, existing tracks unchanged,
-updated or relocated, final catalog size, and outstanding problems in total
-and by classification. Include elapsed time. Rebuild uses the same
-presentation with appropriate statistics. When problems remain, add a semantic
-WARNING section with their number and classification. **Close** returns to
-the refreshed Songs workspace. **View Problems** is the explicit navigation
-action. When no problems remain, say so and omit that action. Persist the
-current problem collection and last-successful-maintenance timestamp.
-Persistent run histories and summary histories are outside scope.
+A run observed in progress presents its outcome automatically when
+Catalog Songs is visible, even if Progress was closed. While Playlists is
+visible, successful results remain available through Reconciliation Results
+and any cancellation or failure message appears in Catalog Songs. A prior
+completed run discovered at page load offers Reconciliation Results without
+opening a dialog. A dismissed outcome stays dismissed. The results remain
+available for the server's current successful operation until another
+operation begins or the server restarts.
+
+**Decision 54 — Page-wide observation.** The administrative page requests
+status on load and polls every 250 milliseconds during maintenance and
+approximately every two seconds otherwise. It allows one outstanding
+status request at a time, retries status after temporary connection failures,
+and continues across tabs. Operation UUIDs and invalidation of pending
+reads after mutation responses keep obsolete cancellation and status
+responses from changing the current display. A newly observed successful
+commit refreshes visible catalog contents or marks the cached catalog for
+reload on return. Each completion is processed once. Observation uses
+the existing HTTP maintenance interface.
 
 ### 61.14 Portable playlist export and import
 
@@ -6805,8 +6877,8 @@ as specified above. Both procedures leave all physical music files intact.
 | 2 | Fingerprint uniqueness and Catalog Problems persistence. Both increments complete and accepted on December 13, 2026. |
 | 3 | Catalog Reconciliation Engine. Increments 3A through 3G are complete and accepted. |
 | 4 | Server-managed maintenance operations, progress, cancellation, and gameplay exclusion. Complete and accepted through automated verification. |
-| 5 | Catalog Songs workspace and Song Details dialog |
-| 6 | Reconciliation controls, progress dialog, and results dialog |
+| 5 | Catalog Songs workspace and Song Details dialog. Complete and accepted. |
+| 6 | Reconciliation controls, progress dialog, and results dialog. Complete and accepted. |
 | 7 | Catalog Problems workspace |
 | 8 | Catalog deletion, song replacement, and assisted problem resolution |
 | 9 | Portable playlist export/import |
@@ -6816,7 +6888,7 @@ as specified above. Both procedures leave all physical music files intact.
 | Assignment | Delivery sequence |
 | --- | --- |
 | A | Increment 4 — Server-managed maintenance operations |
-| B | Increments 5 and 6 — Catalog Songs workspace, Details, reconciliation controls, progress, and results |
+| B | Increments 5 and 6 — Catalog Songs workspace, Song Details, reconciliation controls, progress, and results. Complete and accepted. |
 | C | Increment 7 — Catalog Problems workspace |
 | D | Increment 8 — Catalog deletion, replacement, and assisted resolution |
 | E | Increment 9 — Portable playlist export/import |
@@ -6835,6 +6907,30 @@ actual music files untouched during implementation and acceptance testing.
 Preserve accepted playlist editor behavior apart from removal of manual
 song enable/disable presentation. Avoid unrelated refactoring and UI
 redesign.
+
+**Structured physical acceptance for Assignment F / Increment 11.** Prepare
+isolated fixtures with synthetic recordings, catalog problems, and playlist
+compositions. Give the operator explicit scenarios and expected observable
+behavior across the complete catalog maintenance interface.
+
+- Browse, filter, and open Details. The operator can inspect a recording
+  and continue listening in the standalone window while changing workspaces.
+- Start reconciliation, dismiss and reopen progress, and review results.
+  The visible outcome explains completion and any remaining problems.
+- Review Catalog Problems and exercise assisted resolution, replacement,
+  and deletion on fixture recordings. The operator can identify the
+  affected recording, understand the requested change, and find its
+  resulting state in the appropriate workspace.
+- Export and import a fixture playlist composition. The operator can
+  recognize the portable artifact and inspect the restored composition.
+- Review Rebuild confirmation and run Rebuild against the isolated
+  fixture. The operator can understand the scope before confirming and
+  follow the outcome back to the refreshed catalog.
+
+Review real desktop interaction, playback, visual hierarchy, and continuity
+across workflows. Complement automated regression coverage with these
+human-facing exercises. Use focused physical acceptance for the
+intervening UI assignments.
 
 Playback Defaults, Scoring, and Game History follow catalog administration
 for v0.3.0. The developer scoring parameters remain maintainer settings
@@ -7530,18 +7626,172 @@ browser assets and message rendering path were preserved. Verification
 used isolated synthetic fixtures. The regular development database,
 backups, and actual local and NAS collections were untouched.
 
+#### Increments 5 and 6 implementation status
+
+Assignment B started from clean `master` at `6087fc9`, matching the local
+`origin/master` ref. The isolated baseline passed 1,101 Python tests and
+114 JavaScript cases across 15 files. The application release remains v0.2.0.
+The initial implementation used administrative assets v24. Alembic remains at
+`0011_catalog_problems`.
+
+Catalog Songs, Song Details, shared standalone preview, and maintenance
+presentation implement Decisions 46–54. Browser coverage combines controlled
+maintenance snapshots and a real server reconciliation of synthetic MP3s.
+The Firefox catalog workflow exercises a 4,103-record persisted catalog,
+including scrolling with stationary headings, filtering, selecting all matches,
+and reusing the same preview window in Catalog Songs, Song Details, and
+Playlists. Controlled snapshots include the short reconciliation phases,
+connection loss, and both accepted and late cancellation. The existing
+administrative browser fixture now seeds the title it already asserted.
+No engine or cancellation-boundary defect was identified. The Song Details
+route uses the `/details` suffix to preserve the existing response to an
+unsupported catalog record deletion request.
+
+The focused suites passed 58 Python tests and 43 JavaScript cases. Full
+regression passed 1,102 Python tests and 116 JavaScript cases across 16 files.
+All three existing Firefox suites passed: administrative playlist and preview,
+production UI at desktop and mobile sizes, and live lifecycle across contexts
+and a server restart. The new Catalog Songs Firefox suite passed. A
+representative run loaded and rendered 4,103 rows in about 0.87 seconds, applied
+a filter in about 0.12 seconds, and selected all 4,103 rows in about 0.13
+seconds, including the automation round trips. These measurements are
+observations. Automated browser playback verified decoded audio and
+independent window behavior. Desktop audio output and window placement remain
+part of physical acceptance.
+
+Repository-wide Ruff lint, formatting checks for new files and changed Python
+sections, and Git whitespace checks passed. A whole-tree formatting check
+reports the same 53 pre-existing files as the baseline. The generated
+acceptance fixture was smoke-tested through real HTTP startup and
+reconciliation. It committed one relocation and one insertion with two
+outstanding problems, a missing recording and invalid media.
+
+At the end of initial implementation, physical operator acceptance and
+Assignment B completion were pending. Automation used generated media
+and temporary databases. The regular development database, its backups, and
+actual local and NAS music collections were untouched.
+
+##### Operator presentation refinements (assets v25)
+
+The operator confirmed fast search and sorting, workspace state preservation,
+standalone preview, keyboard navigation, modal dismissal, and successful
+reconciliation. The physical review identified excess width in compact
+columns and requested clearer dialog sections, action labels, and expanded
+Search Help. Assets v25 implement those presentation refinements.
+Catalog Songs sorting already follows the newly approved standard in
+Section 60.10. The retrospective sort audit and player-facing UI
+harmonization are deferred to production readiness.
+
+The refinement verification passed all 116 JavaScript cases and the focused
+administrative asset HTTP test. The existing administrative Firefox suite
+passed, including playlist editing, large catalogs, and standalone preview.
+The Catalog Songs Firefox suite checked
+column proportions at 1280×800 and 1920×800, full Search Help expansion at
+1920×1440, keyboard copy fallback, shared preview playback, and successful
+results with and without outstanding problems. Repository-wide Ruff lint,
+formatting for the changed browser suite, and Git whitespace checks passed.
+The full Python regression remains the Assignment B implementation result.
+
+The v25 visual review covered ordinary and wide desktop windows, expanded
+Search Help, the Song Details headings, field alignment and Preview Song,
+and the two reconciliation results sections and distinguished problem total.
+The remaining feedback concerned how much space expanded help could use and
+the visible enclosure around copy icons.
+
+##### Final presentation refinements (assets v26)
+
+The operator accepted the v25 column layout, Preview Song labels, Details
+sections, and reconciliation results. Assets v26 addressed the two remaining
+comments. Expanded Catalog Songs Search Help follows the
+Playlist editor's layout convention, with no minimum recording-table
+height. Help scrolls internally when it fills the available workspace, and
+collapsing it restores the normal table layout. In Song Details, the
+right-aligned copy icons now rest without a visible frame or gold fill.
+The icons retain accessible names, tooltips, keyboard focus, and clipboard
+fallback.
+
+Focused Firefox verification at 1280×480 confirmed that the open help
+scrolls internally with no visible recording-table area and that collapse
+restores the table height. The suite also checked unframed resting icons,
+hover and keyboard focus, clipboard success and manual-selection fallback,
+standalone preview, and reconciliation. All 116 JavaScript cases, the
+administrative asset HTTP test, repository-wide Ruff lint, focused
+formatting checks, and Git whitespace checks passed.
+
+The operator successfully completed physical acceptance with assets v26.
+Search Help's wording, expansion, and scrolling were accepted along with
+the copy icons' unframed resting appearance, hover treatment, and visible
+keyboard focus. All previously reviewed functionality and presentation
+remained accepted.
+
+##### Assignment B closure (assets v27)
+
+The final approved Catalog Songs labels are **Song Details**,
+**Reconciliation Progress**, **Reconciliation Results**, and **Refresh Table**.
+**Preview Song** and **Reconcile Catalog** retain their labels. The action
+group stays to the right of the heading and wraps into right-aligned rows
+when horizontal space is limited. The action group fits on one row at
+ordinary desktop widths.
+
+The focused Firefox suite verified the labels and the complete available
+action group at 1280, 600, and 360 pixels. It checked single-row and wrapped
+layouts, right alignment, button spacing, and absence of horizontal page
+overflow. The suite also verified that the renamed progress and result
+actions still open their dialogs. All 116 JavaScript cases, the asset-version
+HTTP test, repository-wide Ruff lint, focused formatting, and Git whitespace
+checks passed.
+
+Increments 5 and 6 and Assignment B are complete and accepted.
+Assignments C through F remain unstarted.
+
+##### Isolated physical operator acceptance
+
+Use a desktop Firefox session with audio output and FFmpeg on the server host.
+From the repository root, use the existing locked application environment.
+
+```bash
+WST_ACCEPTANCE_DIR=$(mktemp -d /tmp/wst-catalog-acceptance.XXXXXX)
+.venv/bin/python tools/prepare_catalog_acceptance.py "$WST_ACCEPTANCE_DIR" &&
+env -u WST_PUBLIC_URL WST_DATABASE_PATH="$WST_ACCEPTANCE_DIR/catalog.sqlite3" \
+  WST_MUSIC_ROOT="$WST_ACCEPTANCE_DIR/music" WST_HOST=127.0.0.1 WST_PORT=8066 \
+  .venv/bin/python -m who_sings_that.web
+```
+
+1. Open `http://127.0.0.1:8066/admin`. Start in Playlists, then open Catalog
+   Songs. Scroll the table and check that headings, counts, filters, and
+   buttons stay in place. Sort by a column and try Directory, Status, and
+   an Artist expression such as `Alpha OR Beta`. Use Ctrl+A in the table
+   and in the search field, then narrow the matches and check selection.
+2. Open Anthem's Details. Check the stored facts, grouped fingerprint,
+   and the three membership examples. Copy the relative path or
+   fingerprint. Preview Anthem and confirm that the tone plays in the
+   standalone window. Close Details, change the selection, and switch
+   between Playlists and Catalog Songs while the tone continues.
+3. With a filter and sort set, choose Reconcile Catalog. Observe the phases
+   that are visible and try Close and Reconciliation Progress if the run is
+   still active. On success, review the summary, dismiss it, and reopen
+   Reconciliation Results. The fixture stages one relocation, one addition, one missing
+   recording, and one bad MP3. Check the preserved filter and sort and the
+   cleared selection. Encore should now play the second tone from the same
+   preview window. A fast local run can skip short phases, including the
+   cancellation window. The automated cases exercise those conditions.
+
+Stop the foreground server with Ctrl+C. Close the two browser windows and
+remove the generated fixture from the same shell.
+
+```bash
+rm -r -- "$WST_ACCEPTANCE_DIR"
+unset WST_ACCEPTANCE_DIR
+```
+
 ### 61.17 Deferred implementation decisions
 
-- **Catalog read contracts.** Define catalog status and how existing per-track
-  diagnostics feed the future read contracts.
 - **Assisted resolution.** Define problem-specific display details,
   stale-resolution checks, and action-specific confirmations during the
   relevant subincrements.
-- **Maintenance presentation and Rebuild coordination.** Implement browser
-  polling and stale-response handling using the operation UUID in Section
-  61.9. Define how Rebuild confirmation, optional export, playlist mutation
-  restrictions, and the data to be removed stay consistent. Finalize
-  Rebuild-specific counts and copy-icon artwork.
+- **Rebuild coordination.** Define how Rebuild confirmation, optional export,
+  playlist mutation restrictions, and the data to be removed stay consistent.
+  Finalize Rebuild-specific counts and copy-icon artwork.
 - **Portable playlist import/export.** Define the UI, JSON schema and format
   validation, matching normalization details, existing-name conflicts,
   inclusion dependency handling and cycle prevention, unresolved-match

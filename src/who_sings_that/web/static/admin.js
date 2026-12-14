@@ -1,11 +1,13 @@
-import { adminRequest } from "./admin-api.js?v=23";
-import { showMessage } from "./admin-messages.js?v=23";
+import { adminRequest } from "./admin-api.js?v=27";
+import { installCatalog } from "./admin-catalog.js?v=27";
+import { installMaintenance } from "./admin-maintenance.js?v=27";
+import { showMessage } from "./admin-messages.js?v=27";
 
-import { installResolvedViewer } from "./admin-resolved.js?v=23";
-import { installPlaylistEditor } from "./admin-editor.js?v=23";
+import { installResolvedViewer } from "./admin-resolved.js?v=27";
+import { installPlaylistEditor } from "./admin-editor.js?v=27";
 import {
   bindRowSelection, byId, cell, count, playlistPath, readCompositionResolution, readPlaylists, requireResponse, validPlaylist,
-} from "./admin-ui.js?v=23";
+} from "./admin-ui.js?v=27";
 
 const listing = byId("listing");
 const playlistCount = byId("playlist-count");
@@ -272,3 +274,5 @@ confirmDelete.addEventListener("click", async () => {
 });
 
 void refreshPlaylists();
+
+installMaintenance(installCatalog());

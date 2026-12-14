@@ -106,6 +106,22 @@ class CatalogResponse(BaseModel):
     tracks: tuple[TrackResponse, ...]
 
 
+class TrackPlaylistMembershipResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    playlist_id: str
+    name: str
+    is_direct: bool
+    is_inherited: bool
+
+
+class SongDetailsResponse(BaseModel):
+    track: TrackResponse
+    fingerprint: str | None
+    diagnostics: tuple[str, ...]
+    playlists: tuple[TrackPlaylistMembershipResponse, ...]
+
+
 class PlaylistMetadata(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

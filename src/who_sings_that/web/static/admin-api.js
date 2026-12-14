@@ -11,8 +11,9 @@ export class AdminApiError extends Error {
   }
 }
 
-export async function adminRequest(path, { method = "GET", json, exactTrackIds = false } = {}) {
+export async function adminRequest(path, { method = "GET", json, exactTrackIds = false, signal } = {}) {
   const options = { method, cache: "no-store", headers: { Accept: "application/json" } };
+  if (signal) options.signal = signal;
   if (json !== undefined) {
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(json, (_key, value) =>

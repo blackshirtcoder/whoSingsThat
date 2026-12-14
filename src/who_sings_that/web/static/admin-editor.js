@@ -1,12 +1,12 @@
-import { DraftResolution, PlaylistDraft } from "./admin-draft.js?v=23";
-import { installSourcePlaylists, sourceCycleMessage, sourceItemCount } from "./admin-source-playlists.js?v=23";
-import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=23";
-import { installSongTable, trackCells } from "./admin-song-table.js?v=23";
-import { showMessage } from "./admin-messages.js?v=23";
+import { DraftResolution, PlaylistDraft } from "./admin-draft.js?v=27";
+import { installSourcePlaylists, sourceCycleMessage, sourceItemCount } from "./admin-source-playlists.js?v=27";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=27";
+import { installSongTable, trackCells } from "./admin-song-table.js?v=27";
+import { showMessage } from "./admin-messages.js?v=27";
 import {
   bindRowSelection, byId, cell, childId, compositionRequest, playlistPath, readCompositionResolution,
   readPlaylists, requireResponse, validCatalogTrack, validateEditState,
-} from "./admin-ui.js?v=23";
+} from "./admin-ui.js?v=27";
 
 const format = new Intl.NumberFormat();
 
@@ -602,8 +602,8 @@ export function installPlaylistEditor(onReturn, resolvedViewer) {
     leaveDialog.close();
     finish();
   });
-  management.closest("body").querySelector("nav a[aria-current]").addEventListener("click", (event) => {
-    if (!current || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  byId("playlists-tab").addEventListener("click", (event) => {
+    if (!current || view.closest("[hidden]") || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     leave();
   });
@@ -636,7 +636,7 @@ export function installPlaylistEditor(onReturn, resolvedViewer) {
   undo.addEventListener("click", () => navigateHistory("undo"));
   redo.addEventListener("click", () => navigateHistory("redo"));
   document.addEventListener("keydown", (event) => {
-    if (!current || event.defaultPrevented || !event.ctrlKey || event.altKey || event.metaKey) return;
+    if (!current || view.closest("[hidden]") || event.defaultPrevented || !event.ctrlKey || event.altKey || event.metaKey) return;
     const key = event.key.toLowerCase();
     if (key !== "z" && (key !== "y" || event.shiftKey)) return;
     const target = event.target;

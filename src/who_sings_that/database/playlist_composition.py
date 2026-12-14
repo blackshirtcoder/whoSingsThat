@@ -36,6 +36,46 @@ from .playlists import (
 
 
 @dataclass(frozen=True, slots=True)
+class TrackPlaylistMembership:
+    playlist_id: str
+    name: str
+    is_direct: bool
+    is_inherited: bool
+
+
+def read_track_playlist_memberships(
+    session: Session, track_id: int
+) -> tuple[TrackPlaylistMembership, ...]:
+    """Find direct memberships and walk upward through composite playlists."""
+    direct = (
+        select(PlaylistTrackRow.playlist_id)
+        .where(PlaylistTrackRow.track_id == track_id)
+        .cte("direct_memberships")
+    )
+    reachable = select(direct.c.playlist_id).cte("reachable_playlists", recursive=True)
+    # UNION deduplicates diamond paths and terminates even with a corrupt cycle.
+    reachable = reachable.union(
+        select(PlaylistInclusionRow.parent_playlist_id).join(
+            reachable, PlaylistInclusionRow.child_playlist_id == reachable.c.playlist_id
+        )
+    )
+    inherited = select(PlaylistInclusionRow.parent_playlist_id).where(
+        PlaylistInclusionRow.child_playlist_id.in_(select(reachable.c.playlist_id))
+    )
+    rows = session.execute(
+        select(
+            PlaylistRow.playlist_id,
+            PlaylistRow.name,
+            PlaylistRow.playlist_id.in_(select(direct.c.playlist_id)),
+            PlaylistRow.playlist_id.in_(inherited),
+        )
+        .where(PlaylistRow.playlist_id.in_(select(reachable.c.playlist_id)))
+        .order_by(PlaylistRow.name_key, PlaylistRow.playlist_id)
+    )
+    return tuple(TrackPlaylistMembership(*row) for row in rows)
+
+
+@dataclass(frozen=True, slots=True)
 class PlaylistEditState:
     """Saved metadata and direct composition from one database snapshot."""
 

@@ -5,18 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Who Sings That? — Administration</title>
     <link rel="icon" href="/favicon.ico">
-    <link rel="stylesheet" href="/static/admin.css?v=23">
-    <script type="module" src="/static/admin.js?v=23"></script>
+    <link rel="stylesheet" href="/static/admin.css?v=27">
+    <script type="module" src="/static/admin.js?v=27"></script>
   </head>
   <body>
     <header class="admin-header">
       <h1>Who Sings That? Administration</h1>
       <nav aria-label="Administration">
-        <a href="/admin" aria-current="page">Playlists</a>
+        <a id="playlists-tab" href="/admin" aria-current="page">Playlists</a>
+        <a id="catalog-tab" href="#catalog-workspace">Catalog Songs</a>
       </nav>
     </header>
 
     <main>
+      <div id="playlist-workspace">
       <section id="playlist-management" aria-labelledby="playlist-heading">
         <div class="toolbar">
           <h2 id="playlist-heading">Playlists<span id="playlist-count"></span></h2>
@@ -280,6 +282,73 @@
           </div>
         </div>
       </section>
+      </div>
+      <section id="catalog-workspace" aria-labelledby="catalog-heading" hidden>
+        <div class="toolbar">
+          <h2 id="catalog-heading">Catalog Songs</h2>
+          <div class="actions">
+            <button id="preview-catalog-song" type="button" disabled>Preview Song</button>
+            <button id="catalog-details" type="button" aria-haspopup="dialog" disabled>Song Details</button>
+            <button id="catalog-maintenance" type="button">Reconcile Catalog</button>
+            <button id="catalog-results" type="button" aria-haspopup="dialog" hidden>Reconciliation Results</button>
+            <button id="catalog-refresh" type="button">Refresh Table</button>
+          </div>
+        </div>
+        <p id="catalog-notice" class="admin-message" role="status"></p>
+        <p id="catalog-preview-notice" class="admin-message" role="status"></p>
+        <p id="maintenance-notice" class="admin-message" role="status"></p>
+        <div id="catalog-content" hidden>
+          <div class="song-filters">
+            <div>
+              <label for="catalog-artist">Artist</label>
+              <input id="catalog-artist" type="search" aria-describedby="catalog-artist-error" autocomplete="off">
+            </div>
+            <div>
+              <label for="catalog-title">Title</label>
+              <input id="catalog-title" type="search" aria-describedby="catalog-title-error" autocomplete="off">
+            </div>
+            <div>
+              <label for="catalog-directory">Directory</label>
+              <select id="catalog-directory"></select>
+            </div>
+            <div>
+              <label for="catalog-status-filter">Status</label>
+              <select id="catalog-status-filter">
+                <option value="all">All songs</option>
+                <option value="available">Available</option>
+                <option value="metadata">Metadata needs review</option>
+                <option value="media">Media problems</option>
+              </select>
+            </div>
+            <div id="catalog-filter-errors" class="admin-message filter-errors" data-severity="error" role="status" hidden>
+              <strong>ERROR:</strong>
+              <div>
+                <div id="catalog-artist-error"></div>
+                <div id="catalog-title-error"></div>
+              </div>
+            </div>
+          </div>
+          <div class="song-filter-toolbar">
+            <p id="catalog-counts" class="song-counts muted" role="status"></p>
+            <button id="clear-catalog-filters" class="clear-song-filters" type="button">Clear Filters</button>
+            <details id="catalog-search-help" class="song-search-help">
+              <summary>Search help</summary>
+              <div class="search-help-content" role="region" aria-label="Catalog song search reference" tabindex="0">
+                <div class="shared-search-help"></div>
+                <h5>Status</h5>
+                <p>Status reflects stored catalog information. Available means valid media with no recorded
+                  media problems. A song can be available and still need metadata review. Media problems
+                  includes recordings marked missing, inaccessible, or invalid.</p>
+                <h5>Combined filters</h5>
+                <p>A song must satisfy all active filters. For example, choose <strong>Rock</strong> in Directory
+                  and <strong>Media problems</strong> in Status to find recordings with media problems in Rock
+                  and its subfolders.</p>
+              </div>
+            </details>
+          </div>
+          <div id="catalog-songs" class="table-scroll member-scroll"></div>
+        </div>
+      </section>
     </main>
 
     <template id="shared-song-search-help">
@@ -473,5 +542,66 @@
         <button id="confirm-delete" class="danger" type="button" disabled>Delete Playlist</button>
       </footer>
     </dialog>
+    <dialog id="song-details-dialog" class="catalog-dialog" aria-labelledby="song-details-heading">
+      <header class="dialog-heading"><h2 id="song-details-heading">Song Details</h2></header>
+      <div class="dialog-body">
+        <p id="song-details-notice" class="admin-message" role="status"></p>
+        <p id="details-preview-notice" class="admin-message" role="status"></p>
+        <div id="song-details-content" hidden>
+          <section aria-labelledby="recording-information-heading">
+            <h3 id="recording-information-heading" class="panel-title catalog-section-heading">Song Information</h3>
+            <dl id="recording-information" class="catalog-facts"></dl>
+          </section>
+          <section aria-labelledby="catalog-health-heading">
+            <h3 id="catalog-health-heading" class="panel-title catalog-section-heading">Catalog Problems</h3>
+            <dl id="catalog-health" class="catalog-facts"></dl>
+          </section>
+          <section aria-labelledby="playlist-membership-heading">
+            <h3 id="playlist-membership-heading" class="panel-title catalog-section-heading">Playlist Membership</h3>
+            <div id="song-playlists"></div>
+          </section>
+        </div>
+      </div>
+      <footer class="dialog-actions">
+        <button id="preview-details-song" type="button" disabled>Preview Song</button>
+        <form method="dialog"><button type="submit" autofocus>Close</button></form>
+      </footer>
+    </dialog>
+
+    <dialog id="maintenance-progress-dialog" class="catalog-dialog" aria-labelledby="maintenance-progress-heading">
+      <header class="dialog-heading"><h2 id="maintenance-progress-heading">Reconciliation Progress</h2></header>
+      <div class="dialog-body">
+        <p id="maintenance-phase" role="status"></p>
+        <progress id="maintenance-progress" aria-labelledby="maintenance-phase" max="1"></progress>
+        <dl id="maintenance-counts" class="catalog-facts"></dl>
+        <p id="maintenance-cancellation" class="muted"></p>
+        <p id="maintenance-progress-notice" class="admin-message" role="status"></p>
+      </div>
+      <footer class="dialog-actions">
+        <button id="cancel-maintenance" type="button" disabled>Cancel</button>
+        <form method="dialog"><button type="submit" autofocus>Close</button></form>
+      </footer>
+    </dialog>
+
+    <dialog id="maintenance-results-dialog" class="catalog-dialog" aria-labelledby="maintenance-results-heading">
+      <header class="dialog-heading"><h2 id="maintenance-results-heading">Reconciliation Results</h2></header>
+      <div class="dialog-body">
+        <p id="maintenance-outcome" class="admin-message" role="status"></p>
+        <div id="maintenance-success-content" hidden>
+          <section aria-labelledby="maintenance-summary-heading">
+            <h3 id="maintenance-summary-heading" class="panel-title catalog-section-heading">Reconciliation Summary</h3>
+            <dl id="maintenance-summary" class="catalog-facts"></dl>
+          </section>
+          <section aria-labelledby="maintenance-problems-heading">
+            <h3 id="maintenance-problems-heading" class="panel-title catalog-section-heading">Catalog Problems</h3>
+            <div id="maintenance-problems"></div>
+          </section>
+        </div>
+      </div>
+      <footer class="dialog-actions">
+        <form method="dialog"><button type="submit" autofocus>Close</button></form>
+      </footer>
+    </dialog>
+
   </body>
 </html>

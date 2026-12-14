@@ -94,7 +94,9 @@ def open_admin(page: Page, url: str) -> None:
 
 def expect_playlist_count(page: Page, count: int) -> None:
     expect(page.locator("#playlist-heading")).to_have_text(f"Playlists ({count:,})")
-    expect(page.get_by_role("navigation", name="Administration").get_by_role("link")).to_have_text("Playlists")
+    expect(
+        page.get_by_role("navigation", name="Administration").get_by_role("link")
+    ).to_have_text(["Playlists", "Catalog Songs"])
 
 
 def check_listing(page: Page, url: str, database: Path) -> tuple[dict[str, str], int]:
@@ -869,6 +871,10 @@ def check_editor_layout(page: Page, url: str, database: Path) -> None:
         )
         connection.executemany("UPDATE tracks SET duration_seconds = ? WHERE track_id = ?",
                                [(12 * 60 + 34, tracks[1]), (123 * 60 + 45, tracks[2])])
+        connection.execute(
+            "UPDATE tracks SET title = ? WHERE track_id = ?",
+            ("Stored Title", tracks[1]),
+        )
     button(page, "Refresh").click()
     open_editor(page, "Long editor fixture")
     expect(page.locator("#source-songs")).to_contain_text("Artist - Long List 00.mp3")

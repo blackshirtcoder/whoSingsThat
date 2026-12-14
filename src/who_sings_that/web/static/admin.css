@@ -48,6 +48,7 @@ nav a[aria-current] {
   color: var(--accent);
   border-bottom: 2px solid var(--accent);
 }
+#playlist-workspace { display: contents; }
 main { padding: 1.25rem clamp(.75rem, 3vw, 2rem); }
 .toolbar, .actions, .dialog-actions {
   display: flex;
@@ -121,12 +122,12 @@ table { width: 100%; border-collapse: collapse; background: var(--surface); }
 #listing tbody tr { scroll-margin-top: 3.5rem; }
 
 @media (min-height: 420px) {
-  body:has(#playlist-management:not([hidden])) {
+  body:has(#playlist-workspace:not([hidden]) #playlist-management:not([hidden])) {
     display: flex;
     flex-direction: column;
     height: 100dvh;
   }
-  body:has(#playlist-management:not([hidden])) > main,
+  body:has(#playlist-workspace:not([hidden]) #playlist-management:not([hidden])) > main,
   #playlist-management {
     display: flex;
     flex-direction: column;
@@ -178,12 +179,12 @@ input, textarea {
 textarea { resize: vertical; }
 #name-help { margin: .25rem 0 0; font-size: .85rem; }
 
-body:has(#playlist-editor:not([hidden])) {
+body:has(#playlist-workspace:not([hidden]) #playlist-editor:not([hidden])) {
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
 }
-body:has(#playlist-editor:not([hidden])) main {
+body:has(#playlist-workspace:not([hidden]) #playlist-editor:not([hidden])) main {
   display: flex;
   flex: 1;
   min-height: 0;
@@ -265,7 +266,7 @@ body:has(#playlist-editor:not([hidden])) main {
 #save-as-form { max-height: calc(100dvh - 2rem - 2px); }
 
 @media (min-width: 701px) and (min-height: 580px) {
-  body:has(#playlist-editor:not([hidden])) { height: 100dvh; }
+  body:has(#playlist-workspace:not([hidden]) #playlist-editor:not([hidden])) { height: 100dvh; }
   .editor-panels { min-height: 20rem; }
   .destination-group:first-child { max-height: max(6.2rem, 25%); }
   .member-scroll { min-height: 3.3rem; }
@@ -582,4 +583,104 @@ html:has(#resolved-dialog[open]) { overflow: hidden; }
     margin-top: .2rem;
     padding-block: .3rem;
   }
+}
+
+/* Catalog Songs keeps controls and column headings above the scrolling recordings. */
+body:has(#catalog-workspace:not([hidden])) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+body:has(#catalog-workspace:not([hidden])) > main,
+#catalog-workspace, #catalog-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+#catalog-workspace > .toolbar {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+#catalog-heading { max-inline-size: max(4.75rem, 26vw); }
+#catalog-workspace > .toolbar .actions { justify-content: flex-end; }
+#catalog-workspace > .toolbar button { max-inline-size: 100%; }
+#catalog-songs { min-height: 6rem; max-height: min(60dvh, 28rem); }
+#catalog-songs table { min-width: 57rem; }
+#catalog-songs tbody { user-select: none; }
+/* Keep compact columns at their content width and let Artist, Title, and
+   Relative Path share the remaining space under automatic table layout. */
+#catalog-songs thead th:is(:nth-child(3), :nth-child(4), :nth-child(6), :nth-child(7)) { width: 1%; }
+#catalog-songs tbody td:is(:nth-child(3), :nth-child(4), :nth-child(6)) { white-space: nowrap; }
+#catalog-songs thead th:nth-child(4) { text-align: right; }
+#catalog-songs thead th:nth-child(7) { min-width: 13rem; }
+#catalog-content > .song-filter-toolbar:has(#catalog-search-help[open]) { flex: 0 1 auto; }
+#catalog-content:has(#catalog-search-help[open]) #catalog-songs { min-height: 0; }
+#catalog-search-help .search-help-content { overscroll-behavior: contain; }
+@media (min-height: 420px) {
+  body:has(#catalog-workspace:not([hidden])) { height: 100dvh; }
+  #catalog-songs { max-height: none; }
+}
+@media (min-width: 850px) {
+  #catalog-content .song-filters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+.catalog-dialog[open] { display: flex; flex-direction: column; }
+.catalog-dialog :is(.dialog-heading, .dialog-actions) { flex: none; }
+#song-details-dialog { width: min(50rem, calc(100% - 1.5rem)); }
+.catalog-section-heading {
+  margin: 0 0 .5rem;
+  padding: .3rem .55rem;
+  font-size: 1rem;
+}
+.catalog-dialog section + section { margin-top: 1rem; }
+#song-details-content .catalog-facts {
+  grid-template-columns: clamp(6.5rem, 25%, 10rem) minmax(0, 1fr);
+}
+.catalog-facts {
+  display: grid;
+  grid-template-columns: minmax(7rem, max-content) minmax(0, 1fr);
+  align-items: baseline;
+  gap: .35rem .85rem;
+  margin: .5rem 0;
+}
+.catalog-facts dt { font-weight: 600; }
+.catalog-facts dd { margin: 0; }
+.copyable-fact { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
+.copy-fact {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 1.85rem;
+  min-height: 1.85rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.copy-fact:hover:enabled { background: var(--row-hover); }
+.copy-fact:active:enabled { background: var(--selected); }
+.copy-icon {
+  position: relative;
+  display: block;
+  width: 1rem;
+  height: 1rem;
+}
+.copy-icon::before, .copy-icon::after {
+  position: absolute;
+  width: .55rem;
+  height: .7rem;
+  border: 1px solid currentColor;
+  border-radius: .1rem;
+  content: "";
+}
+.copy-icon::before { top: 0; right: 0; }
+.copy-icon::after { bottom: 0; left: 0; background: var(--surface); }
+#maintenance-progress { display: block; width: 100%; margin: .5rem 0; accent-color: var(--focus); }
+#maintenance-problems ul { margin: .3rem 0 .55rem; padding-inline-start: 1.35rem; }
+.catalog-problem-total {
+  margin-top: .55rem;
+  padding-top: .4rem;
+  border-top: 1px solid var(--border);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }

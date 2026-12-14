@@ -485,3 +485,68 @@ def test_unexpected_failures_are_logged_and_sanitized(client, monkeypatch, caplo
     error(response, 500, "internal_error")
     assert "private SQL details" not in response.text
     assert "private SQL details" in caplog.text
+
+
+def test_song_details_reads_stored_facts_and_reverse_composition(
+    client, tracks, monkeypatch
+):
+    from sqlalchemy.orm import Session
+
+    from who_sings_that.database.catalog_problems import NewCatalogProblem, add_problem
+    from who_sings_that.database.types import CatalogProblemType
+
+    good, bad = tracks
+    leaf = create(client, "Leaf", tracks=[good])
+    child = create(client, "Child", children=[playlist_id(leaf)])
+    create(
+        client, "Both", tracks=[good], children=[playlist_id(leaf), playlist_id(child)]
+    )
+    create(client, "Indirect", children=[playlist_id(child)])
+    create(client, "Unrelated")
+    engine = client.app.state.database_engine
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "UPDATE tracks SET fingerprint = ? WHERE track_id = ?",
+            ("1234567890abcdef", good),
+        )
+    with Session(engine) as session, session.begin():
+        add_problem(
+            session,
+            NewCatalogProblem(
+                CatalogProblemType.DUPLICATE_RECORDING,
+                "Duplicate recording diagnostic",
+                track_ids=frozenset({good}),
+                relative_paths=frozenset({"other/copy.mp3"}),
+            ),
+        )
+
+    def inspect_forbidden(*args, **kwargs):
+        pytest.fail("A catalog read attempted to inspect the music root")
+
+    monkeypatch.setattr(
+        "who_sings_that.web.admin.resolve_readable_music_file", inspect_forbidden
+    )
+    monkeypatch.setattr(
+        "who_sings_that.catalog.fingerprint.recording_fingerprint", inspect_forbidden
+    )
+    path = f"{ADMIN}/catalog"
+    listing = {track["track_id"]: track for track in read(client.get(path))["tracks"]}
+    details = read(client.get(f"{path}/{good}/details"))
+    assert details["track"] == listing[good]
+    assert details["fingerprint"] == "1234-5678-90ab-cdef"
+    assert details["diagnostics"] == ["Duplicate recording diagnostic"]
+    assert [
+        (item["name"], item["is_direct"], item["is_inherited"])
+        for item in details["playlists"]
+    ] == [
+        ("Both", True, True),
+        ("Child", False, True),
+        ("Indirect", False, True),
+        ("Leaf", True, False),
+    ]
+    unavailable = read(client.get(f"{path}/{bad}/details"))
+    assert unavailable["fingerprint"] is None
+    assert unavailable["playlists"] == []
+    assert unavailable["diagnostics"] == ["Invalid MP3 fixture"]
+    error(client.get(f"{path}/{2**63 - 1}/details"), 404, "track_not_found")
+    read(client.get(f"{path}/0/details"), 422)

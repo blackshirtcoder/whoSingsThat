@@ -1,0 +1,233 @@
+import { showMessage } from "./admin-messages.js?v=27";
+import { bindPreviewAction } from "./admin-preview.js?v=27";
+import { matchesResolvedStatus, resolvedSongStatus } from "./admin-resolved.js?v=27";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=27";
+import { installSongTable, songLength, trackCells } from "./admin-song-table.js?v=27";
+import { byId, cell, compositionRequest, requireResponse, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=27";
+
+const number = new Intl.NumberFormat();
+const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+const dateAdded = (track) => date.format(new Date(track.created_at));
+const fileSize = (track) => track.file_size_bytes == null ? "—" : `${number.format(track.file_size_bytes)} bytes`;
+
+export function fact(container, label, value) {
+  const term = document.createElement("dt");
+  term.textContent = label;
+  const description = document.createElement("dd");
+  description.append(value);
+  container.append(term, description);
+}
+
+function copyable(text, label, notice) {
+  const field = document.createElement("div");
+  field.className = "copyable-fact";
+  const value = document.createElement("span");
+  value.textContent = text;
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.className = "copy-fact";
+  const icon = document.createElement("span");
+  icon.className = "copy-icon";
+  icon.setAttribute("aria-hidden", "true");
+  copy.append(icon);
+  copy.title = `Copy ${label}`;
+  copy.setAttribute("aria-label", copy.title);
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showMessage(notice, `Copied ${label}.`, "success");
+      return;
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(value);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      let copied = false;
+      try {
+        copied = document.execCommand("copy");
+      } catch {
+        // Leave the selected text available for manual copying.
+      }
+      if (copied) selection.removeAllRanges();
+      showMessage(notice, copied ? `Copied ${label}.`
+        : "Clipboard access is unavailable. The text is selected for manual copying.",
+      copied ? "success" : "warning");
+    }
+  });
+  field.append(value, copy);
+  return field;
+}
+
+function renderMembership(container, playlists) {
+  if (!playlists.length) {
+    container.textContent = "This recording is in no playlists.";
+    return;
+  }
+  const table = document.createElement("table");
+  const header = table.createTHead().insertRow();
+  for (const label of ["Playlist", "Membership"]) cell(header, label, { heading: true }).scope = "col";
+  const body = table.createTBody();
+  for (const playlist of playlists) {
+    const row = body.insertRow();
+    cell(row, playlist.name, { heading: true });
+    cell(row, playlist.is_direct ? (playlist.is_inherited ? "Both" : "Direct") : "Inherited");
+  }
+  container.replaceChildren(table);
+}
+
+function installDetails() {
+  const dialog = byId("song-details-dialog");
+  const content = byId("song-details-content");
+  const notice = byId("song-details-notice");
+  const preview = bindPreviewAction(byId("preview-details-song"), byId("details-preview-notice"));
+  let request = 0;
+  return async (id) => {
+    const sequence = ++request;
+    preview.update(null);
+    preview.clearNotice();
+    content.hidden = true;
+    showMessage(notice, "Loading song details…");
+    dialog.showModal();
+    try {
+      const { track, fingerprint, diagnostics, playlists } = await compositionRequest(`/catalog/${id}/details`);
+      if (sequence !== request || !dialog.open) return;
+      requireResponse(validCatalogTrack(track) && track.track_id === id
+        && (fingerprint === null || typeof fingerprint === "string")
+        && Array.isArray(diagnostics) && diagnostics.every((message) => typeof message === "string")
+        && Array.isArray(playlists) && playlists.every((playlist) => validPlaylist(playlist)
+          && typeof playlist.is_direct === "boolean" && typeof playlist.is_inherited === "boolean"
+          && (playlist.is_direct || playlist.is_inherited)));
+      const recording = byId("recording-information");
+      const health = byId("catalog-health");
+      recording.replaceChildren();
+      health.replaceChildren();
+      for (const [label, value] of [
+        ["Artist", track.artist || "—"], ["Title", track.title || "—"],
+        ["Length", songLength(track.duration_seconds)], ["File Size", fileSize(track)],
+        ["Relative Path", copyable(track.relative_path, "relative path", notice)],
+        ["Date Added", dateAdded(track)],
+        ["Fingerprint", fingerprint ? copyable(fingerprint, "fingerprint", notice) : "Unavailable"],
+      ]) fact(recording, label, value);
+      const status = resolvedSongStatus(track);
+      const sources = { filename: "Filename", id3: "ID3 tags", unavailable: "Unavailable" };
+      const media = { valid: "Valid", invalid: "Invalid MP3", unreadable: "Inaccessible", missing: "Missing" };
+      fact(health, "Status", status.label);
+      fact(health, "Metadata Source", sources[track.metadata_source] ?? "Unavailable");
+      fact(health, "Media Status", media[track.media_status] ?? "Unknown");
+      if (!diagnostics.length) fact(health, "Diagnostics", "No recorded diagnostics.");
+      for (const [index, message] of diagnostics.entries()) {
+        fact(health, "Diagnostic", copyable(message, `diagnostic ${index + 1}`, notice));
+      }
+      renderMembership(byId("song-playlists"), playlists);
+      preview.update(status.available ? track : null);
+      showMessage(notice);
+      content.hidden = false;
+    } catch (error) {
+      if (sequence === request && dialog.open) {
+        showMessage(notice, `Could not load song details. ${error.message}`, "error");
+      }
+    }
+  };
+}
+
+export function installCatalog() {
+  const workspace = byId("catalog-workspace");
+  const playlistWorkspace = byId("playlist-workspace");
+  const catalogTab = byId("catalog-tab");
+  const playlistsTab = byId("playlists-tab");
+  const details = byId("catalog-details");
+  const notice = byId("catalog-notice");
+  const refreshButton = byId("catalog-refresh");
+  const content = byId("catalog-content");
+  const openDetails = installDetails();
+  let stale = true;
+  let loading = false;
+  let request = 0;
+
+  function updateActions() {
+    details.disabled = loading || table.selected.size !== 1;
+  }
+
+  function openSelected() {
+    if (!details.disabled) void openDetails(table.selected.values().next().value);
+  }
+
+  const table = installSongTable("catalog", (row, id, track) => {
+    trackCells(row, id, track, { showCatalogNotes: false });
+    cell(row, fileSize(track), { numeric: true });
+    cell(row, track.relative_path);
+    cell(row, dateAdded(track));
+    const status = cell(row, track.status.label);
+    status.className = "resolved-catalog-status";
+    status.dataset.severity = track.status.hasMediaProblem ? "error"
+      : track.status.rank === 0 ? "success" : "warning";
+  }, updateActions, openSelected, {
+    statusMatches: (track, category) => category === "metadata" ? track.status.needsReview
+      : matchesResolvedStatus(track, category),
+    canPreview: (track) => track.status.available,
+  });
+
+  async function refresh() {
+    const sequence = ++request;
+    loading = refreshButton.disabled = true;
+    updateActions();
+    showMessage(notice, content.hidden ? "Loading catalog songs…" : "Refreshing catalog songs…");
+    try {
+      const { tracks } = await compositionRequest("/catalog");
+      if (sequence !== request) return;
+      requireResponse(Array.isArray(tracks) && tracks.every(validCatalogTrack));
+      const records = new Map(tracks.map((track) => {
+        const status = resolvedSongStatus(track);
+        // The server returns UTC timestamps. Its serializer omits a zero
+        // fraction, so pad that case before comparing the stored timestamps.
+        const date_added_order = track.created_at.replace(/(?<=:\d{2})Z$/, ".000000Z");
+        return [track.track_id, { ...track, status, status_order: status.rank, date_added_order }];
+      }));
+      table.replaceCatalog(records, prepareSongSearch(records.values()), songDirectories(records.values()));
+      content.hidden = false;
+      stale = false;
+      showMessage(notice);
+    } catch (error) {
+      if (sequence === request) showMessage(notice, `Could not load catalog songs. ${error.message}`, "error");
+    } finally {
+      if (sequence === request) {
+        loading = refreshButton.disabled = false;
+        updateActions();
+      }
+    }
+  }
+
+  function showCatalog(show) {
+    workspace.hidden = !show;
+    playlistWorkspace.hidden = show;
+    (show ? playlistsTab : catalogTab).removeAttribute("aria-current");
+    (show ? catalogTab : playlistsTab).setAttribute("aria-current", "page");
+    if (show && stale && !loading) void refresh();
+  }
+
+  for (const [tab, show] of [[catalogTab, true], [playlistsTab, false]]) {
+    tab.addEventListener("click", (event) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      showCatalog(show);
+    });
+  }
+  refreshButton.addEventListener("click", () => void refresh());
+  details.addEventListener("click", openSelected);
+  if (location.hash === "#catalog-workspace") showCatalog(true);
+
+  return {
+    get visible() { return !workspace.hidden; },
+    reconcileCompleted() {
+      stale = true;
+      if (!content.hidden) table.clearSelection();
+      if (!workspace.hidden) void refresh();
+      else if (loading) {
+        // A request made before the commit cannot satisfy the next visit.
+        request += 1;
+        loading = refreshButton.disabled = false;
+      }
+    },
+  };
+}

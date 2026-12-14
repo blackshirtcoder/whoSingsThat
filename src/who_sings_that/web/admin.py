@@ -10,6 +10,7 @@ from fastapi import APIRouter, Path, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.routing import APIRoute
+from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException
 
 from who_sings_that.application.maintenance import (
@@ -17,6 +18,7 @@ from who_sings_that.application.maintenance import (
     MaintenanceRejection,
     MaintenanceRequestError,
 )
+from who_sings_that.catalog.fingerprint import format_recording_fingerprint
 from who_sings_that.catalog.media_paths import resolve_readable_music_file
 from who_sings_that.database import (
     DuplicatePlaylistNameError,
@@ -40,6 +42,9 @@ from who_sings_that.database import (
     resolve_playlist_draft,
     save_playlist_composition,
 )
+from who_sings_that.database.catalog import read_stored_track
+from who_sings_that.database.catalog_problems import find_problems_by_track
+from who_sings_that.database.playlist_composition import read_track_playlist_memberships
 
 from .admin_models import (
     CatalogResponse,
@@ -60,6 +65,8 @@ from .admin_models import (
     ResolutionResponse,
     ResolveDraftRequest,
     SavePlaylistRequest,
+    SongDetailsResponse,
+    TrackPlaylistMembershipResponse,
     TrackResponse,
 )
 
@@ -237,14 +244,58 @@ def catalog(request: Request) -> CatalogResponse:
     ))
 
 
+@router.get(
+    "/catalog/{track_id}/details",
+    response_model=SongDetailsResponse,
+    responses={404: {"model": ErrorResponse, "description": "Track does not exist"}},
+)
+def song_details(
+    request: Request, track_id: Annotated[int, Path(gt=0, le=2**63 - 1)]
+) -> SongDetailsResponse | JSONResponse:
+    """Read stored recording facts, diagnostics, and playlist membership together."""
+    with Session(request.app.state.database_engine) as session, session.begin():
+        session.connection().exec_driver_sql("BEGIN")
+        track = read_stored_track(session, track_id)
+        if track is None:
+            return _track_not_found()
+        diagnostics = dict.fromkeys(
+            [
+                *(problem.message for problem in track.problems),
+                *(
+                    problem.diagnostic_message
+                    for problem in find_problems_by_track(session, track_id)
+                ),
+            ]
+        )
+        return SongDetailsResponse(
+            track=TrackResponse.model_validate(track),
+            fingerprint=format_recording_fingerprint(track.fingerprint)
+            if track.fingerprint
+            else None,
+            diagnostics=tuple(diagnostics),
+            playlists=tuple(
+                TrackPlaylistMembershipResponse.model_validate(membership)
+                for membership in read_track_playlist_memberships(session, track_id)
+            ),
+        )
+
+
+def _track_not_found() -> JSONResponse:
+    return _error_response(
+        404,
+        ErrorDetail(
+            code="track_not_found",
+            message="The requested catalog track no longer exists.",
+        ),
+    )
+
+
 @router.api_route("/catalog/{track_id}/media", methods=["GET", "HEAD"], include_in_schema=False)
 def catalog_media(request: Request, track_id: Annotated[int, Path(gt=0, le=2**63 - 1)]) -> Response:
     """Deliver preview media using current file availability and the catalog identity."""
     track = get_track_by_id(request.app.state.database_engine, track_id)
     if track is None:
-        return _error_response(404, ErrorDetail(
-            code="track_not_found", message="The requested catalog track no longer exists.",
-        ))
+        return _track_not_found()
     try:
         path, stat_result = resolve_readable_music_file(
             request.app.state.settings.music_root, track.relative_path,
