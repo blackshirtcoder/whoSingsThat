@@ -7,7 +7,7 @@ from datetime import datetime
 from itertools import batched
 from os import PathLike
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.orm import Session
 
 from .catalog import _portable_relative_path
@@ -197,29 +197,46 @@ def _insert_problems(
     session: Session,
     prepared: tuple[tuple[CatalogProblemRow, frozenset[int], frozenset[str]], ...],
 ) -> tuple[StoredCatalogProblem, ...]:
-    session.add_all(row for row, _, _ in prepared)
-    session.flush()
-    session.add_all(
-        CatalogProblemTrackRow(problem_id=row.problem_id, track_id=track_id)
-        for row, track_ids, _ in prepared
+    if not prepared:
+        return ()
+    problem_ids = session.scalars(
+        insert(CatalogProblemRow).returning(
+            CatalogProblemRow.problem_id, sort_by_parameter_order=True
+        ),
+        [
+            {
+                "problem_type": row.problem_type,
+                "diagnostic_message": row.diagnostic_message,
+                "resolution_data_json": row.resolution_data_json,
+            }
+            for row, _, _ in prepared
+        ],
+    ).all()
+    problems = tuple(zip(problem_ids, prepared, strict=True))
+    tracks = [
+        {"problem_id": problem_id, "track_id": track_id}
+        for problem_id, (_, track_ids, _) in problems
         for track_id in track_ids
-    )
-    session.add_all(
-        CatalogProblemPathRow(problem_id=row.problem_id, relative_path=path)
-        for row, _, paths in prepared
+    ]
+    paths = [
+        {"problem_id": problem_id, "relative_path": path}
+        for problem_id, (_, _, paths) in problems
         for path in paths
-    )
-    session.flush()
+    ]
+    if tracks:
+        session.execute(insert(CatalogProblemTrackRow), tracks)
+    if paths:
+        session.execute(insert(CatalogProblemPathRow), paths)
     return tuple(
         StoredCatalogProblem(
-            row.problem_id,
+            problem_id,
             CatalogProblemType(row.problem_type),
             row.diagnostic_message,
             track_ids,
             paths,
             _decode_resolution_data(row.resolution_data_json),
         )
-        for row, track_ids, paths in prepared
+        for problem_id, (row, track_ids, paths) in problems
     )
 
 

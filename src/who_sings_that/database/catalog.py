@@ -150,10 +150,6 @@ def import_tracks(
                         fingerprint, relative_path, conflicting_path, track_id
                     )
                 fingerprints[fingerprint] = (relative_path, None)
-            problems_payload = [
-                {"code": problem.code.value, "message": problem.message}
-                for problem in metadata.problems
-            ]
             row = TrackRow(
                 created_at=batch_created_at,
                 relative_path=relative_path,
@@ -165,7 +161,7 @@ def import_tracks(
                 metadata_source=metadata.metadata_source.value,
                 metadata_status=metadata.metadata_status.value,
                 media_status=metadata.media_status.value,
-                problems=problems_payload,
+                problems=_track_problems_payload(metadata.problems),
             )
             session.add(row)
             imported_rows.append(row)
@@ -209,8 +205,21 @@ def list_tracks(engine: Engine) -> tuple[StoredTrack, ...]:
     """Return all stored tracks in relative-path order without filesystem access."""
 
     with Session(engine) as session:
-        rows = session.scalars(select(TrackRow).order_by(TrackRow.relative_path)).all()
-        return tuple(_stored_track_from_row(row) for row in rows)
+        return read_stored_tracks(session)
+
+
+def read_stored_tracks(session: Session) -> tuple[StoredTrack, ...]:
+    """Read the complete catalog in the caller's transaction."""
+    rows = session.scalars(select(TrackRow).order_by(TrackRow.relative_path))
+    return tuple(_stored_track_from_row(row) for row in rows)
+
+
+def _track_problems_payload(
+    problems: Iterable[CatalogProblem],
+) -> list[dict[str, str]]:
+    return [
+        {"code": problem.code.value, "message": problem.message} for problem in problems
+    ]
 
 
 def _portable_relative_path(relative_path: str | PathLike[str]) -> str:

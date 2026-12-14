@@ -5398,7 +5398,8 @@ Sections 61.3, 61.4, and 61.6 record removal of the track flag, fingerprint
 uniqueness, and Catalog Problems persistence. Section 61.5 records the
 approved reconciliation engine design completed in Increment 3A.
 Increment 3B implements Discovery, Increment 3C implements foundational
-Analysis, and Increment 3D completes pure Analysis. Section 61.16 tracks
+Analysis, Increment 3D completes pure Analysis, and Increment 3E implements
+atomic Database Update. Section 61.16 tracks
 implementation and acceptance, and Section 61.17 lists deferred decisions.
 Section 60 records the accepted v0.2.0 playlist workflows.
 
@@ -6116,7 +6117,7 @@ classification, associated IDs and associated paths. Problem path associations
 use Discovery ordering. Structured facts use deterministic event and path order.
 
 Each planned problem carries a classification, diagnostic message, existing
-`track_ids`, exact `insertion_paths`, and `relative_paths`. In 3E, resolve
+`track_ids`, exact `insertion_paths`, and `relative_paths`. Database Update resolves
 each insertion reference through the path-to-assigned-ID mapping as part of
 the write transaction. Use the explicit association fields for membership.
 The frozen problem stores a strict JSON object as text. Its
@@ -6164,38 +6165,92 @@ best-effort limits on physical observations.
 
 #### Database Update preconditions and transaction
 
-Acquire an appropriate write transaction before comparing the current catalog
-with the original snapshot. Require the same complete set of records and
-equivalence of IDs, relative paths, artist, title, duration, file size,
-fingerprint, metadata source and status, media status, diagnostics, and
-original creation timestamps. Playlist memberships, composite inclusions,
-game history, previous problems, and unrelated configuration are outside
-this comparison. Reject stale plans without automatic retry or
-reinterpretation. Use the stored field comparison without introducing
-persistent revision counters or modification timestamps. Database Update
-performs no physical reinspection.
+**Decision 31 — Database Update owns the transaction.**
+`who_sings_that.catalog.reconciliation_update.apply_reconciliation_plan(engine,
+plan)` opens one SQLAlchemy connection. With the project's pysqlite
+configuration, SQLAlchemy establishes its root transaction bookkeeping while
+the first SQL statement, `BEGIN IMMEDIATE`, opens the SQLite transaction
+and reserves the writer slot. This precedes the catalog SELECT. A Session
+bound to that connection with `join_transaction_mode="rollback_only"` gives
+persistence helpers access to the same transaction. The Session closes
+before the connection commits. The operation uses no savepoints or
+intermediate commits. Empty and unchanged plans still replace the entire
+Catalog Problems collection and update the maintenance timestamp.
 
-Preserve the following transaction ordering dependencies.
+**Decision 32 — Validate the complete original catalog.** Compare all
+current rows to `plan.original_tracks` by track ID using Discovery's detached
+`StoredTrack` representation. This includes exact relative paths, metadata,
+duration, size, fingerprint, provenance, both health statuses, diagnostics,
+and creation timestamps. Retrieval order has no effect. Any mismatch,
+including additions, deletions, or changes to rows without update
+instructions, raises `StaleReconciliationPlanError` before reconciliation
+writes. The caller receives the error without a retry or plan adaptation.
+Playlist data, settings, history, previous Catalog Problems and the
+maintenance timestamp are outside the preconditions. Database Update does
+no physical reinspection.
 
-1. Acquire the write transaction and validate the original catalog state.
-2. Temporarily clear to SQL NULL only the changing fingerprints that need
-   release for final reassignment under the uniqueness constraint.
-3. Apply the planned existing record updates.
-4. Insert the admitted records and obtain their assigned identities.
-5. Resolve new-record problem references and replace the entire Catalog
-   Problems collection.
-6. Update the successful reconciliation timestamp in UTC and commit.
+**Decision 33 — Release fingerprints selectively.** Before final writes,
+set only original non-NULL fingerprints whose planned values differ to
+SQL NULL. Leave continuing fingerprints and original NULLs alone in this
+step. Apply complete mutable track values by ID, including exact paths,
+metadata, health and diagnostics. Preserve the original track IDs and
+creation timestamp storage. Rows without update instructions receive no
+updates. SQLite keeps its exact-path and unique-fingerprint constraints
+active throughout. Unexpected uniqueness violations fail the operation.
+Insert new rows in plan order using SQLite's existing AUTOINCREMENT
+allocation and collect their identities from the inserts. Existing tracks
+keep all relationships. New tracks have no automatic playlist memberships.
 
-No external observer may see temporary fingerprint releases. Preserve
-existing track IDs, original creation timestamps, playlist memberships,
-composite inclusions, history, unrelated configuration, and identity sequence
-invariants. Reconciliation never automatically deletes an existing record.
-Avoid unnecessary writes to unchanged tracks. Even an unchanged successful
-run replaces the problems and updates the timestamp.
+**Decision 34 — Resolve explicit insertion references.** Map exact
+insertion paths to the SQLite-assigned track IDs. After all inserts, add
+those IDs to the problem track associations named by `insertion_paths`.
+The only structured insertion role in the accepted Analysis contract is the
+duplicate problem's `retained.insertion_path`. Add `retained.track_id` to the
+fresh decoded JSON object, keeping `insertion_path` and its observation as
+diagnostic context. Other strings and structured facts keep their original
+meaning. Missing or inconsistent required references fail the transaction.
+The plan and its JSON text remain immutable. The existing Catalog Problems
+API validates strict JSON objects, preserving Unicode and integer IDs, and
+replaces the parent collection and its cascaded track and path associations.
+Fresh problems receive new AUTOINCREMENT IDs. Independent problems remain
+independent. An empty collection removes all previous outstanding problems.
 
-Any failure before commit rolls back the whole plan. An unexpected database
-constraint violation is an operation failure. Applying only the writes
-that succeeded is prohibited.
+**Decision 35 — Assign UTC timestamps during application.** Preserve
+established creation timestamps through metadata, health and path changes.
+Capture one UTC creation timestamp before inserting new tracks and use it
+for the entire insertion collection. Once the preceding writes succeed,
+capture a separate UTC completion timestamp and persist it through
+`set_last_successful_reconciliation_at` immediately before commit. A
+failed operation preserves the prior maintenance timestamp, including NULL.
+
+**Decision 36 — Execute to commit or failure.** Database Update has no
+cancellation callback. The final cancellation check belongs to
+orchestration immediately before the call. Acquisition uses the configured
+SQLite timeout with no reconciliation retry. The function returns the
+plan's existing summary after commit succeeds. Stale plans and operational
+or consistency failures raise exceptions. A constraint violation is an
+operation failure. Database Update invokes neither Discovery nor Analysis
+and never edits playlists, settings, historical snapshots or game state.
+
+On pre-commit failure the connection's transaction is rolled back and the
+connection is closed. If SQLite refuses COMMIT, the configured pool reset
+also rolls back any SQLite transaction still active after SQLAlchemy
+clears its failed transaction bookkeeping. An explicit rollback failure
+causes connection invalidation. Secondary cleanup failures are recorded
+without replacing the primary exception. A connection-close exception
+after successful commit is logged and the committed result is returned.
+The Catalog Problems write helpers use explicit statements in the caller's
+transaction so failures reach that transaction owner without an automatic
+ORM flush rollback.
+
+An independent writer cannot change the catalog after validation while
+Database Update holds writer intent. Ordinary SQLite readers cannot see
+temporarily released fingerprints. Tests exercise the previous committed
+snapshot during release and the complete committed catalog after the write
+in both DELETE journal and WAL modes. Rollback restores the original
+catalog, complete problem collection, timestamp, and transactional sequence
+state. Direct and composite playlist data, factory and remembered playback
+settings, scoring, and completed games and their snapshots are preserved.
 
 #### Synchronous orchestration
 
@@ -6507,26 +6562,27 @@ External-only problems may have diagnostics and no specialized action.
 
 ### 61.13 Maintenance progress and results
 
-Use one progress dialog for both operations. Keep all three phases visible
-in a horizontal sequence of connected circles. Completed phases use a dark
-blue circle with a check mark, the active phase uses a gold circle with its
-phase number and a clear active indication, and pending phases use a gray
-circle with the phase number. Identify the active phase without relying on
-color alone. Put the phase name and a short description below each circle.
+Use one conventional progress dialog for both operations, with a single
+progress bar and a short status message driven by the server-managed
+operation state. Measured reconciliation time is dominated by Discovery.
+Discovery retains its enumeration and inspection stages, followed by
+Analysis and Database Update. Continue to issue the underlying phase and
+progress notifications and observe the cancellation boundary in Section 61.8.
 
-| Phase | Suggested description |
-| --- | --- |
-| Discovery | Inspect music files and extract metadata. |
-| Analysis | Identify changes and catalog problems. |
-| Database Update | Apply changes in one transaction. |
+| Status message | Progress bar | Cancellation |
+| --- | --- | --- |
+| Enumerating recordings… | Indeterminate | Enabled |
+| Inspecting recordings… | Determinate, with counts and percentage | Enabled |
+| Analyzing catalog… | Indeterminate | Enabled |
+| Updating database… | Indeterminate | Disabled |
 
-Show elapsed time measured by the operation controller. During Discovery
-enumeration, show the current relative directory, running MP3 count, and
-indeterminate progress. During inspection, show the current relative
-directory, enumerated total, examined count, and healthy and unhealthy
-counts. Show the proportion examined as inspection progress. Both stages
-use the same enumeration, and the dialog presents them within the single
-Discovery phase. Analysis may use indeterminate progress.
+Show elapsed time measured by the operation controller. During enumeration,
+show the current relative directory and running MP3 count. During inspection,
+show the current relative directory, enumerated total, examined count,
+percentage examined, and healthy and unhealthy observation counts. Use the
+enumerated total from the same Discovery run. The browser may miss brief
+intermediate stages. Advance on authoritative status and impose no artificial
+delay or minimum phase-display duration.
 
 Provide distinct **Close** and **Cancel** controls. Close dismisses the
 dialog and leaves the server operation running. Cancel requests cancellation.
@@ -6625,7 +6681,7 @@ as specified above. Both procedures leave all physical music files intact.
 | 0 | Documentation baseline. Complete and accepted. |
 | 1 | Read-only dependency assessment (1A) and removal of manual song enable/disable functionality (1B). Complete and physically accepted on December 12, 2026. |
 | 2 | Fingerprint uniqueness and Catalog Problems persistence. Both increments complete and accepted on December 13, 2026. |
-| 3 | Catalog Reconciliation Engine. Incomplete. Increments 3A through 3D are complete. Increment 3D passed operator acceptance on December 13, 2026. Increments 3E through 3G are unstarted. |
+| 3 | Catalog Reconciliation Engine. Incomplete. Increments 3A through 3E are complete. Increment 3E passed delegated operator acceptance on December 13, 2026. Increments 3F and 3G are unstarted. |
 | 4 | Server-managed maintenance operations, progress, cancellation, and gameplay exclusion |
 | 5 | Catalog Songs workspace and Song Details dialog |
 | 6 | Reconciliation controls, progress dialog, and results dialog |
@@ -6662,7 +6718,7 @@ acceptance remain deferred requirements.
 | 3B | Implement the Discovery Snapshot representations, catalog snapshot retrieval, enumeration, deterministic path ordering, inspection, failure handling, and Discovery callbacks. | Complete and operator accepted on December 13, 2026. |
 | 3C | Implement pure analysis foundations for exact paths, unchanged and updated tracks, unhealthy observations, missing tracks, fingerprint relocations, and ambiguous relocations. Identify behavior that depends on global fingerprint ownership in 3D. | Complete and operator accepted on December 13, 2026. |
 | 3D | Complete pure analysis with final-state ownership, safe transfers, chains and exchanges, established identity conflicts and dependencies, missing-record conflicts, competing established tracks, new admission and duplicate selection, final problem generation, the plan, and summary statistics. | Complete and operator accepted on December 13, 2026. |
-| 3E | Implement atomic Database Update with stale-plan validation, fingerprint release and reassignment, updates and insertions, problem reference resolution and replacement, and the maintenance timestamp. | Unstarted |
+| 3E | Implement atomic Database Update with stale-plan validation, fingerprint release and reassignment, updates and insertions, problem reference resolution and replacement, and the maintenance timestamp. | Complete and accepted on December 13, 2026. |
 | 3F | Implement the synchronous entry point, phase reporting, progress callbacks, cooperative cancellation and its final boundary, and distinct outcomes. | Unstarted |
 | 3G | Perform integrated regression verification and operator acceptance of Increment 3. | Unstarted |
 
@@ -7147,20 +7203,126 @@ The operator removed `/tmp/wst-increment-3d-acceptance.xHtMfX` and verified
 its absence and the nine expected Increment 3D working-tree changes.
 
 Increment 3D is complete, including implementation, automated verification,
-and operator acceptance. Increment 3 remains incomplete. Increments 3E through
-3G are unstarted.
+and operator acceptance. Increment 3 remains incomplete.
 The regular development database, retained backups, and physical music
 collections were outside the verification fixtures.
+
+#### Increment 3E implementation and verification
+
+The clean starting checkout was `master` at `6251d73`, matching the local
+`origin/master` ref. Section 61.5 records Decisions 31–36 and the synchronous
+Database Update contract.
+
+The 49 new Database Update tests use synthetic plans and isolated databases
+migrated to `0011_catalog_problems`. The combined reconciliation, problem
+persistence and migration run passed 239 tests. Coverage includes empty,
+unchanged, mixed, and conflict plans, selective fingerprint release and
+reassignment, all six problem types, exact Unicode insertion paths and wide
+allocated IDs, stale detection on untouched tracks, timestamp ordering,
+immutability, and preservation of playlist data, settings and game history.
+The tests inspect the database through independent SQLite connections.
+
+The full Python suite passed 1,077 tests in 165 seconds using the existing
+isolated application and loopback fixtures. The SQLAlchemy listener-removal
+race recorded in Increment 3B did not recur. The initial sandboxed run
+stalled in an existing HTTP fixture, and the loopback-enabled rerun passed
+that fixture. Repository-wide Ruff lint, formatting checks for all four
+changed Python files, and tracked and untracked whitespace checks passed.
+JavaScript and Firefox retain the previously recorded regression results.
+
+Injected failures exercise the catalog read, release and final update
+statements, track insertion, reference resolution, problem deletion and
+insertion, both association tables, and the maintenance UPDATE. A separate
+writer causes a lock acquisition failure, with one attempt and no precondition
+read. The final commit test uses a real SQLite reader lock in DELETE journal
+mode with a zero busy timeout on the test writer. The DBAPI COMMIT returns
+`SQLITE_BUSY` after the timestamp write while SQLite still holds the
+transaction. The pool receives a connection with no active transaction.
+A fresh connection sees the entire previous state, including identities and
+their sequences. Integrity and foreign-key checks pass, and a subsequent
+independent application succeeds. The test covers a refused commit under
+lock contention. Disk and power failures were outside its scope.
+
+Timing across seven isolated migrated databases per scenario covered
+transaction acquisition, all preconditions and writes, and commit. Tests
+used SQLite 3.53.1 with DELETE journal mode, full synchronous writes,
+foreign keys enabled and the default 5,000 ms busy timeout. Each database
+started with 4,101 tracks and a previous problem. Timings are observational.
+
+| Plan | Observations | Persisted outcome | Median | Range |
+| --- | ---: | --- | ---: | ---: |
+| Unchanged | 4,101 | 4,101 unchanged, previous problems cleared | 72.9 ms | 64.0–125.3 ms |
+| Mixed | 4,131 | 3,954 unchanged, 122 updated, 25 relocated, 40 admitted, 30 problems | 86.4 ms | 83.4–135.2 ms |
+
+#### Increment 3E acceptance and closure
+
+The operator and design collaborator delegated the six programmatically
+verifiable acceptance phases to Codex. All six passed on December 13, 2026
+using the prepared launchers and isolated SQLite fixtures freshly migrated
+to `0011_catalog_problems`. Synthetic Discovery snapshots supplied the inputs.
+Independent SQLite reads checked the committed or restored logical state
+against the fixture expectations.
+
+- **PA1 — Mixed reconciliation.** Only tracks 102, 103, and 104 released
+  their fingerprints before final acquisition. The exchange, relocation,
+  recovery, and admissions committed with established identities and playlist
+  memberships preserved. The rejected acquisition stayed unapplied. The
+  summary was 3 unchanged, 5 updated, 1 relocated, and 2 newly cataloged,
+  with 11 final tracks, 11 observations, and 3 problems.
+- **PA2 — Problem replacement and identities.** Three case- and
+  accent-distinct paths resolved to SQLite-assigned IDs
+  `1152921504606847077` through `1152921504606847079`. All five replacement
+  problems and their exact associations persisted, with Unicode and wide
+  integers preserved. New tracks shared one UTC creation timestamp. The
+  separate maintenance timestamp became visible on commit. The summary was
+  1 unchanged, 1 updated, 0 relocated, and 3 newly cataloged, with 5 final
+  tracks, 8 observations, and 5 problems.
+- **PA3 — Stale plans.** An edit to an untouched track, an insertion, and a
+  deletion each raised `StaleReconciliationPlanError` before writes and
+  preserved the complete intervening state. The unrelated playlist change
+  control committed with the PA1 summary and retained its new membership.
+- **PA4 — Intermediate failures.** Failures after fingerprint release,
+  established updates, new insertion, old problem deletion, and the
+  maintenance write each restored all logical tables, including identity
+  sequences. All five independent follow-up invocations committed with
+  the PA1 summary.
+- **PA5 — Isolation and actual commit failure.** `BEGIN IMMEDIATE`
+  preceded the catalog read. During release, an independent reader saw
+  the original fingerprints and a competing writer was blocked. In
+  DELETE journal mode a reader lock caused the real DBAPI COMMIT to return
+  `SQLITE_BUSY` after the planned writes. The transaction was still active
+  at that error and inactive at pool check-in. An independent read verified
+  complete rollback. A fresh invocation committed with the PA1 summary
+  after contention was removed.
+- **PA6 — Empty, unchanged, and unrelated state.** The empty plan initialized
+  the maintenance timestamp and returned zero counts. The unchanged plan
+  reported 2 unchanged tracks and 2 observations, cleared previous problems
+  and associations with zero tracks-table writes, and advanced maintenance.
+  The mixed run returned the PA1 summary and preserved playlist definitions
+  and relationships, playback and scoring settings, and all completed-game
+  history and snapshots.
+
+Integrity and foreign-key checks passed. The operator isolation exercise
+covered DELETE journal mode with bounded fixture-local timeouts. WAL was
+covered by the existing automated tests. Disk and power failures were
+outside the acceptance exercises. Acceptance exposed no production defects.
+The automated regression baseline remains 1,077 passing Python tests, and
+the recorded timing results above stand.
+
+Codex removed `/tmp/wst-increment-3e-acceptance.KsXqxS` after acceptance
+verification and confirmed its absence. The regular development database,
+retained backups, and local and NAS music collections were outside all
+verification fixtures. Increment 3E is complete. Increment 3 remains
+incomplete, with Increments 3F and 3G unstarted.
 
 ### 61.17 Deferred implementation decisions
 
 - **Catalog read contracts.** Define catalog status and how existing per-track
   diagnostics feed the future read contracts.
 - **Engine implementation and assisted resolution.** Define concrete Python
-  signatures, internal types, and module layout for Database Update and
-  orchestration during implementation of Section 61.5. Define problem-specific
-  display details, stale-resolution checks, and action-specific confirmations
-  during the relevant subincrements.
+  signatures, internal types, and module layout for orchestration during
+  Increment 3F. Define problem-specific display details, stale-resolution
+  checks, and action-specific confirmations during the relevant subincrements.
 - **Operation coordination and presentation.** Define status and terminal
   result contracts, operation identity, polling or other delivery,
   stale-response protection, cancellation synchronization, game creation
