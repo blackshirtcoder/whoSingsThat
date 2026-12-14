@@ -5399,8 +5399,9 @@ uniqueness, and Catalog Problems persistence. Section 61.5 records the
 approved reconciliation engine design completed in Increment 3A.
 Increment 3B implements Discovery, Increment 3C implements foundational
 Analysis, Increment 3D completes pure Analysis, and Increment 3E implements
-atomic Database Update. Section 61.16 tracks
-implementation and acceptance, and Section 61.17 lists deferred decisions.
+atomic Database Update. Increments 3F and 3G provide the public synchronous
+operation and integrated verification. Section 61.16 tracks implementation and
+acceptance, and Section 61.17 lists deferred decisions.
 Section 60 records the accepted v0.2.0 playlist workflows.
 
 The Increment 3A starting checkout was clean on `master` at `ef72188`
@@ -6254,19 +6255,54 @@ settings, scoring, and completed games and their snapshots are preserved.
 
 #### Synchronous orchestration
 
-Provide one public synchronous entry point taking database access, the
-configured root, and optional progress and cancellation callbacks. Define
-project-appropriate concrete signatures during implementation. Coordinate
-Discovery, Analysis, the final cancellation check immediately before
-Database Update, atomic application, and result reporting. Distinguish
-successful, canceled, and failed outcomes. Success may include outstanding
-Catalog Problems. Canceled and failed operations commit no reconciliation
-changes.
+The public Python entry point is
+`who_sings_that.catalog.reconciliation.reconcile_catalog(engine, music_root,
+*, on_progress=None, is_cancelled=None)`. The caller provides the project's
+SQLAlchemy SQLite engine and the configured root as a string or path-like
+value. Discovery reads the catalog and observes the physical collection.
+Analysis consumes the immutable Discovery Snapshot and produces the complete
+immutable Reconciliation Plan. Database Update consumes the plan and owns
+the write transaction under Decisions 31–36. Orchestration delegates recording
+and persistence decisions to those components.
 
-Analysis supports cooperative cancellation and lightweight progress. Its
-progress may remain indeterminate without estimating internal pass effort.
-Once Database Update begins, cancellation is unavailable and the operation
-proceeds to commit or complete rollback.
+The optional synchronous `on_progress(event)` callback receives frozen values
+with a `ReconciliationPhase` and a `fraction` in the range 0 to 1 or `None`
+for indeterminate progress. The events supply the status changes for the
+single progress bar in Section 61.13.
+
+- `DiscoveryProgress.detail` carries the original `EnumerationProgress` or
+  `InspectionProgress`. Enumeration is indeterminate and supplies the
+  relative directory, discovered count, and completion marker. Inspection
+  supplies the relative directory, final enumerated total, examined, healthy
+  and unhealthy counts, and a fraction of examined divided by enumerated.
+  A valid empty inventory skips Inspection.
+- `AnalysisProgress.stage` identifies entry to each of the five internal
+  stages. All five events are indeterminate.
+- `DatabaseUpdateProgress` is indeterminate and announces entry to the
+  noncancelable phase immediately before invoking Database Update.
+
+The optional synchronous `is_cancelled(phase)` callback receives
+`DISCOVERY` and `ANALYSIS` at those components' existing cooperative
+checkpoints. A true result raises `ReconciliationCancelled` and retains
+the component cancellation exception as the cause. After Analysis returns,
+orchestration calls `is_cancelled(DATABASE_UPDATE)` once. This is the final
+check before publishing `DatabaseUpdateProgress` and calling Database
+Update. A true result raises `ReconciliationCancelled` before either step.
+The server controller can use the phase argument to check pending
+cancellation and close the cancellation window under the same lock.
+Once that decision permits entry, late cancellation requests cannot
+interrupt the transaction or change a committed outcome. Database Update
+receives no cancellation callback. The engine makes no further checks.
+
+Successful calls return a frozen `ReconciliationResult` containing the exact
+`summary` returned by Database Update after commit and `elapsed_seconds`
+from a monotonic clock sampled before Discovery and after Database Update
+returns. A successful result can include outstanding Catalog Problems.
+Operational failures propagate with their existing exception types and
+causes, including `DiscoveryError` and the distinct
+`StaleReconciliationPlanError`. Callback exceptions propagate. The operation
+has no automatic retry and publishes no provisional result. Cancellation
+and operational failure commit no reconciliation changes.
 
 The engine is synchronous and independent of the web application.
 Increment 3 contains no worker threads, asynchronous tasks, global operation
@@ -6681,8 +6717,8 @@ as specified above. Both procedures leave all physical music files intact.
 | 0 | Documentation baseline. Complete and accepted. |
 | 1 | Read-only dependency assessment (1A) and removal of manual song enable/disable functionality (1B). Complete and physically accepted on December 12, 2026. |
 | 2 | Fingerprint uniqueness and Catalog Problems persistence. Both increments complete and accepted on December 13, 2026. |
-| 3 | Catalog Reconciliation Engine. Incomplete. Increments 3A through 3E are complete. Increment 3E passed delegated operator acceptance on December 13, 2026. Increments 3F and 3G are unstarted. |
-| 4 | Server-managed maintenance operations, progress, cancellation, and gameplay exclusion |
+| 3 | Catalog Reconciliation Engine. Increments 3A through 3G are complete and accepted. |
+| 4 | Server-managed maintenance operations, progress, cancellation, and gameplay exclusion. Unstarted. |
 | 5 | Catalog Songs workspace and Song Details dialog |
 | 6 | Reconciliation controls, progress dialog, and results dialog |
 | 7 | Catalog Problems workspace |
@@ -6694,8 +6730,10 @@ as specified above. Both procedures leave all physical music files intact.
 Increments may be subdivided during planning. Follow the established
 three-way development workflow and project conventions. Implementation
 increments require appropriate automated regression coverage, documentation
-updates, and physical acceptance. Use isolated temporary database copies or
-purpose-built database fixtures for database-changing physical acceptance.
+updates, and physical acceptance. For the combined Increments 3F and 3G,
+automated integration and full regression verification provide acceptance.
+Use isolated temporary database copies or purpose-built database fixtures
+for database-changing physical acceptance.
 Use isolated music trees for tests that change physical library contents.
 Keep the regular development database, its backups, and the maintainer's
 actual music files untouched during implementation and acceptance testing.
@@ -6719,8 +6757,8 @@ acceptance remain deferred requirements.
 | 3C | Implement pure analysis foundations for exact paths, unchanged and updated tracks, unhealthy observations, missing tracks, fingerprint relocations, and ambiguous relocations. Identify behavior that depends on global fingerprint ownership in 3D. | Complete and operator accepted on December 13, 2026. |
 | 3D | Complete pure analysis with final-state ownership, safe transfers, chains and exchanges, established identity conflicts and dependencies, missing-record conflicts, competing established tracks, new admission and duplicate selection, final problem generation, the plan, and summary statistics. | Complete and operator accepted on December 13, 2026. |
 | 3E | Implement atomic Database Update with stale-plan validation, fingerprint release and reassignment, updates and insertions, problem reference resolution and replacement, and the maintenance timestamp. | Complete and accepted on December 13, 2026. |
-| 3F | Implement the synchronous entry point, phase reporting, progress callbacks, cooperative cancellation and its final boundary, and distinct outcomes. | Unstarted |
-| 3G | Perform integrated regression verification and operator acceptance of Increment 3. | Unstarted |
+| 3F | Implement the synchronous entry point, phase reporting, progress callbacks, cooperative cancellation and its final boundary, and distinct outcomes. | Complete and accepted through integrated verification. |
+| 3G | Verify and accept the complete engine through automated integration and regression testing. | Complete and accepted. |
 
 Verify and commit each implementation subincrement independently before
 proceeding where practical. Use controlled isolated databases and synthetic
@@ -7312,17 +7350,66 @@ the recorded timing results above stand.
 Codex removed `/tmp/wst-increment-3e-acceptance.KsXqxS` after acceptance
 verification and confirmed its absence. The regular development database,
 retained backups, and local and NAS music collections were outside all
-verification fixtures. Increment 3E is complete. Increment 3 remains
-incomplete, with Increments 3F and 3G unstarted.
+verification fixtures. This closed Increment 3E.
+
+#### Increments 3F and 3G implementation and acceptance
+
+The clean starting checkout was `master` at `85c8259` (Implement atomic
+catalog reconciliation database update), matching the local `origin/master`
+ref. The starting suite collected 1,077 Python tests. The application
+release is v0.2.0, administrative assets are v23, and the Alembic head is
+`0011_catalog_problems`.
+
+Section 61.5 defines the public operation and its phase-aware cancellation
+boundary. The integration suite exercises the production entry point and
+all three production components with physical synthetic MP3s and isolated
+SQLite databases initialized through the current migration chain.
+Independent database reads verify committed and preserved state. All 10
+integration cases passed within the 249-test focused reconciliation and
+Catalog Problems persistence and migration run.
+
+- Initial and unchanged runs verify admission, inspection counts and phase
+  order, the exact committed summary, monotonic elapsed time through commit,
+  maintenance timestamp initialization and advancement, and replacement of
+  existing problems even when track rows stay unchanged.
+- Relocation preserves identity, creation time, and playlist membership.
+  Missing, damaged, and untagged media exercise problem classification and
+  retained recording information. Recovery refreshes recording information
+  and clears the prior problems and associations. Playlist composition,
+  playback and scoring settings, and completed-game history are preserved.
+- Duplicate admission follows deterministic path ordering and associates
+  the problem with the inserted identity. A healthy established recording
+  claiming another's fingerprint produces a conflict while both catalog
+  identities and their retained fingerprints survive the commit.
+- An empty root is a valid inventory. Missing and inaccessible roots fail
+  and preserve persistent state.
+- Cancellation during enumeration, inspection, and Analysis, and at the
+  final pre-update check, preserves the prior catalog, problems, timestamp,
+  and sequences. A request after SQLite begins the write transaction still
+  produces a committed result. An independent edit after Analysis yields
+  the original stale-plan exception and preserves the intervening state.
+  Fresh calls after cancellation and stale-plan failure succeed. SQLite
+  integrity and foreign-key checks pass.
+
+The full Python regression suite passed all 1,087 tests in 181 seconds
+with loopback enabled for the existing HTTP and WebSocket fixtures.
+Repository-wide Ruff lint, Ruff formatting for both new Python files, and
+Git whitespace checks passed. The prior JavaScript and Firefox verification
+continues to apply. The automated results complete acceptance for Increments
+3F and 3G and close Increment 3. Increment 4 and later increments are unstarted.
+
+No defects were identified in the existing reconciliation components.
+Discovery retains its documented best-effort filesystem consistency limits.
+The regular development database, retained backups, and actual local and
+NAS music collections were outside the verification fixtures.
 
 ### 61.17 Deferred implementation decisions
 
 - **Catalog read contracts.** Define catalog status and how existing per-track
   diagnostics feed the future read contracts.
-- **Engine implementation and assisted resolution.** Define concrete Python
-  signatures, internal types, and module layout for orchestration during
-  Increment 3F. Define problem-specific display details, stale-resolution
-  checks, and action-specific confirmations during the relevant subincrements.
+- **Assisted resolution.** Define problem-specific display details,
+  stale-resolution checks, and action-specific confirmations during the
+  relevant subincrements.
 - **Operation coordination and presentation.** Define status and terminal
   result contracts, operation identity, polling or other delivery,
   stale-response protection, cancellation synchronization, game creation
