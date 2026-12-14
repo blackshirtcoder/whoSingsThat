@@ -310,17 +310,17 @@ A future `/statistics` endpoint may provide charts and long-term analytics.
 ## 9. Current Catalog Import and Planned Maintenance
 
 The Python `scan_music_library()` function discovers MP3s and returns metadata
-and validation results. `import_tracks()` inserts new catalog rows. Scanning
-and importing are operator actions. Startup migrates SQLite, and playlist
-selection checks media already in the catalog.
+and validation results. `import_tracks()` inserts new catalog rows. Both
+remain available as offline operator helpers. Startup migrates SQLite, and
+playlist selection checks media already in the catalog.
 
-Section 61 defines two planned comprehensive operations. **Reconcile Catalog**
-discovers new music as part of maintaining an existing catalog and preserves
-playlist composition. **Rebuild Catalog** replaces the catalog and deletes
-existing playlists after explicit confirmation. Portable playlist export and
-import are the independent preservation mechanism for rebuild. The earlier
-playlist-preserving rebuild design is superseded. The scan and import helpers
-are release implementation history. The administrative design has no separate
+**Reconcile Catalog** discovers new music as part of maintaining an
+existing catalog and preserves playlist composition. Section 61.9 describes
+the server-managed operation and administrative API. The Catalog workspace
+will add browser controls for it. The planned **Rebuild Catalog** operation
+replaces the catalog and deletes existing playlists after explicit
+confirmation. Portable playlist export and import provide independent
+preservation for rebuild. The administrative design has no separate
 **Scan for New Songs** operation.
 
 ## 10. Playlists
@@ -3874,7 +3874,9 @@ Host binding, cross-origin policy, gameplay authorization, and Controls
 refresh continue to use the existing deployment and gameplay rules.
 
 FastAPI runs the synchronous administrative handlers in its worker pool.
-They call persistence directly without queuing a gameplay event. A catalog
+They call persistence directly without queuing a gameplay event. The
+lightweight maintenance endpoints run on the application event loop
+(Section 61.9). A catalog
 read is one ordered query. Multi-query reads use an explicit SQLite `BEGIN`
 snapshot where the results must agree, including metadata and counts in the
 listing. Composition writes and conditional deletion use the authoritative
@@ -5400,8 +5402,10 @@ approved reconciliation engine design completed in Increment 3A.
 Increment 3B implements Discovery, Increment 3C implements foundational
 Analysis, Increment 3D completes pure Analysis, and Increment 3E implements
 atomic Database Update. Increments 3F and 3G provide the public synchronous
-operation and integrated verification. Section 61.16 tracks implementation and
-acceptance, and Section 61.17 lists deferred decisions.
+operation and integrated verification. Increment 4 provides server-managed
+execution, cancellation, and administrative HTTP status under Section 61.9.
+Section 61.16 tracks implementation and acceptance, and Section 61.17 lists
+deferred decisions.
 Section 60 records the accepted v0.2.0 playlist workflows.
 
 The Increment 3A starting checkout was clean on `master` at `ef72188`
@@ -6508,36 +6512,118 @@ authoritative transition into Database Update.
 
 ### 61.9 Server ownership and gameplay coordination
 
-Increment 4 implements server-side maintenance coordination around the
-synchronous engine in Section 61.5.
+Increment 4 coordinates server-managed catalog maintenance around the
+synchronous engine in Section 61.5. Decisions 37–45 define the implemented
+contract and the boundaries for the next catalog assignments.
 
-Keep catalog browsing, searching, Song Details, Catalog Problems inspection,
-and independent administrative song preview available throughout the game
-lifecycle. Preserve accepted playlist administration during gameplay.
+**Decision 37 — Maintenance Operation Controller.** The application lifespan
+owns one `MaintenanceOperationController`. A successful admission starts a
+thread that calls `reconcile_catalog` with the lifespan's SQLAlchemy engine
+and configured music root. The controller owns the operation ID, type,
+reservation, latest snapshot, cancellation state, and terminal outcome.
+The request, browser connection, and administrative page can end while the
+operation continues. The controller retains one operation and has no queue,
+automatic retry, or persistent history.
 
-All catalog mutations require the authoritative game engine to be in
-`NO_GAME`. This includes reconciliation, rebuild, deletion, replacement,
-merging, and assisted relocation. A lobby or retained `FINISHED` session
-must be closed before a catalog mutation can proceed. Acquiring catalog
-maintenance exclusion and creating a game are mutually exclusive. Enforce
-these rules on the server. UI availability reflects server capabilities.
+**Decision 38 — Mutual exclusion with gameplay.** The application event loop
+serializes maintenance admission and the Game Controller's synchronous
+`CreateGameRequest` dispatch. Both paths check and establish their reservation
+or game in one turn without an `await`. Maintenance start runs on that loop,
+and the Game Controller checks the reservation before loading settings and
+establishing a game. The Game Engine and its state transitions are preserved.
+Only `NO_GAME` admits maintenance. A lobby, started game, or retained
+`FINISHED` game must be closed first. Game creation during maintenance uses
+the existing WebSocket command error and existing player message presentation.
+Rejected requests are returned to the caller without being queued for retry.
 
-Allow one comprehensive operation at a time and reject competing catalog
-mutations until it ends. Coordinate concurrent playlist administration so
-it cannot compromise catalog mutation integrity, especially the relationship
-between rebuild confirmation, optional export, and the data to be removed.
-Plan the detailed coordination before implementation and minimize changes
-to the gameplay controller and state machine.
+**Decision 39 — Operation state and lifetime.** Status begins `idle`. Each
+start allocates a UUID and replaces the previous snapshot. A `running`
+operation holds the reservation and then publishes `succeeded`, `canceled`,
+or `failed`. Each terminal outcome releases the reservation. Terminal
+snapshots stay available until another start or application restart.
+Worker startup failure publishes a failed snapshot, releases the reservation,
+and returns an unavailable response to the caller.
 
-The server owns reconciliation and rebuild independently of any page or
-connection. Closing a dialog, navigating away, or closing the administrative
-tab leaves the operation running. Cancellation requires an explicit request.
-Expose authoritative status so clients can discover an in-progress operation,
-monitor it, and reopen its progress dialog. Refreshed catalog and problem
-views reflect the committed result. Define operation identity, status
-delivery, terminal-result handling, cancellation synchronization, and
-stale-response protection during implementation. Persistent background
-scheduling and automatic maintenance are outside scope.
+**Decision 40 — Cooperative cancellation.** Cancellation targets the current
+operation UUID. An accepted request records a pending flag and disables
+further actionable cancellation while the state remains `running`.
+Repeated requests for the same pending or canceled operation are harmless.
+An obsolete UUID cannot cancel a newer operation. At the reconciliation
+engine's final phase-aware checkpoint, the controller checks pending
+cancellation and closes the window under the same lock used by the
+cancellation request. If the worker passes this checkpoint, subsequent
+cancellation is rejected and Database Update proceeds. A successful
+commit always produces `succeeded`. An in-flight blocking filesystem
+operation must return or fail before a cooperative checkpoint can run.
+
+**Decision 41 — Latest progress and polling.** Status exposes an immutable
+snapshot with phase, Discovery or Analysis stage, current relative directory
+where applicable, discovered count, inspection total when known, examined
+count, healthy and unhealthy counts, and inspection fraction from 0 to 1.
+A null fraction indicates indeterminate progress. Counts from Discovery
+remain available during Analysis and Database Update. The worker publishes
+progress and outcomes under a short lock, which also protects reads and the
+cancellation gate. Filesystem inspection, database work, and worker joins
+run outside that lock. The future UI will poll ordinary HTTP status every
+250 milliseconds while observing a running operation and stop active polling
+on terminal completion. Section 61.13 defines the single progress bar.
+There are no artificial phase display delays.
+
+**Decision 42 — Orderly shutdown.** Lifespan shutdown stops maintenance
+admission, asks a cancelable worker to stop cooperatively, and lets Database
+Update finish after the cancellation window closes. The lifespan waits for
+the worker to exit using an off-loop join before disposing of the engine.
+Reconciliation owns its own read and write database scopes. The worker
+shares the lifespan's engine and receives no request session. Foreground
+Ctrl-C uses normal server shutdown. A stalled filesystem or NAS can delay
+graceful shutdown. A restart begins Idle without resuming interrupted
+operations. SQLite transaction recovery handles unexpected termination.
+The reservation is local to one application-server process. Multiple
+server workers or processes sharing the same database are outside the
+deployment contract. Active-game persistence is out of scope. Production
+systemd service configuration and installation instructions are deferred
+to v1.0.0 production readiness.
+
+**Decision 43 — Failure reporting.** Status includes a concise public
+explanation on failure, including a distinct stale-plan explanation.
+Server logs retain the operation ID, exception details, and traceback.
+Ordinary cooperative cancellation has no error traceback. A successful
+commit may report Catalog Problems as part of its summary. Failures release
+the reservation and require explicit operator initiation of a fresh run.
+
+**Decision 44 — Administrative access during maintenance.** Catalog reads,
+searching and preview, Song Details, Catalog Problems browsing, and
+ordinary playlist creation and editing remain available in the design.
+Reconciliation is the only served catalog mutation in Increment 4.
+The existing catalog routes read stored data and serve preview media.
+Legacy `scan_music_library()` and `import_tracks()` are standalone
+Python operator helpers with no server route or service caller. When
+using them against the server's catalog, run them offline with the server
+stopped. Future catalog deletion, replacement, assisted resolution, and
+competing maintenance must use the same server-side admission boundary.
+Rebuild-specific playlist coordination is deferred to Rebuild Catalog.
+
+**Decision 45 — Administrative HTTP interface.** All three operations use
+the existing trusted-LAN administrative router and access policy in Section
+60.9, with `Cache-Control: no-store` and the existing `detail.code` and
+`detail.message` error shape. No gameplay token or Songmaster role is
+required under that policy.
+
+| Method and route | Successful response |
+| --- | --- |
+| `POST /api/admin/maintenance/reconcile` | `202` with `operation_id`. Execution proceeds independently. |
+| `GET /api/admin/maintenance` | `200` with the current or last snapshot. |
+| `POST /api/admin/maintenance/{operation_id}/cancel` | `200` with the pending or already canceled snapshot for that UUID. |
+
+A snapshot includes `state`, `active`, `operation_id`, `operation_type`
+(`reconcile`), `progress`, `cancellation_available`, `cancellation_pending`,
+`result`, and `failure`. Success includes the committed `summary` and
+`elapsed_seconds` from reconciliation, measured through commit.
+`409` covers a game in progress, already reserved maintenance, or unavailable
+cancellation. Cancellation of an unknown or obsolete UUID returns `404`.
+Malformed UUIDs return `422`. Shutdown and worker startup failure return
+`503`. Rebuild will reuse the controller and the status and cancellation
+routes.
 
 ### 61.10 Administrative navigation and Catalog Songs
 
@@ -6718,7 +6804,7 @@ as specified above. Both procedures leave all physical music files intact.
 | 1 | Read-only dependency assessment (1A) and removal of manual song enable/disable functionality (1B). Complete and physically accepted on December 12, 2026. |
 | 2 | Fingerprint uniqueness and Catalog Problems persistence. Both increments complete and accepted on December 13, 2026. |
 | 3 | Catalog Reconciliation Engine. Increments 3A through 3G are complete and accepted. |
-| 4 | Server-managed maintenance operations, progress, cancellation, and gameplay exclusion. Unstarted. |
+| 4 | Server-managed maintenance operations, progress, cancellation, and gameplay exclusion. Complete and accepted through automated verification. |
 | 5 | Catalog Songs workspace and Song Details dialog |
 | 6 | Reconciliation controls, progress dialog, and results dialog |
 | 7 | Catalog Problems workspace |
@@ -6727,14 +6813,22 @@ as specified above. Both procedures leave all physical music files intact.
 | 10 | Rebuild Catalog, including convenient playlist export |
 | 11 | Integrated catalog administration acceptance |
 
-Increments may be subdivided during planning. Follow the established
-three-way development workflow and project conventions. Implementation
-increments require appropriate automated regression coverage, documentation
-updates, and physical acceptance. For the combined Increments 3F and 3G,
-automated integration and full regression verification provide acceptance.
-Use isolated temporary database copies or purpose-built database fixtures
-for database-changing physical acceptance.
-Use isolated music trees for tests that change physical library contents.
+| Assignment | Delivery sequence |
+| --- | --- |
+| A | Increment 4 — Server-managed maintenance operations |
+| B | Increments 5 and 6 — Catalog Songs workspace, Details, reconciliation controls, progress, and results |
+| C | Increment 7 — Catalog Problems workspace |
+| D | Increment 8 — Catalog deletion, replacement, and assisted resolution |
+| E | Increment 9 — Portable playlist export/import |
+| F | Increments 10 and 11 — Rebuild Catalog and integrated catalog maintenance verification |
+
+Group work into cohesive implementation assignments. Close implementation,
+automated verification, and documentation together. Use risk-proportionate
+tests with the coverage needed for each change. Use automated verification
+as acceptance for programmatically verifiable behavior, without duplicate
+acceptance harnesses. Reserve operator acceptance for meaningful human
+judgment and actual environmental verification. Use isolated temporary
+database fixtures and synthetic music trees for automated verification.
 Keep the regular development database, its backups, and the maintainer's
 actual music files untouched during implementation and acceptance testing.
 
@@ -7396,12 +7490,45 @@ with loopback enabled for the existing HTTP and WebSocket fixtures.
 Repository-wide Ruff lint, Ruff formatting for both new Python files, and
 Git whitespace checks passed. The prior JavaScript and Firefox verification
 continues to apply. The automated results complete acceptance for Increments
-3F and 3G and close Increment 3. Increment 4 and later increments are unstarted.
+3F and 3G and close Increment 3.
 
 No defects were identified in the existing reconciliation components.
 Discovery retains its documented best-effort filesystem consistency limits.
 The regular development database, retained backups, and actual local and
 NAS music collections were outside the verification fixtures.
+
+#### Increment 4 implementation and acceptance
+
+Assignment A started from a clean `master` at `66d2c1b`, matching the
+local `origin/master` ref. All 1,087 baseline Python tests passed from an
+isolated archive of that commit. The application release is v0.2.0, the
+administrative assets are v23, and Alembic remains at
+`0011_catalog_problems`. Section 61.9 records the server-owned controller
+and administrative HTTP contracts. The synchronous reconciliation
+engine, Game Engine, database schema, and browser assets were preserved.
+
+The 125-test focused suite passed. Controlled workers verified startup,
+retained snapshots and results, admission races, both sides of the final
+cancellation gate, sanitized failures backed by server tracebacks, and
+shutdown through worker exit before engine disposal. The HTTP integration
+test ran the real engine against synthetic MP3s and a migrated temporary
+SQLite catalog. It verified committed results with an outstanding Catalog
+Problem and exercised catalog reads, recording preview, and playlist
+creation and editing while maintenance was active. A WebSocket test verified
+that a blocked game creation uses the existing command-error presentation
+and can be retried after maintenance terminates. The new log assertions
+isolate the process-wide logging changes made by the existing Alembic CLI
+migration test.
+
+The complete Python regression suite passed all 1,101 tests with loopback
+enabled for HTTP and WebSocket fixtures, including 14 new maintenance cases.
+These results complete automated acceptance for Assignment A and Increment 4.
+Ruff passed repository-wide lint and formatting for new Python files and
+changed lines in existing Python files. Git whitespace checks passed.
+JavaScript and Firefox suites were unnecessary because the existing
+browser assets and message rendering path were preserved. Verification
+used isolated synthetic fixtures. The regular development database,
+backups, and actual local and NAS collections were untouched.
 
 ### 61.17 Deferred implementation decisions
 
@@ -7410,12 +7537,11 @@ NAS music collections were outside the verification fixtures.
 - **Assisted resolution.** Define problem-specific display details,
   stale-resolution checks, and action-specific confirmations during the
   relevant subincrements.
-- **Operation coordination and presentation.** Define status and terminal
-  result contracts, operation identity, polling or other delivery,
-  stale-response protection, cancellation synchronization, game creation
-  exclusion, and concurrency with playlist edits. Define how rebuild
-  confirmation and export stay consistent with the data subject to
-  destruction. Finalize rebuild-specific counts and copy-icon artwork.
+- **Maintenance presentation and Rebuild coordination.** Implement browser
+  polling and stale-response handling using the operation UUID in Section
+  61.9. Define how Rebuild confirmation, optional export, playlist mutation
+  restrictions, and the data to be removed stay consistent. Finalize
+  Rebuild-specific counts and copy-icon artwork.
 - **Portable playlist import/export.** Define the UI, JSON schema and format
   validation, matching normalization details, existing-name conflicts,
   inclusion dependency handling and cycle prevention, unresolved-match

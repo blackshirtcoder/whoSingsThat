@@ -70,6 +70,7 @@ from .connections import (
     ConnectionRegistry,
     InvalidConnectionIdError,
 )
+from .maintenance import CatalogMaintenanceActiveError
 from .messages import (
     AcceptScoreRequest,
     AcknowledgeAudioPreparationFailureRequest,
@@ -231,6 +232,7 @@ DEFAULT_PREPARATION_TIMEOUT_SECONDS: Final = 5.0
 DEFAULT_SONGMASTER_RECONNECT_GRACE_SECONDS: Final = 10.0
 DEFAULT_MEDIA_CAPABILITY_LIFETIME_SECONDS: Final = 120.0
 _EXPECTED_APPLICATION_ERRORS: Final = (
+    CatalogMaintenanceActiveError,
     CompletedGameHistoryError,
     PlaybackPreferencesError,
     CompletedGamePersistenceNotAllowedError,
@@ -310,6 +312,7 @@ class GameController:
                 track_is_available=partial(is_track_available, database_engine, music_root),
             )
         self._game_engine = game_engine
+        self._game_creation_guard: Callable[[], None] | None = None
         self._database_engine = database_engine
         self._music_root = music_root
         self._inspect_media = inspect_media
@@ -354,6 +357,12 @@ class GameController:
         """Return the one authoritative synchronous domain engine."""
 
         return self._game_engine
+
+    def set_game_creation_guard(self, guard: Callable[[], None]) -> None:
+        """Install the application admission check before starting the consumer."""
+        if self._consumer_task is not None:
+            raise ConsumerAlreadyRunningError("configure game admission before startup")
+        self._game_creation_guard = guard
 
     @property
     def is_running(self) -> bool:
@@ -763,6 +772,8 @@ class GameController:
             self._connection_registry.validate_connection_id(
                 message.source_connection_id
             )
+            if self._game_creation_guard is not None:
+                self._game_creation_guard()
             if self._game_engine.active_game is not None:
                 raise ActiveGameExistsError("an active game already exists")
             player = self._player_for_entry(message.browser_token, message.display_name)

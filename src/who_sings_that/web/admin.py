@@ -4,6 +4,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from mimetypes import guess_file_type
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Path, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -11,6 +12,11 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException
 
+from who_sings_that.application.maintenance import (
+    MaintenanceOperationController,
+    MaintenanceRejection,
+    MaintenanceRequestError,
+)
 from who_sings_that.catalog.media_paths import resolve_readable_music_file
 from who_sings_that.database import (
     DuplicatePlaylistNameError,
@@ -44,6 +50,8 @@ from .admin_models import (
     EditStateResponse,
     ErrorDetail,
     ErrorResponse,
+    MaintenanceAcceptedResponse,
+    MaintenanceStatusResponse,
     PlaylistId,
     PlaylistListingEntry,
     PlaylistListingResponse,
@@ -66,6 +74,16 @@ def _error_response(status: int, detail: ErrorDetail) -> JSONResponse:
 
 def _domain_error(error: Exception) -> tuple[int, ErrorDetail] | None:
     match error:
+        case MaintenanceRequestError():
+            status = {
+                MaintenanceRejection.ACTIVE: 409,
+                MaintenanceRejection.GAME_EXISTS: 409,
+                MaintenanceRejection.SHUTTING_DOWN: 503,
+                MaintenanceRejection.START_FAILED: 503,
+                MaintenanceRejection.NOT_FOUND: 404,
+                MaintenanceRejection.NOT_CANCELABLE: 409,
+            }[error.code]
+            return status, ErrorDetail(code=error.code, message=str(error))
         case InvalidPlaylistNameError():
             return 422, ErrorDetail(code="invalid_playlist_name", message=str(error))
         case DuplicatePlaylistNameError():
@@ -166,6 +184,48 @@ router = APIRouter(
 )
 _NOT_FOUND = {404: {"model": ErrorResponse, "description": "Playlist does not exist"}}
 _CONFLICT = {409: {"model": ErrorResponse, "description": "State, name, or integrity conflict"}}
+
+
+@router.post(
+    "/maintenance/reconcile",
+    status_code=202,
+    responses={
+        **_CONFLICT,
+        503: {"model": ErrorResponse, "description": "Maintenance is unavailable"},
+    },
+)
+async def start_reconciliation(request: Request) -> MaintenanceAcceptedResponse:
+    """Reserve maintenance on the application's gameplay event loop."""
+    controller: MaintenanceOperationController = (
+        request.app.state.maintenance_controller
+    )
+    return MaintenanceAcceptedResponse(operation_id=controller.start_reconciliation())
+
+
+@router.get("/maintenance")
+async def maintenance_status(request: Request) -> MaintenanceStatusResponse:
+    """Read the current or most recently completed operation."""
+    controller: MaintenanceOperationController = (
+        request.app.state.maintenance_controller
+    )
+    return MaintenanceStatusResponse.model_validate(controller.status())
+
+
+@router.post(
+    "/maintenance/{operation_id}/cancel",
+    responses={
+        **_CONFLICT,
+        404: {"model": ErrorResponse, "description": "Operation is no longer current"},
+    },
+)
+async def cancel_maintenance(
+    request: Request, operation_id: UUID
+) -> MaintenanceStatusResponse:
+    """Request cooperative cancellation for the specified operation."""
+    controller: MaintenanceOperationController = (
+        request.app.state.maintenance_controller
+    )
+    return MaintenanceStatusResponse.model_validate(controller.cancel(operation_id))
 
 
 @router.get("/catalog")

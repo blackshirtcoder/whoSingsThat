@@ -53,6 +53,7 @@ from who_sings_that.application import (
     StopAudioCommand,
     TransferSongmasterByPublicIdRequest,
 )
+from who_sings_that.application.maintenance import CatalogMaintenanceActiveError
 from who_sings_that.application.messages import IdentifyPlayerRequest
 from who_sings_that.application.projections import MembershipSynchronization
 from who_sings_that.domain import (
@@ -1194,6 +1195,8 @@ _PUBLIC_MESSAGES: Final[dict[str, str]] = {
 def _public_error(error: Exception) -> tuple[str, str]:
     if isinstance(error, ProtocolOperationError):
         return error.code, error.public_message
+    if isinstance(error, CatalogMaintenanceActiveError):
+        return "catalog_maintenance_active", str(error)
     class_name = type(error).__name__
     code = _ERROR_CODES_BY_CLASS.get(class_name)
     if code is None and class_name.startswith("Unauthorized"):

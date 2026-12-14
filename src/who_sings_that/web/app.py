@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
 
 from who_sings_that.application import GameController
+from who_sings_that.application.maintenance import MaintenanceOperationController
 from who_sings_that.database import (
     create_sqlite_engine,
     list_resolved_playlist_summaries,
@@ -62,19 +63,33 @@ def create_app(
         database_engine = create_sqlite_engine(configured.database_path)
         try:
             controller = build_controller(database_engine, configured)
-            transport = WebSocketTransport(controller, configured.max_websocket_message_bytes)
+            maintenance = MaintenanceOperationController(
+                database_engine,
+                configured.music_root,
+                lambda: controller.game_engine.state,
+            )
+            controller.set_game_creation_guard(
+                maintenance.require_game_creation_available
+            )
+            transport = WebSocketTransport(
+                controller, configured.max_websocket_message_bytes
+            )
             application.state.settings = configured
             application.state.database_engine = database_engine
             application.state.game_controller = controller
+            application.state.maintenance_controller = maintenance
             application.state.websocket_transport = transport
             try:
                 await controller.start()
                 yield
             finally:
                 try:
-                    await transport.shutdown()
+                    await maintenance.shutdown()
                 finally:
-                    await controller.stop()
+                    try:
+                        await transport.shutdown()
+                    finally:
+                        await controller.stop()
         finally:
             database_engine.dispose()
 

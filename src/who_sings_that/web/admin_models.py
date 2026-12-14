@@ -2,15 +2,22 @@
 
 from datetime import datetime
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
+from who_sings_that.application.maintenance import (
+    MaintenanceProgress,
+    MaintenanceRejection,
+    MaintenanceState,
+)
 from who_sings_that.catalog import (
     CatalogProblemCode,
     MediaStatus,
     MetadataSource,
     MetadataStatus,
 )
+from who_sings_that.catalog.reconciliation import ReconciliationResult
 from who_sings_that.database import PlaylistEditState, ResolvedPlaylist
 
 
@@ -24,6 +31,24 @@ RequestText = Annotated[str, Field(strict=True), AfterValidator(_validate_utf8)]
 PlaylistId = Annotated[RequestText, Field(min_length=1)]
 TrackId = Annotated[int, Field(strict=True, gt=0, le=2**63 - 1)]
 Fingerprint = Annotated[RequestText, Field(min_length=1)]
+
+
+class MaintenanceAcceptedResponse(BaseModel):
+    operation_id: UUID
+
+
+class MaintenanceStatusResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    state: MaintenanceState
+    active: bool
+    operation_id: UUID | None
+    operation_type: Literal["reconcile"] | None
+    progress: MaintenanceProgress | None
+    cancellation_available: bool
+    cancellation_pending: bool
+    result: ReconciliationResult | None
+    failure: str | None
 
 
 class CompositionRequest(BaseModel):
@@ -197,23 +222,26 @@ class RequestIssue(BaseModel):
 
 
 class ErrorDetail(BaseModel):
-    code: Literal[
-        "invalid_request",
-        "invalid_playlist_name",
-        "duplicate_playlist_name",
-        "track_not_found",
-        "media_unavailable",
-        "unsupported_media_type",
-        "playlist_reference_not_found",
-        "playlist_not_found",
-        "playlist_cycle",
-        "playlist_integrity_error",
-        "playlist_edit_conflict",
-        "playlist_save_destination_not_found",
-        "playlist_deletion_conflict",
-        "playlist_deletion_destination_not_found",
-        "internal_error",
-    ]
+    code: (
+        Literal[
+            "invalid_request",
+            "invalid_playlist_name",
+            "duplicate_playlist_name",
+            "track_not_found",
+            "media_unavailable",
+            "unsupported_media_type",
+            "playlist_reference_not_found",
+            "playlist_not_found",
+            "playlist_cycle",
+            "playlist_integrity_error",
+            "playlist_edit_conflict",
+            "playlist_save_destination_not_found",
+            "playlist_deletion_conflict",
+            "playlist_deletion_destination_not_found",
+            "internal_error",
+        ]
+        | MaintenanceRejection
+    )
     message: str
     issues: tuple[RequestIssue, ...] | None = None
     playlist_id: str | None = None
