@@ -11,9 +11,10 @@ export class AdminApiError extends Error {
   }
 }
 
-export async function adminRequest(path, { method = "GET", json, exactTrackIds = false, signal } = {}) {
+export async function adminRequest(path, { method = "GET", json, form, download = false, exactTrackIds = false, signal } = {}) {
   const options = { method, cache: "no-store", headers: { Accept: "application/json" } };
   if (signal) options.signal = signal;
+  if (form) options.body = form;
   if (json !== undefined) {
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(json, (_key, value) =>
@@ -26,6 +27,8 @@ export async function adminRequest(path, { method = "GET", json, exactTrackIds =
   } catch (cause) {
     throw new AdminApiError("Network error while contacting the server.", { kind: "network", cause });
   }
+
+  if (download && response.ok) return response;
 
   let body;
   try {

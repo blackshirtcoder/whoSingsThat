@@ -1,10 +1,10 @@
-import { showMessage } from "./admin-messages.js?v=33";
-import { bindPreviewAction } from "./admin-preview.js?v=33";
+import { showMessage } from "./admin-messages.js?v=35";
+import { bindPreviewAction } from "./admin-preview.js?v=35";
 import {
   compileSongExpression, matchingSongs, songDirectoryFilter, songInheritance, songMembershipFilter,
   naturalSongOrder, SongSelection, sortSongs,
-} from "./admin-song-query.js?v=33";
-import { bindMultiSelection, bindRowSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=33";
+} from "./admin-song-query.js?v=35";
+import { bindMultiSelection, bindRowSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=35";
 
 const unrestricted = compileSongExpression("");
 const format = new Intl.NumberFormat();

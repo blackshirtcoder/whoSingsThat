@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Who Sings That? — Administration</title>
     <link rel="icon" href="/favicon.ico">
-    <link rel="stylesheet" href="/static/admin.css?v=33">
-    <script type="module" src="/static/admin.js?v=33"></script>
+    <link rel="stylesheet" href="/static/admin.css?v=35">
+    <script type="module" src="/static/admin.js?v=35"></script>
   </head>
   <body>
     <header class="admin-header">
@@ -28,13 +28,26 @@
             <button id="edit-playlist" type="button" disabled>Edit</button>
             <button id="view-saved-resolved" type="button" aria-haspopup="dialog" disabled>View Resolved Songs</button>
             <button id="delete-playlist" type="button" disabled>Delete…</button>
+            <div id="portable-controls">
+              <div class="actions portable-actions" role="group" aria-label="Portable playlists">
+                <button id="export-selected-playlists" type="button" disabled>Export Selected Playlists…</button>
+                <button id="export-all-playlists" type="button" disabled>Export All Playlists…</button>
+                <button id="import-playlists" type="button">Import Playlists…</button>
+                <input id="portable-file" type="file" accept=".json,application/json" hidden>
+              </div>
+              <p id="portable-notice" class="admin-message" role="status"></p>
+              <div id="portable-progress" hidden>
+                <p id="portable-progress-text" role="status"></p>
+                <progress aria-labelledby="portable-progress-text"></progress>
+              </div>
+            </div>
             <button id="refresh" type="button">Refresh</button>
           </div>
         </div>
         <p id="feedback" class="admin-message" role="status"></p>
         <p id="listing-status" class="admin-message" role="status"></p>
         <div id="listing" class="table-scroll" hidden>
-          <table class="playlist-table selectable-table" role="grid" aria-label="Saved playlists">
+          <table class="playlist-table selectable-table" role="grid" aria-label="Saved playlists" aria-multiselectable="true">
             <thead>
               <tr>
                 <th scope="col">Playlist</th>
@@ -50,7 +63,10 @@
       </section>
       <section id="playlist-editor" aria-labelledby="editor-heading" hidden>
         <div class="toolbar">
-          <h2 id="editor-heading" tabindex="-1"></h2>
+          <div class="actions">
+            <h2 id="editor-heading" tabindex="-1"></h2>
+            <button id="editor-portable" type="button" popovertarget="portable-controls">Portable Playlists</button>
+          </div>
           <div class="actions">
             <div class="actions membership-history" role="group" aria-label="Membership history">
               <button id="undo-membership" type="button" aria-keyshortcuts="Control+Z" disabled>Undo (0)</button>
@@ -640,6 +656,92 @@
         <button id="cancel-catalog-mutation" type="button" autofocus>Cancel</button>
         <button id="apply-catalog-mutation" type="button" disabled></button>
       </footer>
+    </dialog>
+
+    <dialog id="portable-review" class="portable-dialog" aria-labelledby="portable-review-title">
+      <h2 id="portable-review-title" class="dialog-heading">Review Playlist Import</h2>
+      <div class="dialog-body">
+        <p id="portable-filename"></p>
+        <p id="portable-review-notice" class="admin-message" role="status"></p>
+        <p id="portable-omissions" class="admin-message" role="status"></p>
+        <p id="portable-replacement" class="admin-message" role="status"></p>
+        <div id="portable-review-progress" hidden>
+          <p id="portable-review-progress-text" role="status"></p>
+          <progress aria-labelledby="portable-review-progress-text"></progress>
+        </div>
+        <div id="portable-summary"></div>
+        <h3 class="panel-title">Playlist Definitions</h3>
+        <div id="portable-definitions" class="table-scroll"></div>
+      </div>
+      <div class="actions dialog-actions">
+        <button id="portable-missing" type="button" aria-haspopup="dialog">Review Missing Songs…</button>
+        <button id="portable-ambiguous" type="button" aria-haspopup="dialog">Review Ambiguous Matches…</button>
+        <button id="portable-conflicts" type="button" aria-haspopup="dialog">Review Name Conflicts…</button>
+        <button id="portable-reanalyze" type="button" hidden>Reanalyze File</button>
+        <button id="portable-confirm" type="button">Import Playlists</button>
+        <button id="portable-cancel" type="button" autofocus>Cancel</button>
+      </div>
+    </dialog>
+
+    <dialog id="portable-issues" class="portable-dialog" aria-labelledby="portable-issues-title">
+      <h2 id="portable-issues-title" class="dialog-heading"></h2>
+      <div class="dialog-body">
+        <p id="portable-issues-summary"></p>
+        <div id="portable-issues-table" class="table-scroll"></div>
+        <p id="portable-copy-notice" class="admin-message" role="status"></p>
+        <pre id="portable-copy-text" hidden></pre>
+      </div>
+      <div class="actions dialog-actions">
+        <button id="portable-copy" type="button">Copy List</button>
+        <button id="portable-close-issues" type="button" autofocus>Close</button>
+      </div>
+    </dialog>
+
+    <dialog id="portable-match-dialog" class="portable-dialog" aria-labelledby="portable-match-title">
+      <h2 id="portable-match-title" class="dialog-heading">Review Ambiguous Matches</h2>
+      <div class="dialog-body">
+        <p id="portable-match-count" role="status"></p>
+        <p id="portable-match-song"></p>
+        <p id="portable-match-playlists"></p>
+        <h3 class="panel-title">Matching Catalog Songs</h3>
+        <div id="portable-candidates" class="table-scroll"></div>
+        <p id="portable-preview-notice" class="admin-message" role="status"></p>
+        <div class="actions">
+          <button id="portable-preview" type="button">Preview Song</button>
+          <button id="portable-details" type="button" aria-haspopup="dialog">Song Details</button>
+          <button id="portable-clear" type="button">Clear Selection</button>
+        </div>
+      </div>
+      <div class="actions dialog-actions">
+        <button id="portable-previous" type="button">Previous</button>
+        <button id="portable-next" type="button">Next</button>
+        <button id="portable-done-matches" type="button" autofocus>Done</button>
+      </div>
+    </dialog>
+
+    <dialog id="portable-conflict-dialog" class="portable-dialog" aria-labelledby="portable-conflict-title">
+      <h2 id="portable-conflict-title" class="dialog-heading">Review Playlist Name Conflicts</h2>
+      <div id="portable-conflict-list" class="dialog-body"></div>
+      <div class="actions dialog-actions">
+        <button id="portable-keep-all" type="button">Keep All Existing</button>
+        <button id="portable-replace-all" type="button">Replace All Existing</button>
+        <button id="portable-done-conflicts" type="button" autofocus>Done</button>
+      </div>
+    </dialog>
+
+    <dialog id="portable-results" class="portable-dialog" aria-labelledby="portable-results-title">
+      <h2 id="portable-results-title" class="dialog-heading">Playlist Import Results</h2>
+      <div class="dialog-body">
+        <p id="portable-results-notice" class="admin-message" role="status"></p>
+        <p id="portable-results-omissions" class="admin-message" role="status"></p>
+        <div id="portable-results-summary"></div>
+        <p id="portable-elapsed"></p>
+      </div>
+      <div class="actions dialog-actions">
+        <button id="portable-result-missing" type="button" aria-haspopup="dialog">Review Missing Songs…</button>
+        <button id="portable-result-unresolved" type="button" aria-haspopup="dialog">Review Unresolved Matches…</button>
+        <button id="portable-close-results" type="button" autofocus>Close</button>
+      </div>
     </dialog>
 
     <dialog id="song-details-dialog" class="catalog-dialog" aria-labelledby="song-details-heading">

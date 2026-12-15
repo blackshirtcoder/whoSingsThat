@@ -1,15 +1,17 @@
-import { adminRequest } from "./admin-api.js?v=33";
-import { installCatalogProblems } from "./admin-catalog-problems.js?v=33";
-import { installCatalog } from "./admin-catalog.js?v=33";
-import { installMaintenance } from "./admin-maintenance.js?v=33";
-import { installMutations } from "./admin-mutations.js?v=33";
-import { showMessage } from "./admin-messages.js?v=33";
+import { adminRequest } from "./admin-api.js?v=35";
+import { installCatalogProblems } from "./admin-catalog-problems.js?v=35";
+import { installCatalog, installDetails } from "./admin-catalog.js?v=35";
+import { installMaintenance } from "./admin-maintenance.js?v=35";
+import { installMutations } from "./admin-mutations.js?v=35";
+import { installPortablePlaylists } from "./admin-portable-playlists.js?v=35";
+import { SongSelection } from "./admin-song-query.js?v=35";
+import { showMessage } from "./admin-messages.js?v=35";
 
-import { installResolvedViewer } from "./admin-resolved.js?v=33";
-import { installPlaylistEditor } from "./admin-editor.js?v=33";
+import { installResolvedViewer } from "./admin-resolved.js?v=35";
+import { installPlaylistEditor } from "./admin-editor.js?v=35";
 import {
-  bindRowSelection, byId, cell, count, playlistPath, readCompositionResolution, readPlaylists, requireResponse, showAdminModal, validPlaylist,
-} from "./admin-ui.js?v=33";
+  bindMultiSelection, byId, cell, count, playlistPath, readCompositionResolution, readPlaylists, requireResponse, showAdminModal, validPlaylist,
+} from "./admin-ui.js?v=35";
 
 const listing = byId("listing");
 const playlistCount = byId("playlist-count");
@@ -24,28 +26,31 @@ const viewResolved = byId("view-saved-resolved");
 const deletePlaylist = byId("delete-playlist");
 
 let playlists = new Map();
-let selectedId = null;
+const selection = new SongSelection();
+const selectedId = () => selection.selected.size === 1 ? selection.selected.values().next().value : null;
+let portable;
 let listingReady = false;
 let listingRequest = 0;
 let listingDirty = false;
 
 function updateActions() {
-  editPlaylist.disabled = !listingReady || !playlists.has(selectedId);
+  editPlaylist.disabled = !listingReady || !playlists.has(selectedId());
   viewResolved.disabled = editPlaylist.disabled;
-  deletePlaylist.disabled = !listingReady || playlists.get(selectedId)?.integrity_status !== "ok";
+  deletePlaylist.disabled = !listingReady || playlists.get(selectedId())?.integrity_status !== "ok";
+  portable?.updateActions();
 }
 
 function renderListing() {
   const focusedId = document.activeElement.closest("#playlist-rows > tr")?.dataset.playlistId;
-  const tabStopId = playlists.has(focusedId) ? focusedId : selectedId ?? playlists.keys().next().value;
+  const tabStopId = playlists.has(focusedId) ? focusedId : selectedId() ?? playlists.keys().next().value;
   const fragment = document.createDocumentFragment();
   let restoreFocus;
   for (const entry of playlists.values()) {
     const { playlist, integrity_status: integrity } = entry;
     const row = document.createElement("tr");
-    row.dataset.playlistId = playlist.playlist_id;
+    row.dataset.playlistId = row.selectionId = playlist.playlist_id;
     row.tabIndex = playlist.playlist_id === tabStopId ? 0 : -1;
-    row.setAttribute("aria-selected", String(playlist.playlist_id === selectedId));
+    row.setAttribute("aria-selected", String(selection.selected.has(playlist.playlist_id)));
     const title = cell(row, playlist.name, { heading: true });
     if (integrity !== "ok") {
       const warning = document.createElement("span");
@@ -67,20 +72,27 @@ function renderListing() {
   else if (focusedId) refresh.focus();
 }
 
-function selectRow(row) {
-  rows.querySelector('[aria-selected="true"]')?.setAttribute("aria-selected", "false");
-  const tabStop = rows.querySelector('[tabindex="0"]');
-  if (tabStop) tabStop.tabIndex = -1;
-  selectedId = row.dataset.playlistId;
-  row.setAttribute("aria-selected", "true");
-  row.tabIndex = 0;
-  row.focus();
-  updateActions();
-}
+bindMultiSelection(rows.closest("table"), rows, {
+  getSelection: () => selection,
+  focusedId: () => document.activeElement.dataset.playlistId,
+  focusRow(row, preventScroll) {
+    const tabStop = rows.querySelector('[tabindex="0"]');
+    if (tabStop) tabStop.tabIndex = -1;
+    row.tabIndex = 0;
+    row.focus({ preventScroll });
+  },
+  paintSelection() {
+    for (const row of rows.children) {
+      row.setAttribute("aria-selected", String(selection.selected.has(row.selectionId)));
+    }
+    updateActions();
+  },
+  openRow(id) {
+    if (id === selectedId()) editSelection();
+  },
+});
 
-bindRowSelection(rows, selectRow);
-
-async function refreshPlaylists() {
+async function refreshPlaylists(savedId = null) {
   const request = ++listingRequest;
   listingDirty = false;
   listingReady = false;
@@ -90,7 +102,8 @@ async function refreshPlaylists() {
     const result = await readPlaylists();
     if (request !== listingRequest) return;
     playlists = result;
-    if (!playlists.has(selectedId)) selectedId = null;
+    selection.reconcile([...playlists.keys()]);
+    if (savedId) selection.select(savedId);
     listingReady = true;
     renderListing();
     showMessage(listingStatus, playlists.size ? "" : "No playlists yet.");
@@ -108,39 +121,43 @@ refresh.addEventListener("click", () => {
   void refreshPlaylists();
 });
 
+const portableControls = byId("portable-controls");
+const portableHome = portableControls.parentElement;
+function showEditorPlaylist(id) {
+  byId("playlist-editor").append(portableControls);
+  portableControls.setAttribute("popover", "auto");
+  editor.open(id);
+}
+
 const resolvedViewer = installResolvedViewer();
 const editor = installPlaylistEditor(({ result, id, refreshListing }) => {
+  portableControls.removeAttribute("popover");
+  portableHome.insertBefore(portableControls, refresh);
   if (result) {
-    selectedId = result.playlist.playlist_id;
     showMessage(feedback, `Saved “${result.playlist.name}”.`, "success");
   }
-  if (refreshListing || listingDirty) void refreshPlaylists();
+  if (refreshListing || listingDirty) void refreshPlaylists(result?.playlist.playlist_id);
   const returnedRow = Array.from(rows.children).find((row) => row.dataset.playlistId === id);
   (result ? refresh : returnedRow ?? newPlaylist).focus();
 }, resolvedViewer);
 
 viewResolved.addEventListener("click", () => {
   if (viewResolved.disabled) return;
-  const id = selectedId;
+  const id = selectedId();
   resolvedViewer.open(viewResolved, playlists.get(id).playlist.name,
     () => readCompositionResolution(`${playlistPath(id)}/resolved`), { saved: true });
 });
 
 newPlaylist.addEventListener("click", () => {
   showMessage(feedback);
-  editor.open(null);
+  showEditorPlaylist(null);
 });
 function editSelection() {
   if (editPlaylist.disabled) return;
   showMessage(feedback);
-  editor.open(selectedId);
+  showEditorPlaylist(selectedId());
 }
 editPlaylist.addEventListener("click", editSelection);
-rows.addEventListener("dblclick", (event) => {
-  const row = event.target.closest("tr");
-  if (row?.parentElement === rows && row.dataset.playlistId === selectedId) editSelection();
-});
-
 const deleteDialog = byId("delete-dialog");
 const cancelDelete = byId("cancel-delete");
 const confirmDelete = byId("confirm-delete");
@@ -198,7 +215,7 @@ function finishDeletion(message, tone) {
 
 deletePlaylist.addEventListener("click", async () => {
   if (deletePlaylist.disabled || deletion) return;
-  const workflow = { id: selectedId, impact: null, pending: false, changes: 0 };
+  const workflow = { id: selectedId(), impact: null, pending: false, changes: 0 };
   deletion = workflow;
   showMessage(feedback);
   impactPanel.hidden = true;
@@ -291,8 +308,24 @@ const mutations = installMutations({
     updateActions();
   },
 });
-const catalog = installCatalog(mutations);
+const openDetails = installDetails();
+const catalog = installCatalog(mutations, openDetails);
 const problems = installCatalogProblems(mutations);
+portable = installPortablePlaylists({
+  listing: () => ({ size: playlists.size, selected: selection.selected }),
+  hasUnsavedChanges: () => editor.hasUnsavedChanges,
+  openDetails,
+  onImport() {
+    selection.clear();
+    byId("listing").scrollTop = 0;
+    catalog.invalidateMemberships();
+    problems.invalidate();
+    editor.invalidateCatalog();
+    editor.enter();
+    void refreshPlaylists();
+  },
+});
+portable.updateActions();
 const workspaces = [
   { tab: byId("playlists-tab"), panel: byId("playlist-workspace") },
   { tab: byId("catalog-tab"), panel: byId("catalog-workspace"), workspace: catalog },

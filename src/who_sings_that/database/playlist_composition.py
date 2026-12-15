@@ -426,6 +426,7 @@ def _children_first(
     *,
     proposed: bool,
     completed: Container[str | None] = (),
+    report_cycle: bool = False,
 ) -> list[str | None]:
     if root_id in completed:
         return []
@@ -448,7 +449,7 @@ def _children_first(
                 for playlist_id in path[path.index(child) :]
                 if playlist_id is not None
             ) + (child,)
-            if proposed and child == root_id:
+            if report_cycle or (proposed and child == root_id):
                 raise PlaylistCycleError(cycle)
             raise PlaylistGraphIntegrityError(
                 root_id, f"stored inclusion cycle: {' -> '.join(cycle)}"

@@ -1,7 +1,7 @@
-import { adminRequest } from "./admin-api.js?v=33";
-import { fact } from "./admin-catalog.js?v=33";
-import { showMessage } from "./admin-messages.js?v=33";
-import { byId, requireResponse, showAdminModal } from "./admin-ui.js?v=33";
+import { adminRequest } from "./admin-api.js?v=35";
+import { fact } from "./admin-catalog.js?v=35";
+import { showMessage } from "./admin-messages.js?v=35";
+import { byId, requireResponse, showAdminModal } from "./admin-ui.js?v=35";
 
 const idle = { state: "idle", operation_id: null, active: false };
 const number = new Intl.NumberFormat();

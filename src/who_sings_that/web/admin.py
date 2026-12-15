@@ -4,16 +4,22 @@ import logging
 from collections.abc import Awaitable, Callable
 from functools import partial
 from mimetypes import guess_file_type
-from typing import Annotated
+from secrets import token_bytes
+from typing import Annotated, Literal
+from urllib.parse import quote
 from uuid import UUID
 
+from anyio import to_thread
 from fastapi import APIRouter, Body, Path, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.routing import APIRoute
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException
+from starlette.formparsers import MultiPartException, MultiPartParser
 
 from who_sings_that.application.catalog_mutations import (
     MutationError,
@@ -59,6 +65,15 @@ from who_sings_that.database.catalog_problems import (
 )
 from who_sings_that.database.models import PlaylistTrackRow
 from who_sings_that.database.playlist_composition import read_track_playlist_memberships
+from who_sings_that.database.portable_playlists import (
+    MAX_DOCUMENT_BYTES,
+    ConflictChoice,
+    PortablePlaylistError,
+    analyze_import,
+    execute_import,
+    export_playlists,
+    parse_document,
+)
 
 from .admin_catalog_problems import (
     CatalogProblemDetails,
@@ -102,12 +117,15 @@ def _error_response(status: int, detail: ErrorDetail) -> JSONResponse:
 
 def _domain_error(error: Exception) -> tuple[int, ErrorDetail] | None:
     match error:
+        case PortablePlaylistError():
+            return error.status, ErrorDetail(code=error.code, message=str(error))
         case MutationError():
             return 409, ErrorDetail(code=error.code, message=str(error))
         case MaintenanceRequestError():
             status = {
                 MaintenanceRejection.ACTIVE: 409,
                 MaintenanceRejection.MUTATION_ACTIVE: 409,
+                MaintenanceRejection.PLAYLIST_IMPORT_ACTIVE: 409,
                 MaintenanceRejection.GAME_EXISTS: 409,
                 MaintenanceRejection.SHUTTING_DOWN: 503,
                 MaintenanceRejection.START_FAILED: 503,
@@ -429,6 +447,118 @@ def _preview_media(request: Request, relative_path: str) -> Response:
         path, media_type=media_type, stat_result=stat_result,
         headers={"X-Content-Type-Options": "nosniff"},
     )
+
+
+_PLAYLIST_IMPORT_SECRET = token_bytes(32)
+_MAX_IMPORT_OPTIONS = 8 * 1024 * 1024
+_UNSAVED_PLAYLIST_MESSAGE = (
+    "You have unsaved playlist changes. Please save or discard those changes before performing this operation."
+)
+
+
+class PlaylistExportSelection(BaseModel):
+    playlist_ids: Annotated[list[PlaylistId], Field(min_length=1)]
+
+
+def _playlist_export_response(request: Request, ids: list[str] | None) -> Response:
+    result = export_playlists(request.app.state.database_engine, ids)
+    fallback = result.filename.encode("ascii", errors="replace").decode().replace("?", "_")
+    return Response(result.content, media_type="application/json; charset=utf-8", headers={
+        "Content-Disposition": f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(result.filename)}",
+        "X-WST-Collapsed-Memberships": str(result.collapsed),
+        "X-WST-Unidentifiable-Memberships": str(result.unidentifiable),
+    })
+
+
+@router.get("/playlists/export-all")
+def export_all_playlists(request: Request) -> Response:
+    return _playlist_export_response(request, None)
+
+
+@router.post("/playlists/export-selected")
+def export_selected_playlists(request: Request, body: PlaylistExportSelection) -> Response:
+    return _playlist_export_response(request, body.playlist_ids)
+
+
+class ImportConflictOption(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    action: Literal["keep", "replace", "rename"]
+    name: str = ""
+    existing_id: PlaylistId
+
+
+class PlaylistImportOptions(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    conflicts: dict[str, ImportConflictOption] = Field(default_factory=dict)
+    matches: dict[str, Annotated[int, Field(gt=0, le=2**63 - 1)]] = Field(default_factory=dict)
+    token: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
+    unsaved_changes: bool
+
+
+async def _read_import_upload(request: Request) -> tuple[bytes, PlaylistImportOptions]:
+    content_type = request.headers.get("Content-Type", "").partition(";")[0].strip().lower()
+    if content_type != "multipart/form-data":
+        raise PortablePlaylistError("Supply the portable playlist file in a multipart upload.")
+
+    async def limited_stream():
+        size = 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > MAX_DOCUMENT_BYTES + _MAX_IMPORT_OPTIONS + 64 * 1024:
+                raise MultiPartException("The playlist import upload exceeds the request size limit.")
+            yield chunk
+
+    try:
+        form = await MultiPartParser(
+            request.headers, limited_stream(), max_files=1, max_fields=1,
+            max_part_size=_MAX_IMPORT_OPTIONS,
+        ).parse()
+    except MultiPartException as error:
+        raise PortablePlaylistError(error.message) from error
+    try:
+        upload, raw_options = form.get("file"), form.get("options")
+        if not isinstance(upload, UploadFile) or not isinstance(raw_options, str):
+            raise PortablePlaylistError("Supply a portable playlist file and import options.")
+        try:
+            options = PlaylistImportOptions.model_validate_json(raw_options)
+        except ValidationError as error:
+            raise PortablePlaylistError("The playlist import options are invalid.") from error
+        # Drafts live in the browser; the initiating session reports its current state.
+        if options.unsaved_changes:
+            raise PortablePlaylistError(_UNSAVED_PLAYLIST_MESSAGE, code="unsaved_playlist_changes", status=409)
+        return await upload.read(MAX_DOCUMENT_BYTES + 1), options
+    finally:
+        await form.close()
+
+
+def _prepare_playlist_import(raw, options):
+    return (
+        parse_document(raw),
+        {key: ConflictChoice(**value.model_dump()) for key, value in options.conflicts.items()},
+        options.matches,
+        _PLAYLIST_IMPORT_SECRET,
+    )
+
+
+@router.post("/playlists/import-review")
+async def review_playlist_import(request: Request) -> dict:
+    raw, options = await _read_import_upload(request)
+    request.app.state.maintenance_controller.require_playlist_import_available()
+    return await to_thread.run_sync(lambda: analyze_import(
+        request.app.state.database_engine, *_prepare_playlist_import(raw, options)
+    ))
+
+
+@router.post("/playlists/import")
+async def import_playlists(request: Request) -> dict:
+    raw, options = await _read_import_upload(request)
+    if options.token is None:
+        raise PortablePlaylistError("Review the proposed import before confirming it.")
+    prepared = await to_thread.run_sync(_prepare_playlist_import, raw, options)
+    controller = request.app.state.maintenance_controller
+    return await controller.run_playlist_import(partial(
+        execute_import, request.app.state.database_engine, *prepared, options.token,
+    ))
 
 
 @router.get("/playlists")

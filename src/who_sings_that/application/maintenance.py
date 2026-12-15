@@ -37,7 +37,7 @@ LOGGER = logging.getLogger(__name__)
 def _log_detached_mutation_failure(task: asyncio.Task) -> None:
     if not task.cancelled() and (error := task.exception()) is not None:
         LOGGER.error(
-            "Catalog mutation failed after the request was canceled", exc_info=error
+            "Administrative mutation failed after the request was canceled", exc_info=error
         )
 
 
@@ -52,6 +52,7 @@ class MaintenanceState(StrEnum):
 class MaintenanceRejection(StrEnum):
     ACTIVE = "maintenance_active"
     MUTATION_ACTIVE = "catalog_mutation_active"
+    PLAYLIST_IMPORT_ACTIVE = "playlist_import_active"
     GAME_EXISTS = "game_exists"
     SHUTTING_DOWN = "server_shutting_down"
     START_FAILED = "maintenance_start_failed"
@@ -122,6 +123,7 @@ class MaintenanceOperationController:
         self._snapshot = MaintenanceSnapshot()
         self._shutting_down = False
         self._mutation: asyncio.Task | None = None
+        self._playlist_import: asyncio.Task | None = None
         self._workers: set[Thread] = set()
 
     def _require_owner_loop(self) -> None:
@@ -151,11 +153,13 @@ class MaintenanceOperationController:
         return (
             not self._shutting_down
             and self._mutation is None
+            and self._playlist_import is None
             and not self.status().active
             and self._game_state() is GameState.NO_GAME
         )
 
-    def _require_catalog_operation_available(self, action: str) -> None:
+    def require_playlist_import_available(self) -> None:
+        self._require_owner_loop()
         if self._shutting_down:
             raise MaintenanceRequestError(
                 MaintenanceRejection.SHUTTING_DOWN, "The server is shutting down."
@@ -170,6 +174,14 @@ class MaintenanceOperationController:
                 MaintenanceRejection.ACTIVE,
                 "Catalog maintenance is already in progress.",
             )
+        if self._playlist_import is not None:
+            raise MaintenanceRequestError(
+                MaintenanceRejection.PLAYLIST_IMPORT_ACTIVE,
+                "A playlist import is in progress. Please try again shortly.",
+            )
+
+    def _require_catalog_operation_available(self, action: str) -> None:
+        self.require_playlist_import_available()
         if self._game_state() is not GameState.NO_GAME:
             raise MaintenanceRequestError(
                 MaintenanceRejection.GAME_EXISTS,
@@ -180,15 +192,22 @@ class MaintenanceOperationController:
         self._require_owner_loop()
         self._require_catalog_operation_available("Catalog mutations")
 
+        return await self._run_reserved(execute, "_mutation")
+
+    async def run_playlist_import[T](self, execute: Callable[[], T]) -> T:
+        self.require_playlist_import_available()
+        return await self._run_reserved(execute, "_playlist_import")
+
+    async def _run_reserved[T](self, execute: Callable[[], T], reservation: str) -> T:
         async def run() -> T:
             try:
                 return await to_thread.run_sync(execute)
             finally:
-                self._mutation = None
+                setattr(self, reservation, None)
 
         # The request can go away while the worker still owns admission.
         task = asyncio.create_task(run())
-        self._mutation = task
+        setattr(self, reservation, task)
         try:
             return await asyncio.shield(task)
         except asyncio.CancelledError:
@@ -350,8 +369,9 @@ class MaintenanceOperationController:
             if self._snapshot.cancellation_available:
                 self._request_cancellation()
 
-        if self._mutation is not None:
-            await asyncio.gather(asyncio.shield(self._mutation), return_exceptions=True)
+        for task in (self._mutation, self._playlist_import):
+            if task is not None:
+                await asyncio.gather(asyncio.shield(task), return_exceptions=True)
 
         workers = tuple(self._workers)
         if not workers:

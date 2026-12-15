@@ -260,6 +260,9 @@ class ErrorDetail(BaseModel):
             "playlist_save_destination_not_found",
             "playlist_deletion_conflict",
             "playlist_deletion_destination_not_found",
+            "invalid_portable_playlists",
+            "playlist_import_stale",
+            "unsaved_playlist_changes",
             "internal_error",
         ]
         | MaintenanceRejection

@@ -4074,7 +4074,11 @@ Before v1.0.0, audit existing administrative and player-facing lists and
 tables for this standard. Include the Playlist editor's Source and
 Destination song tables, which currently use alphabetical text ordering,
 and the Songmaster Controls playlist selector, whose sort remains
-unverified. Review other user-facing lists and tables where applicable.
+unverified. For v1.0.0 production preparation, add interactive sorting
+to the main Playlists table as part of this deferred audit. Include all
+five columns (Playlist, Description, Direct songs, Direct child playlists,
+and Unique resolved songs). Review other user-facing lists and tables
+where applicable.
 
 Operational messages use the shared `admin-messages.js` renderer and
 `admin.css` styles. Each begins with a bold uppercase severity and a colon.
@@ -6911,23 +6915,24 @@ the existing HTTP maintenance interface.
 
 ### 61.14 Portable playlist export and import
 
-Deliver portable playlist definitions after catalog maintenance and assisted
-resolution and before rebuild. Use versioned, machine-readable JSON with
-playlist name, description, direct child playlist names, and direct song
-memberships identified by artist and title. Preserve composite structure.
-The portable format requires no track IDs, paths, file sizes, durations,
-or recording fingerprints.
+Portable playlist export and import preserve curated playlists independently
+of the catalog and playlist identities of an installation. Assignment E
+implements Decisions 73–85 in the Playlists workspace. Section 63 records
+the implementation, verification, and owner acceptance procedure.
 
-Import by normalized artist and title against the existing SQLite catalog.
-Accept unique matches automatically, report missing and ambiguous matches
-for review, and deduplicate direct memberships. Import performs no
-filesystem traversal or media inspection. The maintainer accepts that
-artist and title alone can match more than one recording.
+The v1 JSON format preserves playlist descriptions, direct song references
+by artist and title, and direct child references by playlist name. Selected
+exports include the complete child dependency closure. Export All Playlists
+produces the same format with every saved definition. A shared child appears
+once. Catalog records with the same normalized artist and title can collapse
+to one exported reference per playlist. Catalog records without a usable
+stored artist or title have no portable reference. Both omissions are
+reported by export.
 
-One intended use is preparing portable playlist definitions from legacy
-Android WST directory-based collections with a separate utility that
-extracts artist and title from filenames. That utility is outside Increment
-0. The detailed import/export design is deferred to Section 61.17.
+The one-time v1.0.0 production initialization includes conversion of the
+owner’s legacy Android playlist directory to v1 portable JSON, then import
+through WST. A permanent Android conversion utility is outside the
+development scope.
 
 ### 61.15 Rebuild Catalog
 
@@ -6960,7 +6965,8 @@ preferences, and scoring configuration are preserved.
 Include an ordinary gold **Export All Playlists…** action using the same
 export implementation available elsewhere. The browser handles the download
 and destination as usual. Export is optional, leaves the dialog open, and
-does not initiate rebuild. The maintainer can still proceed or cancel.
+does not initiate rebuild. The maintainer can still proceed or cancel. Wiring this action to the shared
+export implementation remains pending in Assignment F.
 Provide an ordinary **Cancel** action and a prominent red final
 **Rebuild Catalog** action. Bind confirmation to the data presented so it
 cannot silently authorize destruction of materially different data.
@@ -6991,7 +6997,7 @@ as specified above. Both procedures leave all physical music files intact.
 | 6 | Reconciliation controls, progress dialog, and results dialog. Complete and accepted. |
 | 7 | Catalog Problems workspace. Complete and accepted. |
 | 8 | Catalog deletion, song replacement, and assisted problem resolution. Complete and accepted. |
-| 9 | Portable playlist export/import |
+| 9 | Portable playlist export/import. Complete and accepted. |
 | 10 | Rebuild Catalog, including convenient playlist export |
 | 11 | Integrated catalog administration acceptance |
 
@@ -7001,7 +7007,7 @@ as specified above. Both procedures leave all physical music files intact.
 | B | Increments 5 and 6 — Catalog Songs workspace, Song Details, reconciliation controls, progress, and results. Complete and accepted. |
 | C | Increment 7 — Catalog Problems workspace. Complete and accepted. |
 | D | Increment 8 — Catalog deletion, replacement, and assisted resolution. Complete and accepted. |
-| E | Increment 9 — Portable playlist export/import. Unstarted. |
+| E | Increment 9 — Portable playlist export/import. Complete and accepted. |
 | F | Increments 10 and 11 — Rebuild Catalog and integrated catalog maintenance verification. Unstarted. |
 
 Group work into cohesive implementation assignments. Close implementation,
@@ -8038,10 +8044,8 @@ and Increment 7 remain complete and accepted.
 - **Rebuild coordination.** Define how Rebuild confirmation, optional export,
   playlist mutation restrictions, and the data to be removed stay consistent.
   Finalize Rebuild-specific counts and copy-icon artwork.
-- **Portable playlist import/export.** Define the UI, JSON schema and format
-  validation, matching normalization details, existing-name conflicts,
-  inclusion dependency handling and cycle prevention, unresolved-match
-  handling, and transaction semantics before implementation.
+- **Playlist merging.** Defer merging existing and imported playlist
+  definitions beyond v1.0.0.
 - **Music-root configuration.** The release takes the root from launch
   configuration. The earlier roadmap mentioned music-library configuration.
   A separate administrative configuration workflow has no agreed requirements
@@ -8271,3 +8275,303 @@ The targeted Python run passed 44 tests, the JavaScript run passed all
 Owner physical acceptance is complete. PA1–PA6 passed, including the
 PA6c retest in administrative assets v33. No outstanding defects remain.
 Assignment D and Increment 8 are complete and accepted.
+
+## 63. Assignment E / Increment 9 — Portable playlist export and import
+
+### 63.1 Export and document contract (Decisions 73, 74, and 84)
+
+Use **Export Selected Playlists…**, **Export All Playlists…**, or
+**Import Playlists…** from Playlists. The listing accepts Ctrl toggle,
+Shift range, and Ctrl+A selection, with the same keyboard navigation
+as the catalog song grid. Edit, Delete, and View Resolved Songs require
+one selected playlist. The editor’s **Portable Playlists** control
+provides access to export during an unsaved draft.
+
+Both exports read saved definitions in one SQLite snapshot. Selected export
+follows direct child links recursively and emits each shared definition once.
+Export All emits all definitions independently. Empty playlists and unhealthy
+catalog memberships with usable artist and title are included. The browser
+handles the download with a suggested name of `WST-{name}.json`,
+`WST-Selected-Playlists.json`, or `WST-All-Playlists.json`. Unicode
+filenames are passed through `Content-Disposition` and the browser download
+attribute. Export feedback reports delivery to the browser.
+
+The v1 document is UTF-8 JSON with `format: "wst-playlists"`, integer
+`version: 1`, and a flat `playlists` array. Each definition includes a
+`name`, string `description`, `includes` array of direct child names,
+and `songs` array of direct `{artist, title}` references. Empty text and
+collections use empty strings and arrays. No installation-specific
+recording or playlist identifiers are stored in the document. Fixed
+formatting, a trailing newline, locale-independent accent-insensitive natural
+sorting, and original-text tie breaking give repeatable bytes. Recording
+references with identical normalized artist and title collapse per playlist.
+The first stored display pair in export order represents the group. Export
+reports how many distinct memberships collapsed and separately counts
+memberships whose stored artist or title cannot participate in matching.
+
+The Export All download function and `GET /api/admin/playlists/export-all`
+are available for reuse in the Assignment F Rebuild Catalog confirmation.
+That integration is pending. Selected export uses
+`POST /api/admin/playlists/export-selected` with the selected playlist IDs.
+These are request parameters only. The downloaded file uses portable names.
+
+### 63.2 Review, conflict handling, and commit (Decisions 75–80 and 83)
+
+Select a file, review the proposal, and confirm with **Import Playlists**.
+The server validates the file bytes, format version, required values,
+playlist names, referenced definitions, and the document inclusion graph.
+Every referenced child must be defined in the file. Repeated normalized
+song and child references within a playlist collapse. Duplicate normalized
+playlist definitions, repeated JSON fields, and invalid UTF-8 or cyclic
+documents are rejected. The request accepts up to 32 MiB of playlist JSON,
+8 MiB of review options, and 64 KiB of multipart overhead. There are no
+separate playlist or membership count caps.
+
+Matching uses stored artist and title, with the recording identity
+normalizer (NFKC, collapsed whitespace, and case folding). Matching covers
+all health states. One record matches automatically, zero matches creates
+a missing pair, and multiple records require an explicit choice per pair.
+Pairs and direct memberships are counted separately. Issues list the
+affected destination playlists. The maintainer can choose or clear an
+ambiguous candidate and use the existing eligibility rules, standalone
+preview, and nested Song Details. Missing pairs and unresolved ambiguities
+are omitted on commit. Definitions that become empty remain valid.
+Issue lists can be copied through the browser clipboard or the selection
+fallback used for trusted-LAN HTTP.
+
+Each destination name conflict defaults to **Keep Existing**, retaining
+the saved playlist and routing imported parent references to it. **Replace
+Existing** preserves the saved identity and Date Added and replaces direct
+memberships, direct children, and description. Existing parents therefore
+resolve through the updated contents. **Import Under New Name** creates a
+separate destination with the maintainer’s validated name, routes imported
+references to it, and preserves the original playlist. Review validates
+the mapped graph with retained existing edges and reports a cycle path
+when choices would introduce a cycle. Ignored definitions are excluded
+from proposed song membership counts. Replacement requires a prominent
+warning and red final action. A wholly ignored or invalid proposal cannot
+be confirmed.
+
+The read-only review takes a short SQLite snapshot and returns a signed
+confirmation bound to the document, destination choices, relevant catalog
+match sets, replacement contents, and affected graph facts. The write
+transaction reserves SQLite with `BEGIN IMMEDIATE`, recomputes those facts
+and validates the final graph before writing. It allocates new playlist
+identities, clears replaced direct sets, and writes final memberships and
+child links together. A stale confirmation returns an error and requires
+reanalysis and a new confirmation. Reanalysis can carry forward eligible
+song choices and name resolutions. A replacement choice is carried forward
+only if its destination identity and saved contents still match. Unrelated
+database changes do not invalidate the proposal.
+
+### 63.3 Admission, progress, and results (Decisions 81 and 82)
+
+Export reads the saved database during gameplay, maintenance, catalog
+mutation, and draft editing. Import is admitted in NO_GAME and while a
+game exists. It leaves the prepared deck, playlist snapshot, and game
+history intact. The existing process-owned maintenance controller
+coordinates import execution with reconciliation and catalog mutation.
+Read-only review has no long-lived reservation. The browser detects
+unsaved changes in its local draft and rechecks before confirmation. The
+server rejects requests that report such changes and independently checks
+server-owned operations. Draft contents are local to each browser session.
+Import and export do not traverse or inspect music files, change catalog
+records or Catalog Problems, change maintenance timestamps or installation
+preferences, or initiate reconciliation. Preview requests use the separate
+standalone player.
+
+Show an immediately visible progress bar and disable the initiating action
+while an administrative operation is pending. Use actual determinate
+progress when available and indeterminate progress otherwise. Remove the
+indicator as soon as the operation completes. Do not delay rendering or
+completion for presentation purposes. Export, import analysis, and import
+execution use inline indeterminate progress.
+
+Committed results show the outcome counts, omissions, and elapsed time.
+Missing and unresolved issue lists remain available and can be copied until
+the results close. The Playlists listing refreshes in its saved order, clears
+selection, and returns to the top. Administration invalidates affected
+playlist context, and Song Details obtains fresh membership and provenance
+when opened. The standalone preview source and transport remain independent
+of these operations.
+
+### 63.4 Verification and performance
+
+The verified baseline was clean `master` at `51922f8`, administrative
+assets v33 and Alembic head `0011_catalog_problems`. In an isolated baseline
+checkout, `python -m pytest -q` passed 1,125 tests. Executing each JavaScript
+test file directly passed 121 assertions across 17 files. Assignment D /
+Increment 8 was physically accepted per Section 62.6. Increment 9 used
+administrative assets v34 for functional acceptance and v35 for the
+cosmetic corrections. Both use the same Alembic head.
+
+The SQLite tests cover deterministic export, concurrent snapshot reads,
+validation, Unicode, catalog health, conflict resolution, deep composite
+imports, rollback, stale confirmation, admission, and active game deck
+preservation. The focused Firefox runner exercises file selection, downloads,
+issue review and clipboard fallback, nested Song Details and preview,
+conflict choices, progress, retry, stale review, and the refreshed workspace.
+
+Automated verification commands from the repository root:
+
+```bash
+.venv/bin/python -m pytest -q --tb=short
+for file in tests/js/*.test.mjs; do node "$file" || exit; done
+.venv/bin/python tests/browser/run_portable_playlist_regressions.py
+.venv/bin/python tests/browser/run_admin_regressions.py
+.venv/bin/python tests/browser/run_catalog_regressions.py
+.venv/bin/python tests/browser/run_catalog_problems_regressions.py
+.venv/bin/python tests/browser/run_catalog_mutation_regressions.py
+.venv/bin/python tests/browser/run_live_lifecycle.py
+.venv/bin/python tests/browser/run_production_ui_regressions.py
+.venv/bin/ruff check src tests tools
+git diff --check
+```
+
+The Python suite passed 1,151 tests, including 26 portable playlist cases.
+All 121 JavaScript cases passed across 17 files. The focused portable
+playlist runner and the full administration runner passed, including
+standalone preview and five-viewport listing scroll checks. The Catalog
+Songs, Catalog Problems, Catalog Mutations, live lifecycle, and production
+UI Firefox runners also passed. Browser verification used managed loopback
+servers, Playwright Firefox, and disposable fixtures. Ruff lint and Git
+whitespace checks passed.
+
+A local synthetic run used an Intel Core i5-8265U, Python 3.14.10, and
+temporary SQLite files with the application’s default engine settings.
+The source had 8,000 catalog songs, 180 playlists (140 leaf and 40 composite),
+18,400 direct memberships, and 239 inclusion relationships. The export
+was 1,605,064 UTF-8 bytes. Each run restored into a fresh database seeded
+with the same catalog. Three runs measured the database service and JSON
+validation paths in milliseconds. Fixture generation, HTTP transfer,
+and browser rendering were outside the timing.
+
+| Run | Export | Validation and analysis | Validation and execution |
+| --- | ---: | ---: | ---: |
+| 1 | 327.5 | 478.9 | 706.1 |
+| 2 | 336.3 | 516.4 | 840.4 |
+| 3 | 388.0 | 503.9 | 865.2 |
+| Median | 336.3 | 503.9 | 840.4 |
+
+### 63.5 Isolated owner physical acceptance (Decision 85)
+
+Owner functional physical acceptance passed for PA1–PA7 with no functional
+defects. The PA7c sort-preservation criterion is not applicable because the
+main Playlists table has no interactive column sorting. All other PA7c
+criteria passed. Interactive sorting is deferred to the application-wide
+v1.0.0 sorting audit in Section 60.10.
+
+The two cosmetic findings were the midword break in the Review Playlist
+Import **Action** heading and incorrect singular forms in count-dependent
+copy. Assets v35 apply the Increment 7 heading conventions to portable
+playlist dialog tables. Single-word headings stay intact and multiword
+headings wrap at word boundaries. Long playlist names and action text can
+still wrap in the body, and the existing scrolling containers remain in use.
+Export and import warnings, review and results summaries, and conflict and
+issue dialogs use singular wording for one and plural wording otherwise.
+The owner visually accepted v35, confirming that headings wrap at word
+boundaries, singular and plural wording is correct, and wrapping of
+multiword action descriptions is acceptable. All applicable PA1–PA7
+criteria passed. No outstanding defects remain. Assignment E / Increment 9
+is complete and closed.
+
+For v35, the focused portable playlist and administrative asset tests
+passed (27 tests). The portable playlist Firefox regression suite passed
+using a disposable fixture, including singular and plural wording checks
+and checks for midword heading breaks at desktop viewport widths of 1024,
+1280, and 1440 CSS pixels. Ruff lint, JavaScript syntax, and Git whitespace
+checks passed.
+
+The owner fixture at `/tmp/wst-portable-acceptance.glh8Qn` was preserved.
+The following records the original fixture setup and acceptance procedure. It prepares
+a fresh fixture directory with FFmpeg on PATH and starts the server in
+the foreground. Keep the shell open and visit
+`http://127.0.0.1:8319/admin`. Import files are in the printed fixture
+directory. Use a browser with downloads and preview popups enabled for
+this loopback site.
+
+```bash
+wst_portable_fixture=$(mktemp -d /tmp/wst-portable-acceptance.XXXXXX)
+.venv/bin/python -m tools.prepare_portable_playlists_acceptance "$wst_portable_fixture"
+printf '%s\n' "$wst_portable_fixture"
+WST_DATABASE_PATH="$wst_portable_fixture/catalog.sqlite3" \
+  WST_MUSIC_ROOT="$wst_portable_fixture/music" WST_HOST=127.0.0.1 WST_PORT=8319 \
+  .venv/bin/python -m who_sings_that.web
+```
+
+1. **PA1 — Export.** Select **Élan Export 2** and export selected.
+   The suggestion is `WST-Élan Export 2.json`. Confirm the description
+   **Unicode résumé**, the direct **Mira / Aurora** reference, and the
+   nested **Export Middle** → **Export Shared** chain. Ctrl-click
+   **Export Branch 10**, export selected, and look for one **Export
+   Shared** definition despite both branches using it. Export all and
+   check `WST-All-Playlists.json` includes **Export Empty**. Each of
+   these exports reports one collapsed membership from the two
+   **Nova / Echo** takes in **Export Shared**. The unavailable
+   **Nova / Horizon** membership in the same playlist is exported.
+2. **PA2 — Clean import.** Select `clean.json`. Review four new
+   definitions and two automatic direct matches, then import with the
+   gold action. Check SUCCESS, the refreshed listing with cleared
+   selection, and **Clean Mix** in View Resolved Songs. Inspect the
+   shared **Clean Leaf** inclusion and its song, and check **Clean Empty**
+   remains present.
+3. **PA3 — Missing songs.** Review `missing.json` and open **Review
+   Missing Songs…**. Copy the one **Absent Artist / Lost Signal** entry and
+   paste it into a local text editor. It lists **Missing One** and
+   **Missing Two**. Confirm with the warning about two omitted direct
+   memberships. Review the same pair from the results, then check that
+   **Missing One** retains **Aurora** and **Missing Two** appears empty.
+4. **PA4 — Ambiguous matches.** Review `ambiguous.json` and open **Review
+   Ambiguous Matches…**. In **Echo**, select **Take 2/Nova - Echo.mp3** and
+   preview the low tone (310 Hz). **Take 10** plays a higher tone (850 Hz).
+   Open Song Details for the chosen take and close it back to the match
+   dialog. Go to **Horizon**, select the missing **Take 10** record, and
+   observe that its Preview Song button is unavailable. Clear Selection,
+   return to **Echo**, and verify the earlier choice is still selected.
+   Leave **Horizon** unresolved and import. Results report two manual
+   memberships, one omitted membership, and a read-only **Horizon**
+   unresolved entry. **Ambiguous Mix** and **Ambiguous Leaf** share the
+   selected Echo recording.
+5. **PA5 — Name conflicts.** Open `conflicts.json` and compare existing
+   and imported direct counts. Try the bulk buttons, then leave
+   **Conflict Keep** as Keep Existing, choose Replace Existing for
+   **Conflict Replace**, and use Import Under New Name with **Rehomed Set**
+   for **Conflict Rename**. Confirm the replacement warning and red
+   action. **Conflict Keep** retains its original description and **Aurora**.
+   **Conflict Replace** shows **New replacement** and **Aurora**.
+   **Conflict Rename** retains **Lantern** and **Rehomed Set** has **Aurora**.
+   **Imported Conflict Parent**
+   includes the kept, replaced, and renamed destinations. **Existing
+   Conflict Parent** still includes the original **Conflict Rename** and
+   inherits the replacement through **Conflict Replace**.
+6. **PA6 — Invalid files.** Try `invalid-syntax.json` and
+   `invalid-cycle.json`. Check the ERROR feedback and absence of a
+   successful review. Then use `conflict-cycle.json`, choose Replace
+   Existing for **Cycle Anchor**, and leave **Cycle Existing Child**
+   set to Keep Existing. The review identifies the cycle and disables
+   confirmation. Cancel. The saved fixture relationships remain
+   available for inspection.
+7. **PA7 — Common behavior.** Pause a known standalone preview and leave
+   its window open. Start a new playlist and type **Unsaved portable draft**.
+   Open the editor’s **Portable Playlists** control. Import shows the
+   save-or-discard warning. Export All downloads the saved collection
+   without the draft. Dismiss the popover, cancel the editor, and discard the
+   draft. Review a file and use Tab, Shift+Tab, and Escape inside review
+   and nested dialogs. Focus remains in the top modal and restores to its
+   invoking control on close. Import `common.json` and look for **Common
+   Restore** with **Lantern** in the refreshed listing. Verify that the
+   listing keeps its saved order and scrolls to the top. PA7c's
+   interactive sort-preservation check is not applicable. Check
+   that the preview can still play its original recording. Progress may
+   pass quickly with this small fixture. The browser test holds requests
+   in flight to verify it.
+
+Stop the foreground server with Ctrl+C. From the same shell, remove just
+the generated fixture directory after confirming the path:
+
+```bash
+if [[ "${wst_portable_fixture:-}" =~ ^/tmp/wst-portable-acceptance\.[A-Za-z0-9]{6}$ ]]; then
+  rm -r -- "$wst_portable_fixture"
+fi
+unset wst_portable_fixture
+```

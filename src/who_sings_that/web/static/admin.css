@@ -824,3 +824,40 @@ body:has(#problems-workspace:not([hidden])) > main,
 }
 .mutation-choice:hover { background: var(--row-hover); }
 .mutation-choice:has(:checked) { background: var(--selected); }
+
+#portable-controls:not([popover]),
+#portable-controls:not([popover]) .portable-actions { display: contents; }
+#portable-controls:not([popover]) > :is(#portable-notice, #portable-progress) { flex-basis: 100%; }
+#portable-notice:empty { display: none; }
+@media (max-width: 700px) {
+  #playlist-management .toolbar { gap: .35rem; margin-bottom: .5rem; }
+  #playlist-management .toolbar > .actions { row-gap: .35rem; }
+}
+#portable-controls[popover] {
+  width: min(40rem, calc(100% - 1.5rem));
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+  background: var(--surface);
+  color: var(--text);
+}
+.portable-dialog { width: min(64rem, calc(100% - 1.5rem)); }
+.portable-dialog[open] { display: flex; flex-direction: column; }
+.portable-dialog .dialog-actions { flex-shrink: 0; }
+.portable-dialog .table-scroll { margin-bottom: .65rem; }
+.portable-dialog thead th {
+  overflow-wrap: normal;
+  word-break: normal;
+  vertical-align: middle;
+}
+.portable-dialog .panel-title { margin: .65rem 0 .35rem; }
+.portable-dialog input[type="radio"] { width: auto; }
+.portable-dialog fieldset { margin: .65rem 0; padding: .65rem; }
+.portable-dialog select { padding: .35rem; }
+.portable-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+#portable-progress progress, #portable-review-progress progress {
+  display: block;
+  width: 100%;
+  margin: .5rem 0;
+  accent-color: var(--focus);
+}

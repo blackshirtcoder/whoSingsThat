@@ -1,14 +1,14 @@
-import { showMessage } from "./admin-messages.js?v=33";
-import { bindPreviewAction } from "./admin-preview.js?v=33";
-import { matchesResolvedStatus, resolvedSongStatus } from "./admin-resolved.js?v=33";
-import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=33";
-import { installSongTable, songLength, trackCells } from "./admin-song-table.js?v=33";
-import { byId, cell, compositionRequest, requireResponse, showAdminModal, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=33";
+import { showMessage } from "./admin-messages.js?v=35";
+import { bindPreviewAction } from "./admin-preview.js?v=35";
+import { matchesResolvedStatus, resolvedSongStatus } from "./admin-resolved.js?v=35";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=35";
+import { installSongTable, songLength, trackCells } from "./admin-song-table.js?v=35";
+import { byId, cell, compositionRequest, requireResponse, showAdminModal, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=35";
 
 const number = new Intl.NumberFormat();
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const dateAdded = (track) => date.format(new Date(track.created_at));
-const fileSize = (track) => track.file_size_bytes == null ? "—" : `${number.format(track.file_size_bytes)} bytes`;
+export const fileSize = (track) => track.file_size_bytes == null ? "—" : `${number.format(track.file_size_bytes)} bytes`;
 
 export function fact(container, label, value) {
   const term = document.createElement("dt");
@@ -32,37 +32,37 @@ export function copyable(text, label, notice, displayText = text) {
   copy.append(icon);
   copy.title = `Copy ${label}`;
   copy.setAttribute("aria-label", copy.title);
-  copy.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      value.textContent = displayText;
-      if (notice.dataset.severity === "warning") showMessage(notice);
-      return;
-    } catch {
-      // Select the exact source text for the legacy clipboard and manual copy.
-      value.textContent = text;
-      const range = document.createRange();
-      range.selectNodeContents(value);
-      const selection = window.getSelection();
-      selection.removeAllRanges();
-      selection.addRange(range);
-      let copied = false;
-      try {
-        copied = document.execCommand("copy");
-      } catch {
-        // Leave the selected text available for manual copying.
-      }
-      if (copied) {
-        selection.removeAllRanges();
-        value.textContent = displayText;
-        if (notice.dataset.severity === "warning") showMessage(notice);
-      } else {
-        showMessage(notice, "Clipboard access is unavailable. The text is selected for manual copying.", "warning");
-      }
-    }
-  });
+  copy.addEventListener("click", () => void copyText(text, value, notice, displayText));
   field.append(value, copy);
   return field;
+}
+
+export async function copyText(text, value, notice, displayText = text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    value.hidden = false;
+    value.textContent = text;
+    const range = document.createRange();
+    range.selectNodeContents(value);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    let copied = false;
+    try {
+      copied = document.execCommand("copy");
+    } catch {
+      // Leave the selected text available for manual copying.
+    }
+    if (!copied) {
+      showMessage(notice, "Clipboard access is unavailable. The text is selected for manual copying.", "warning");
+      return false;
+    }
+    selection.removeAllRanges();
+  }
+  value.textContent = displayText;
+  if (notice.dataset.severity === "warning") showMessage(notice);
+  return true;
 }
 
 function renderMembership(container, playlists) {
@@ -82,7 +82,7 @@ function renderMembership(container, playlists) {
   container.replaceChildren(table);
 }
 
-function installDetails() {
+export function installDetails() {
   const dialog = byId("song-details-dialog");
   const content = byId("song-details-content");
   const notice = byId("song-details-notice");
@@ -137,13 +137,12 @@ function installDetails() {
   };
 }
 
-export function installCatalog(mutations) {
+export function installCatalog(mutations, openDetails) {
   const workspace = byId("catalog-workspace");
   const details = byId("catalog-details");
   const notice = byId("catalog-notice");
   const refreshButton = byId("catalog-refresh");
   const content = byId("catalog-content");
-  const openDetails = installDetails();
   const deleteSongs = byId("catalog-delete-songs");
   const replaceSong = byId("catalog-replace-song");
   let records = new Map();
@@ -220,20 +219,25 @@ export function installCatalog(mutations) {
     );
   });
 
+  function invalidateMemberships() {
+    stale = true;
+    if (!workspace.hidden) void refresh();
+    else {
+      request += 1;
+      loading = refreshButton.disabled = false;
+      updateActions();
+    }
+  }
+
   return {
     updateActions,
+    invalidateMemberships,
     enter() { if (stale && !loading) void refresh(); },
     get visible() { return !workspace.hidden; },
     reconcileCompleted() {
-      stale = true;
       if (!content.hidden) table.clearSelection();
       byId("catalog-songs").scrollTop = 0;
-      if (!workspace.hidden) void refresh();
-      else if (loading) {
-        // A request made before the commit cannot satisfy the next visit.
-        request += 1;
-        loading = refreshButton.disabled = false;
-      }
+      invalidateMemberships();
     },
   };
 }
