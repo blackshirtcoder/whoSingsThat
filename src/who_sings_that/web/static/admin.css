@@ -803,3 +803,24 @@ body:has(#problems-workspace:not([hidden])) > main,
   overflow-wrap: anywhere;
 }
 #problem-details-content .conflict-additional-files th:first-child { width: 38%; }
+
+.mutation-dialog { width: min(55rem, calc(100% - 1.5rem)); }
+.mutation-dialog .table-scroll { max-height: 13rem; }
+.mutation-dialog .table-scroll:focus-visible { outline-offset: -2px; }
+#replacement-songs { max-height: min(38dvh, 21rem); }
+#replacement-content .song-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#catalog-mutation-content > p, .mutation-summary { margin: .7rem 0; }
+#catalog-mutation-content > label { margin-top: .8rem; }
+.mutation-dialog input:is([type="radio"], [type="checkbox"]) { width: auto; margin-inline-end: .35rem; }
+.mutation-choice {
+  display: flex;
+  gap: .4rem;
+  align-items: baseline;
+  margin: 0;
+  padding: .4rem .55rem;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+.mutation-choice:hover { background: var(--row-hover); }
+.mutation-choice:has(:checked) { background: var(--selected); }

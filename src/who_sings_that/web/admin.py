@@ -2,17 +2,25 @@
 
 import logging
 from collections.abc import Awaitable, Callable
+from functools import partial
 from mimetypes import guess_file_type
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Path, Request, Response
+from fastapi import APIRouter, Body, Path, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.routing import APIRoute
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException
 
+from who_sings_that.application.catalog_mutations import (
+    MutationError,
+    MutationResult,
+    execute_mutation,
+    prepare_mutation,
+)
 from who_sings_that.application.maintenance import (
     MaintenanceOperationController,
     MaintenanceRejection,
@@ -20,6 +28,7 @@ from who_sings_that.application.maintenance import (
 )
 from who_sings_that.catalog.fingerprint import format_recording_fingerprint
 from who_sings_that.catalog.media_paths import resolve_readable_music_file
+from who_sings_that.catalog.problem_resolution import preview_paths
 from who_sings_that.database import (
     DuplicatePlaylistNameError,
     InvalidPlaylistNameError,
@@ -36,19 +45,19 @@ from who_sings_that.database import (
     get_playlist_edit_state,
     get_track_by_id,
     list_playlist_composition_summaries,
-    list_tracks,
     preview_playlist_deletion,
     resolve_playlist,
     resolve_playlist_draft,
     save_playlist_composition,
 )
-from who_sings_that.database.catalog import read_stored_track
+from who_sings_that.database.catalog import read_stored_track, read_stored_tracks
 from who_sings_that.database.catalog_problems import (
     find_problems_by_track,
     get_maintenance_state,
     get_problem,
     list_problems,
 )
+from who_sings_that.database.models import PlaylistTrackRow
 from who_sings_that.database.playlist_composition import read_track_playlist_memberships
 
 from .admin_catalog_problems import (
@@ -80,6 +89,7 @@ from .admin_models import (
     TrackPlaylistMembershipResponse,
     TrackResponse,
 )
+from .admin_mutations import ExecuteMutation, MutationConfirmation, Selection
 
 LOGGER = logging.getLogger(__name__)
 _NO_STORE = {"Cache-Control": "no-store"}
@@ -92,9 +102,12 @@ def _error_response(status: int, detail: ErrorDetail) -> JSONResponse:
 
 def _domain_error(error: Exception) -> tuple[int, ErrorDetail] | None:
     match error:
+        case MutationError():
+            return 409, ErrorDetail(code=error.code, message=str(error))
         case MaintenanceRequestError():
             status = {
                 MaintenanceRejection.ACTIVE: 409,
+                MaintenanceRejection.MUTATION_ACTIVE: 409,
                 MaintenanceRejection.GAME_EXISTS: 409,
                 MaintenanceRejection.SHUTTING_DOWN: 503,
                 MaintenanceRejection.START_FAILED: 503,
@@ -226,7 +239,7 @@ async def maintenance_status(request: Request) -> MaintenanceStatusResponse:
     controller: MaintenanceOperationController = (
         request.app.state.maintenance_controller
     )
-    return MaintenanceStatusResponse.model_validate(controller.status())
+    return _maintenance_status(controller, controller.status())
 
 
 @router.post(
@@ -243,7 +256,13 @@ async def cancel_maintenance(
     controller: MaintenanceOperationController = (
         request.app.state.maintenance_controller
     )
-    return MaintenanceStatusResponse.model_validate(controller.cancel(operation_id))
+    return _maintenance_status(controller, controller.cancel(operation_id))
+
+
+def _maintenance_status(controller, snapshot) -> MaintenanceStatusResponse:
+    response = MaintenanceStatusResponse.model_validate(snapshot)
+    response.catalog_mutations_allowed = controller.catalog_mutations_allowed
+    return response
 
 
 @router.get("/catalog-problems")
@@ -284,13 +303,42 @@ def catalog_problem(
     return problem_details(problem)
 
 
+@router.post("/catalog-mutations/confirmation", responses=_CONFLICT)
+def catalog_mutation_confirmation(
+    request: Request, selection: Annotated[Selection, Body()],
+) -> MutationConfirmation:
+    confirmation = prepare_mutation(request.app.state.database_engine, selection.mutation())
+    return MutationConfirmation.from_confirmation(confirmation)
+
+
+@router.post("/catalog-mutations", responses=_CONFLICT)
+async def catalog_mutation(request: Request, body: ExecuteMutation) -> MutationResult:
+    controller = request.app.state.maintenance_controller
+    return await controller.run_catalog_mutation(partial(
+        execute_mutation,
+        request.app.state.database_engine,
+        request.app.state.settings.music_root,
+        body.selection.mutation(),
+        body.token,
+        delete_original=body.delete_original,
+        candidate_path=body.candidate_path,
+        retained_id=body.retained_id,
+    ))
+
+
 @router.get("/catalog")
 def catalog(request: Request) -> CatalogResponse:
-    """Read the complete stored catalog, including tracks with recorded problems."""
-    return CatalogResponse(tracks=tuple(
-        TrackResponse.model_validate(track)
-        for track in list_tracks(request.app.state.database_engine)
-    ))
+    """Read stored catalog facts and direct membership counts in one snapshot."""
+    with Session(request.app.state.database_engine) as session, session.begin():
+        session.connection().exec_driver_sql("BEGIN")
+        tracks = read_stored_tracks(session)
+        counts = session.execute(
+            select(PlaylistTrackRow.track_id, func.count()).group_by(PlaylistTrackRow.track_id)
+        )
+        return CatalogResponse(
+            tracks=tuple(TrackResponse.model_validate(track) for track in tracks),
+            direct_playlist_counts={str(track_id): count for track_id, count in counts},
+        )
 
 
 @router.get(
@@ -345,18 +393,37 @@ def catalog_media(request: Request, track_id: Annotated[int, Path(gt=0, le=2**63
     track = get_track_by_id(request.app.state.database_engine, track_id)
     if track is None:
         return _track_not_found()
+    return _preview_media(request, track.relative_path)
+
+
+@router.api_route("/catalog-problems/{problem_id}/media", methods=["GET", "HEAD"], include_in_schema=False)
+def problem_media(
+    request: Request,
+    problem_id: Annotated[int, Path(gt=0, le=2**63 - 1)],
+    path: Annotated[str, Query(min_length=1)],
+) -> Response:
+    with Session(request.app.state.database_engine) as session:
+        problem = get_problem(session, problem_id)
+    if problem is None or path not in preview_paths(problem):
+        return _error_response(404, ErrorDetail(
+            code="media_unavailable", message="The requested audio file is unavailable.",
+        ))
+    return _preview_media(request, path)
+
+
+def _preview_media(request: Request, relative_path: str) -> Response:
     try:
         path, stat_result = resolve_readable_music_file(
-            request.app.state.settings.music_root, track.relative_path,
+            request.app.state.settings.music_root, relative_path,
         )
     except (OSError, ValueError):
         return _error_response(404, ErrorDetail(
-            code="media_unavailable", message="The catalog media file is missing or inaccessible.",
+            code="media_unavailable", message="The audio file is missing or inaccessible.",
         ))
-    media_type, _ = guess_file_type(track.relative_path)
+    media_type, _ = guess_file_type(relative_path)
     if not media_type or not media_type.startswith("audio/"):
         return _error_response(415, ErrorDetail(
-            code="unsupported_media_type", message="The catalog file has an unsupported audio type.",
+            code="unsupported_media_type", message="The file has an unsupported audio type.",
         ))
     return FileResponse(
         path, media_type=media_type, stat_result=stat_result,

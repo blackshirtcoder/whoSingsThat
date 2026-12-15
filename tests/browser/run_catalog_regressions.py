@@ -123,12 +123,14 @@ def check_catalog_actions(page: Page) -> None:
         [
             "Preview Song",
             "Song Details",
+            "Replace in Playlists",
+            "Delete Songs",
             "Reconcile Catalog",
             "Reconciliation Results",
             "Refresh Table",
         ]
     )
-    for width in (1280, 600, 360):
+    for width in (1600, 600, 360):
         page.set_viewport_size({"width": width, "height": 800})
         geometry = toolbar.evaluate("""(toolbar) => {
           const heading = toolbar.querySelector('h2').getBoundingClientRect();
@@ -143,7 +145,7 @@ def check_catalog_actions(page: Page) -> None:
             rows: [...rows.values()], pageWidth: document.documentElement.scrollWidth };
         }""")
         rows = geometry["rows"]
-        assert (len(rows) == 1) if width == 1280 else (len(rows) > 1), geometry
+        assert (len(rows) == 1) if width == 1600 else (len(rows) > 1), geometry
         assert geometry["headingRight"] < geometry["groupLeft"], geometry
         assert geometry["pageWidth"] <= width, geometry
         for row in rows:
@@ -153,7 +155,7 @@ def check_catalog_actions(page: Page) -> None:
                 left["right"] < right["left"] for left, right in pairwise(row)
             ), geometry
         heights = [button["height"] for row in rows for button in row]
-        if width == 1280:
+        if width == 1600:
             ordinary_height = min(heights)
         assert all(height >= ordinary_height for height in heights)
     page.set_viewport_size({"width": 1280, "height": 800})

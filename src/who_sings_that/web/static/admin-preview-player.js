@@ -1,6 +1,6 @@
-import { showMessage } from "./admin-messages.js?v=31";
-import { previewReady, validPreviewRequest } from "./admin-preview.js?v=31";
-import { byId } from "./admin-ui.js?v=31";
+import { showMessage } from "./admin-messages.js?v=33";
+import { previewReady, validPreviewRequest } from "./admin-preview.js?v=33";
+import { byId } from "./admin-ui.js?v=33";
 
 const volumeKey = "wst-admin-preview-volume";
 const origin = window.location.origin;
@@ -97,7 +97,7 @@ async function reportMediaError(song) {
     // the same code. Probe headers only after failure to distinguish them.
     try {
       const response = await fetch(audio.src, { method: "HEAD", signal: lifetime.signal });
-      if (response.status === 404) message = "The catalog track or its audio file is unavailable.";
+      if (response.status === 404) message = "The requested audio file is unavailable.";
       else if (response.status === 415 || response.ok) message = "The audio format is unsupported or the file is damaged.";
       else message = `The media request failed (HTTP ${response.status}).`;
     } catch {
@@ -141,7 +141,7 @@ function loadSong(request) {
       render();
     }, options);
   }
-  audio.src = `/api/admin/catalog/${request.trackId}/media`;
+  audio.src = request.mediaUrl ?? `/api/admin/catalog/${request.trackId}/media`;
   void start(song);
 }
 

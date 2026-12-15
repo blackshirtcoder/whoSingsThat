@@ -1,10 +1,10 @@
-import { showMessage } from "./admin-messages.js?v=31";
-import { bindPreviewAction } from "./admin-preview.js?v=31";
+import { showMessage } from "./admin-messages.js?v=33";
+import { bindPreviewAction } from "./admin-preview.js?v=33";
 import {
   compileSongExpression, matchingSongs, songDirectoryFilter, songInheritance, songMembershipFilter,
   naturalSongOrder, SongSelection, sortSongs,
-} from "./admin-song-query.js?v=31";
-import { bindMultiSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=31";
+} from "./admin-song-query.js?v=33";
+import { bindMultiSelection, bindRowSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=33";
 
 const unrestricted = compileSongExpression("");
 const format = new Intl.NumberFormat();
@@ -35,17 +35,18 @@ const catalogColumns = [
 ];
 
 export function installSongTable(panel, renderCells, updateActions, openRow, {
-  statusMatches, canPreview = () => true,
+  statusMatches, canPreview = () => true, singleSelection = false,
 } = {}) {
+  const isReplacement = panel === "replacement";
   const isCatalog = panel === "catalog";
   const isResolved = panel === "resolved";
   const isDestination = panel === "destination";
-  const container = byId(isCatalog ? "catalog-songs" : isResolved ? "resolved-songs" : isDestination ? "direct-songs" : "source-songs");
+  const container = byId(isDestination ? "direct-songs" : `${panel}-songs`);
   const counts = byId(`${panel}-counts`);
   const preview = bindPreviewAction(byId(`preview-${panel}-song`), byId(`${panel}-preview-notice`));
-  const feedback = isResolved || isCatalog ? null : byId(isDestination ? "destination-removal-feedback" : "source-add-feedback");
-  const directory = byId(`${panel}-directory`);
-  const category = byId(statusMatches ? `${panel}-status-filter` : `${panel}-membership`);
+  const feedback = isResolved || isCatalog || isReplacement ? null : byId(isDestination ? "destination-removal-feedback" : "source-add-feedback");
+  const directory = isReplacement ? null : byId(`${panel}-directory`);
+  const category = isReplacement ? null : byId(statusMatches ? `${panel}-status-filter` : `${panel}-membership`);
   const help = byId(`${panel}-search-help`);
   help.querySelector(".shared-search-help").replaceWith(byId("shared-song-search-help").content.cloneNode(true));
   const errors = byId(`${panel}-filter-errors`);
@@ -56,8 +57,8 @@ export function installSongTable(panel, renderCells, updateActions, openRow, {
   const table = document.createElement("table");
   table.className = "selectable-table";
   table.setAttribute("role", "grid");
-  table.setAttribute("aria-labelledby", isCatalog ? "catalog-heading" : isResolved ? "resolved-heading" : isDestination ? "direct-songs-heading" : "mode-songs");
-  table.setAttribute("aria-multiselectable", "true");
+  table.setAttribute("aria-labelledby", isReplacement ? "replacement-heading" : isCatalog ? "catalog-heading" : isResolved ? "resolved-heading" : isDestination ? "direct-songs-heading" : "mode-songs");
+  table.setAttribute("aria-multiselectable", String(!singleSelection));
   const headings = table.createTHead().insertRow();
   const columns = isCatalog ? catalogColumns : isResolved ? [...songColumns, ["status_order", "Status"]] : songColumns;
   const headers = sortableHeadings(headings, columns, (key) => {
@@ -94,7 +95,7 @@ export function installSongTable(panel, renderCells, updateActions, openRow, {
   let directIds = [];
 
   function sortRecords() {
-    ordered = sortSongs(records, sortField, sortDirection, isResolved || isCatalog ? naturalSongOrder : undefined);
+    ordered = sortSongs(records, sortField, sortDirection, isResolved || isCatalog || isReplacement ? naturalSongOrder : undefined);
     updateSortHeadings(headers, sortField, sortDirection);
   }
 
@@ -150,11 +151,11 @@ export function installSongTable(panel, renderCells, updateActions, openRow, {
     }
     const member = statusMatches
       ? { status: "ready", matches: (id) => statusMatches(catalog.get(id), category.value) }
-      : songMembershipFilter(category.value, draft, resolution);
+      : songMembershipFilter(category?.value ?? "all", draft, resolution);
     const [artist, title] = fields.map(({ matches }) => matches);
     resultStatus = !artist || !title ? "invalid" : member.status;
     const ids = resultStatus === "ready" ? matchingSongs(ordered, searchText, {
-      artist, title, directory: songDirectoryFilter(directory.value), membership: member.matches,
+      artist, title, directory: songDirectoryFilter(directory?.value ?? ""), membership: member.matches,
     }).map((track) => track.track_id) : [];
     if (reset || ids.length !== selection.ids.length || ids.some((id, index) => id !== selection.ids[index])) {
       const previous = focusedRow;
@@ -199,7 +200,7 @@ export function installSongTable(panel, renderCells, updateActions, openRow, {
       pending: "Calculating membership for this filter…",
       unavailable: "Membership is unavailable. Retry the draft count in Destination.",
       ready: records.length ? "No matching songs." : {
-        catalog: "No catalog songs.",
+        catalog: "No catalog songs.", replacement: "No eligible replacement songs.",
         resolved: "This composition contains no songs.", destination: "No direct songs.", source: "No catalog songs.",
       }[panel],
     }[resultStatus];
@@ -228,8 +229,8 @@ export function installSongTable(panel, renderCells, updateActions, openRow, {
       field.input.value = "";
       readExpression(field);
     }
-    directory.value = "";
-    category.value = "all";
+    if (directory) directory.value = "";
+    if (category) category.value = "all";
     if (feedback) showMessage(feedback);
   }
 
@@ -240,7 +241,7 @@ export function installSongTable(panel, renderCells, updateActions, openRow, {
       render();
     });
   }
-  for (const control of [directory, category]) {
+  for (const control of [directory, category].filter(Boolean)) {
     control.addEventListener("change", () => {
       if (feedback) showMessage(feedback);
       render();
@@ -251,7 +252,17 @@ export function installSongTable(panel, renderCells, updateActions, openRow, {
     render();
   });
 
-  bindMultiSelection(table, body, {
+  if (singleSelection) {
+    bindRowSelection(body, (row) => {
+      selection.select(row.selectionId);
+      focusRow(row);
+      paintSelection();
+    });
+    body.addEventListener("dblclick", (event) => {
+      const row = event.target.closest("tr");
+      if (row?.parentElement === body) openRow?.(row.selectionId);
+    });
+  } else bindMultiSelection(table, body, {
     getSelection: () => selection, focusedId: () => focusedRow?.selectionId, focusRow, paintSelection, openRow,
   });
 
@@ -268,16 +279,16 @@ export function installSongTable(panel, renderCells, updateActions, openRow, {
     searchText = preparedSearch;
     rows.clear();
     selection.reconcile([]);
-    const previousDirectory = directory.value;
+    const previousDirectory = directory?.value;
     const options = directories.map((path) =>
       new Option(path === "." ? "Catalog root only" : path, path));
-    directory.replaceChildren(new Option("All directories", ""), ...options);
+    directory?.replaceChildren(new Option("All directories", ""), ...options);
     if (resetFilters) {
       help.open = false;
       clearFilters();
       sortField = "artist";
       sortDirection = 1;
-    } else if (directories.includes(previousDirectory)) {
+    } else if (directory && directories.includes(previousDirectory)) {
       directory.value = previousDirectory;
     }
   }
@@ -294,12 +305,16 @@ export function installSongTable(panel, renderCells, updateActions, openRow, {
       selection.clear();
       paintSelection();
     },
-    open(catalogRecords, preparedSearch, directories, workingDraft, draftResolution, tracks) {
+    open(catalogRecords, preparedSearch, directories, workingDraft, draftResolution, tracks, { artist = "" } = {}) {
       draft = workingDraft;
       resolution = draftResolution;
       focusedRow = null;
       inheritance = null;
       loadRecords(catalogRecords, preparedSearch, directories, true);
+      if (artist) {
+        fields[0].input.value = artist;
+        readExpression(fields[0]);
+      }
       ordered = null;
       if (isDestination) setDirectTracks(tracks);
       else {

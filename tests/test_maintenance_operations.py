@@ -164,6 +164,7 @@ def test_status_snapshot_retention_and_trusted_lan_http(client_and_worker):
     assert status(client) == {
         "state": "idle",
         "active": False,
+        "catalog_mutations_allowed": True,
         "operation_id": None,
         "operation_type": None,
         "progress": None,
@@ -185,6 +186,7 @@ def test_status_snapshot_retention_and_trusted_lan_http(client_and_worker):
     assert running == {
         "state": "running",
         "active": True,
+        "catalog_mutations_allowed": False,
         "operation_id": operation_id,
         "operation_type": "reconcile",
         "cancellation_available": True,

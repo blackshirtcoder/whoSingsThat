@@ -1,8 +1,8 @@
-import { adminRequest } from "./admin-api.js?v=31";
-import { showMessage } from "./admin-messages.js?v=31";
-import { renderProblemDetails } from "./admin-problem-details.js?v=31";
-import { naturalSongOrder } from "./admin-song-query.js?v=31";
-import { bindRowSelection, byId, cell, requireResponse, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=31";
+import { adminRequest } from "./admin-api.js?v=33";
+import { showMessage } from "./admin-messages.js?v=33";
+import { renderProblemDetails } from "./admin-problem-details.js?v=33";
+import { naturalSongOrder } from "./admin-song-query.js?v=33";
+import { bindRowSelection, byId, cell, requireResponse, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=33";
 
 const labels = new Map([
   ["missing_recording", "Missing file"],
@@ -66,7 +66,7 @@ function installDivider(panels, divider) {
   });
 }
 
-export function installCatalogProblems() {
+export function installCatalogProblems(mutations) {
   const workspace = byId("problems-workspace");
   const refreshButton = byId("problems-refresh");
   const filter = byId("problems-filter");
@@ -90,6 +90,7 @@ export function installCatalogProblems() {
   let field = "problem_type";
   let direction = 1;
   let lastCompletion;
+  let resolveButton;
   let tableScroll = [0, 0];
   let detailScroll = [0, 0];
 
@@ -104,6 +105,7 @@ export function installCatalogProblems() {
   function resetDetails(message = "Select a catalog problem to view its details.") {
     detailRequest += 1;
     selectedId = null;
+    resolveButton = null;
     detailStatus.textContent = message;
     showMessage(detailNotice);
     content.replaceChildren();
@@ -156,7 +158,18 @@ export function installCatalogProblems() {
       requireResponse(result.problem_id === id && labels.has(result.problem_type)
         && result.facts && Array.isArray(result.relative_paths) && Array.isArray(result.track_ids));
       detailStatus.textContent = "";
-      renderProblemDetails(content, result, labels.get(result.problem_type), detailNotice);
+      if (result.resolution === "Assisted") {
+        const relocation = result.problem_type === "ambiguous_relocation";
+        resolveButton = document.createElement("button");
+        resolveButton.type = "button";
+        resolveButton.textContent = relocation ? "Resolve Relocation" : "Resolve Conflict";
+        resolveButton.setAttribute("aria-haspopup", "dialog");
+        resolveButton.disabled = !mutations.allowed;
+        resolveButton.addEventListener("click", () => void mutations.open({
+          operation: relocation ? "relocation" : "conflict", problem_id: BigInt(id),
+        }));
+      }
+      renderProblemDetails(content, result, labels.get(result.problem_type), detailNotice, resolveButton);
     } catch (error) {
       if (sequence !== detailRequest) return;
       if (error.code === "catalog_problem_not_found") {
@@ -212,7 +225,21 @@ export function installCatalogProblems() {
   });
   refreshButton.addEventListener("click", () => void refresh());
 
+  function invalidate() {
+    stale = true;
+    if (!workspace.hidden) void refresh();
+    else {
+      request += 1;
+      loading = refreshButton.disabled = false;
+      resetDetails();
+      tableScroll = [0, 0];
+      render();
+    }
+  }
+
   return {
+    updateActions() { if (resolveButton) resolveButton.disabled = !mutations.allowed; },
+    invalidate,
     enter(fresh) {
       if (fresh) {
         filter.value = "";
@@ -230,14 +257,7 @@ export function installCatalogProblems() {
     reconcileCompleted(operationId) {
       if (lastCompletion === operationId) return;
       lastCompletion = operationId;
-      stale = true;
-      if (!workspace.hidden) void refresh();
-      else {
-        request += 1;
-        loading = refreshButton.disabled = false;
-        resetDetails();
-        render();
-      }
+      invalidate();
     },
   };
 }

@@ -3210,4 +3210,5 @@ async def test_admin_database_read_does_not_block_the_gameplay_fifo(
             await host.close()
             event.remove(engine, "before_cursor_execute", pause_catalog_read)
         response = await read_catalog
-        assert response.status_code == 200 and response.json() == {"tracks": []}
+        assert response.status_code == 200
+        assert response.json() == {"tracks": [], "direct_playlist_counts": {}}

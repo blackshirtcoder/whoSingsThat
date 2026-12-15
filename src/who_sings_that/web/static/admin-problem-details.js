@@ -1,6 +1,6 @@
-import { copyable, fact } from "./admin-catalog.js?v=31";
-import { naturalSongOrder } from "./admin-song-query.js?v=31";
-import { cell } from "./admin-ui.js?v=31";
+import { copyable, fact } from "./admin-catalog.js?v=33";
+import { naturalSongOrder } from "./admin-song-query.js?v=33";
+import { cell } from "./admin-ui.js?v=33";
 
 const explanations = {
   missing_recording: "Reconciliation could not find the file at its expected path.",
@@ -12,9 +12,9 @@ const explanations = {
 };
 
 const guidance = {
-  missing_recording: "Restore the file, locate it elsewhere in the music collection, or consider removing the obsolete catalog record when catalog record deletion becomes available.",
+  missing_recording: "Restore the file, locate it elsewhere in the music collection, or consider deleting the obsolete catalog record.",
   duplicate_recording: "Review the associated files and remove unwanted physical copies externally if appropriate.",
-  ambiguous_relocation: "Identify which candidate file corresponds to the original catalog record. Assisted relocation resolution will be available in a later update.",
+  ambiguous_relocation: "Identify which candidate file corresponds to the original catalog record.",
   invalid_media: "Repair or replace the unreadable or invalid MP3 file as appropriate.",
   invalid_metadata: "Correct the filename or embedded metadata so artist and title can be determined.",
 };
@@ -62,7 +62,12 @@ function catalogChanges(original, retained) {
   return catalogFields.filter(([, key]) => original[key] !== retained[key]);
 }
 
-export function renderProblemDetails(container, problem, title, notice) {
+export function numberedConflictRecords(tracks) {
+  return array(tracks).toSorted(({ original: a }, { original: b }) =>
+    natural(a?.artist, b?.artist) || natural(a?.title, b?.title) || byPath(a?.relative_path, b?.relative_path));
+}
+
+export function renderProblemDetails(container, problem, title, notice, resolve) {
   const { facts: data, problem_type: type, resolution } = problem;
   const renderedPaths = new Set();
   function section(title) {
@@ -210,8 +215,7 @@ export function renderProblemDetails(container, problem, title, notice) {
   }
 
   function conflictDetails() {
-    const tracks = array(data.tracks).toSorted(({ original: a }, { original: b }) =>
-      natural(a?.artist, b?.artist) || natural(a?.title, b?.title) || byPath(a?.relative_path, b?.relative_path));
+    const tracks = numberedConflictRecords(data.tracks);
     const records = new Map();
     for (const entry of tracks) {
       const record = entry.original ?? entry.final;
@@ -313,7 +317,7 @@ export function renderProblemDetails(container, problem, title, notice) {
       if (retained?.healthy_physical_match === false) {
         paragraph(panel, "The other files match the stored fingerprint. Reconciliation could not verify a healthy match at the retained path.");
       } else if (retained?.healthy_physical_match === true || (retained?.insertion_path && retained.observation)) {
-        paragraph(panel, "Reconciliation verified a healthy file at the retained path with the shared fingerprint.");
+        paragraph(panel, "Inspection verified a healthy file at the retained path with the shared fingerprint.");
       }
     }
     const duplicates = array(data.redundant_observations);
@@ -360,9 +364,10 @@ export function renderProblemDetails(container, problem, title, notice) {
 
   const nextSteps = section("Resolution");
   fields(nextSteps, [["Classification", resolution]]);
+  if (resolve) nextSteps.append(resolve);
   paragraph(nextSteps, type !== "fingerprint_conflict" ? guidance[type]
     : resolution === "Assisted"
-      ? "Assisted resolution will let you determine which catalog identity to retain."
+      ? "Choose which catalog record to retain and combine its playlist memberships with those of the other record."
       : "Investigate the affected catalog records, files, and fingerprint claims. Correct the underlying circumstances externally.");
   paragraph(nextSteps, "After making external changes, reconcile the catalog again. Who Sings That? does not modify physical MP3 files.");
 }

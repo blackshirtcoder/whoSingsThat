@@ -480,7 +480,7 @@ def test_unexpected_failures_are_logged_and_sanitized(client, monkeypatch, caplo
     def fail(_engine):
         raise RuntimeError("private SQL details")
 
-    monkeypatch.setattr("who_sings_that.web.admin.list_tracks", fail)
+    monkeypatch.setattr("who_sings_that.web.admin.read_stored_tracks", fail)
     response = client.get(f"{ADMIN}/catalog")
     error(response, 500, "internal_error")
     assert "private SQL details" not in response.text

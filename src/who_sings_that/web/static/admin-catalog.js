@@ -1,9 +1,9 @@
-import { showMessage } from "./admin-messages.js?v=31";
-import { bindPreviewAction } from "./admin-preview.js?v=31";
-import { matchesResolvedStatus, resolvedSongStatus } from "./admin-resolved.js?v=31";
-import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=31";
-import { installSongTable, songLength, trackCells } from "./admin-song-table.js?v=31";
-import { byId, cell, compositionRequest, requireResponse, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=31";
+import { showMessage } from "./admin-messages.js?v=33";
+import { bindPreviewAction } from "./admin-preview.js?v=33";
+import { matchesResolvedStatus, resolvedSongStatus } from "./admin-resolved.js?v=33";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=33";
+import { installSongTable, songLength, trackCells } from "./admin-song-table.js?v=33";
+import { byId, cell, compositionRequest, requireResponse, showAdminModal, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=33";
 
 const number = new Intl.NumberFormat();
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -94,7 +94,7 @@ function installDetails() {
     preview.clearNotice();
     content.hidden = true;
     showMessage(notice, "Loading song details…");
-    dialog.showModal();
+    showAdminModal(dialog);
     try {
       const { track, fingerprint, diagnostics, playlists } = await compositionRequest(`/catalog/${id}/details`);
       if (sequence !== request || !dialog.open) return;
@@ -137,19 +137,26 @@ function installDetails() {
   };
 }
 
-export function installCatalog() {
+export function installCatalog(mutations) {
   const workspace = byId("catalog-workspace");
   const details = byId("catalog-details");
   const notice = byId("catalog-notice");
   const refreshButton = byId("catalog-refresh");
   const content = byId("catalog-content");
   const openDetails = installDetails();
+  const deleteSongs = byId("catalog-delete-songs");
+  const replaceSong = byId("catalog-replace-song");
+  let records = new Map();
+  let directCounts = {};
   let stale = true;
   let loading = false;
   let request = 0;
 
   function updateActions() {
     details.disabled = loading || table.selected.size !== 1;
+    deleteSongs.disabled = loading || stale || !table.selected.size || !mutations.allowed;
+    replaceSong.disabled = deleteSongs.disabled || table.selected.size !== 1
+      || !(directCounts[table.selected.values().next().value] > 0);
   }
 
   function openSelected() {
@@ -177,10 +184,11 @@ export function installCatalog() {
     updateActions();
     showMessage(notice, content.hidden ? "Loading catalog songs…" : "Refreshing catalog songs…");
     try {
-      const { tracks } = await compositionRequest("/catalog");
+      const { tracks, direct_playlist_counts = {} } = await compositionRequest("/catalog");
       if (sequence !== request) return;
       requireResponse(Array.isArray(tracks) && tracks.every(validCatalogTrack));
-      const records = new Map(tracks.map((track) => {
+      directCounts = direct_playlist_counts;
+      records = new Map(tracks.map((track) => {
         const status = resolvedSongStatus(track);
         // The server returns UTC timestamps. Its serializer omits a zero
         // fraction, so pad that case before comparing the stored timestamps.
@@ -203,13 +211,23 @@ export function installCatalog() {
 
   refreshButton.addEventListener("click", () => void refresh());
   details.addEventListener("click", openSelected);
+  deleteSongs.addEventListener("click", () => {
+    if (!deleteSongs.disabled) void mutations.open({ operation: "delete", track_ids: [...table.selected] });
+  });
+  replaceSong.addEventListener("click", () => {
+    if (!replaceSong.disabled) void mutations.chooseReplacement(
+      table.selected.values().next().value, records, openDetails,
+    );
+  });
 
   return {
+    updateActions,
     enter() { if (stale && !loading) void refresh(); },
     get visible() { return !workspace.hidden; },
     reconcileCompleted() {
       stale = true;
       if (!content.hidden) table.clearSelection();
+      byId("catalog-songs").scrollTop = 0;
       if (!workspace.hidden) void refresh();
       else if (loading) {
         // A request made before the commit cannot satisfy the next visit.

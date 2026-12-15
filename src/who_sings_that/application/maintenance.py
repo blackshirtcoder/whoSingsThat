@@ -1,4 +1,4 @@
-"""Process-local ownership of catalog maintenance and its worker."""
+"""Process-local admission for catalog maintenance and mutations."""
 
 import asyncio
 import logging
@@ -10,6 +10,7 @@ from threading import Lock, Thread
 from typing import Literal
 from uuid import UUID, uuid4
 
+from anyio import to_thread
 from sqlalchemy import Engine
 
 from who_sings_that.catalog.reconciliation import (
@@ -33,6 +34,13 @@ from who_sings_that.domain import GameState
 LOGGER = logging.getLogger(__name__)
 
 
+def _log_detached_mutation_failure(task: asyncio.Task) -> None:
+    if not task.cancelled() and (error := task.exception()) is not None:
+        LOGGER.error(
+            "Catalog mutation failed after the request was canceled", exc_info=error
+        )
+
+
 class MaintenanceState(StrEnum):
     IDLE = "idle"
     RUNNING = "running"
@@ -43,6 +51,7 @@ class MaintenanceState(StrEnum):
 
 class MaintenanceRejection(StrEnum):
     ACTIVE = "maintenance_active"
+    MUTATION_ACTIVE = "catalog_mutation_active"
     GAME_EXISTS = "game_exists"
     SHUTTING_DOWN = "server_shutting_down"
     START_FAILED = "maintenance_start_failed"
@@ -112,6 +121,7 @@ class MaintenanceOperationController:
         self._lock = Lock()
         self._snapshot = MaintenanceSnapshot()
         self._shutting_down = False
+        self._mutation: asyncio.Task | None = None
         self._workers: set[Thread] = set()
 
     def _require_owner_loop(self) -> None:
@@ -126,16 +136,34 @@ class MaintenanceOperationController:
 
     def require_game_creation_available(self) -> None:
         self._require_owner_loop()
+        if self._mutation is not None:
+            raise CatalogMaintenanceActiveError(
+                "A catalog mutation is in progress. Please try creating a game again shortly."
+            )
         if self.status().active:
             raise CatalogMaintenanceActiveError(
                 "Catalog maintenance is in progress. Please try creating a game again shortly."
             )
 
-    def start_reconciliation(self) -> UUID:
+    @property
+    def catalog_mutations_allowed(self) -> bool:
         self._require_owner_loop()
+        return (
+            not self._shutting_down
+            and self._mutation is None
+            and not self.status().active
+            and self._game_state() is GameState.NO_GAME
+        )
+
+    def _require_catalog_operation_available(self, action: str) -> None:
         if self._shutting_down:
             raise MaintenanceRequestError(
                 MaintenanceRejection.SHUTTING_DOWN, "The server is shutting down."
+            )
+        if self._mutation is not None:
+            raise MaintenanceRequestError(
+                MaintenanceRejection.MUTATION_ACTIVE,
+                "A catalog mutation is in progress. Please try again shortly.",
             )
         if self.status().active:
             raise MaintenanceRequestError(
@@ -145,9 +173,32 @@ class MaintenanceOperationController:
         if self._game_state() is not GameState.NO_GAME:
             raise MaintenanceRequestError(
                 MaintenanceRejection.GAME_EXISTS,
-                "Catalog maintenance cannot be performed while a game exists. Please close the game first.",
+                f"{action} cannot be performed while a game exists. Please close the game first.",
             )
 
+    async def run_catalog_mutation[T](self, execute: Callable[[], T]) -> T:
+        self._require_owner_loop()
+        self._require_catalog_operation_available("Catalog mutations")
+
+        async def run() -> T:
+            try:
+                return await to_thread.run_sync(execute)
+            finally:
+                self._mutation = None
+
+        # The request can go away while the worker still owns admission.
+        task = asyncio.create_task(run())
+        self._mutation = task
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            # Observe the result if the HTTP request is no longer waiting for it.
+            task.add_done_callback(_log_detached_mutation_failure)
+            raise
+
+    def start_reconciliation(self) -> UUID:
+        self._require_owner_loop()
+        self._require_catalog_operation_available("Catalog maintenance")
         operation_id = uuid4()
         with self._lock:
             self._snapshot = MaintenanceSnapshot(
@@ -298,6 +349,9 @@ class MaintenanceOperationController:
         with self._lock:
             if self._snapshot.cancellation_available:
                 self._request_cancellation()
+
+        if self._mutation is not None:
+            await asyncio.gather(asyncio.shield(self._mutation), return_exceptions=True)
 
         workers = tuple(self._workers)
         if not workers:

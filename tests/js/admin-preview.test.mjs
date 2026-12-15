@@ -106,3 +106,31 @@ test("preview payload validation keeps exact SQLite track IDs and rejects malfor
   }
   assert.equal(validPreviewRequest(null), false);
 });
+
+test("loads an associated problem media URL through the existing preview session", () => {
+  const owner = host();
+  const session = createPreviewSession(owner);
+  const mediaUrl = "/api/admin/catalog-problems/9007199254740993/media?path=Folder%2FSong.mp3";
+  const candidate = { artist: "Artist", title: "Physical file", mediaUrl };
+  session.request(first);
+  const [{ popup }] = owner.opens;
+  owner.ready(popup);
+  session.request(candidate);
+  const [request, destination] = popup.messages.at(-1);
+  assert.equal(destination, origin);
+  assert.equal(request.requestId, 2);
+  assert.equal(request.mediaUrl, mediaUrl);
+  assert.equal(request.trackId, undefined);
+  assert.equal(validPreviewRequest(request), true);
+  assert.equal(validPreviewRequest({ ...request, trackId: "1" }), false);
+  for (const url of [
+    "https://other.test" + mediaUrl, "//other.test" + mediaUrl,
+    "/api/admin/catalog/1/media", "/api/admin/catalog-problems/1/media",
+    mediaUrl + "#fragment", mediaUrl + "&path=alternate.mp3",
+    "/api/admin/catalog-problems/9223372036854775808/media?path=song.mp3",
+    "/api/admin/catalog-problems/1/../2/media?path=song.mp3",
+  ]) assert.equal(validPreviewRequest({ ...request, mediaUrl: url }), false, url);
+  session.request(second);
+  assert.equal(popup.messages.at(-1)[0].trackId, String(second.track_id));
+  assert.equal(popup.messages.at(-1)[0].mediaUrl, undefined);
+});

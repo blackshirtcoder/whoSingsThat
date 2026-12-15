@@ -72,12 +72,23 @@ def find_problems_by_track(
     session: Session, track_id: int
 ) -> tuple[StoredCatalogProblem, ...]:
     """Return complete problems associated with the track, ordered by identity."""
-    matching_ids = select(CatalogProblemTrackRow.problem_id).where(
-        CatalogProblemTrackRow.track_id == track_id
-    )
-    return _read_problems(
-        session, _problem_query().where(CatalogProblemRow.problem_id.in_(matching_ids))
-    )
+    return find_problems_by_tracks(session, (track_id,))
+
+
+def find_problems_by_tracks(
+    session: Session, track_ids: Iterable[int],
+) -> tuple[StoredCatalogProblem, ...]:
+    """Return each associated problem once, including multi-record problems."""
+    problems = {}
+    for batch in batched(track_ids, 500):
+        matching_ids = select(CatalogProblemTrackRow.problem_id).where(
+            CatalogProblemTrackRow.track_id.in_(batch)
+        )
+        for problem in _read_problems(
+            session, _problem_query().where(CatalogProblemRow.problem_id.in_(matching_ids))
+        ):
+            problems[problem.problem_id] = problem
+    return tuple(problems[key] for key in sorted(problems))
 
 
 def _problem_query():

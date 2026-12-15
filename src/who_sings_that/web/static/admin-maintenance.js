@@ -1,7 +1,7 @@
-import { adminRequest } from "./admin-api.js?v=31";
-import { fact } from "./admin-catalog.js?v=31";
-import { showMessage } from "./admin-messages.js?v=31";
-import { byId, requireResponse } from "./admin-ui.js?v=31";
+import { adminRequest } from "./admin-api.js?v=33";
+import { fact } from "./admin-catalog.js?v=33";
+import { showMessage } from "./admin-messages.js?v=33";
+import { byId, requireResponse, showAdminModal } from "./admin-ui.js?v=33";
 
 const idle = { state: "idle", operation_id: null, active: false };
 const number = new Intl.NumberFormat();
@@ -91,7 +91,7 @@ export function reconciliationProgress({ progress, cancellation_pending }) {
   return { message: cancellation_pending ? "Canceling…" : message, fraction, rows };
 }
 
-export function installMaintenance(catalog, catalogProblems, openProblems) {
+export function installMaintenance(catalog, catalogProblems, openProblems, updateMutationAvailability) {
   const action = byId("catalog-maintenance");
   const viewResults = byId("catalog-results");
   const viewProblems = byId("results-view-problems");
@@ -139,7 +139,7 @@ export function installMaintenance(catalog, catalogProblems, openProblems) {
 
   function openProgress(snapshot) {
     progressId = snapshot.operation_id;
-    if (!progressDialog.open) progressDialog.showModal();
+    if (!progressDialog.open) showAdminModal(progressDialog);
     renderProgress(snapshot);
   }
 
@@ -182,7 +182,7 @@ export function installMaintenance(catalog, catalogProblems, openProblems) {
     } else {
       showMessage(message, snapshot.failure || "Catalog reconciliation failed.", "error");
     }
-    if (!outcomeDialog.open) outcomeDialog.showModal();
+    if (!outcomeDialog.open) showAdminModal(outcomeDialog);
   }
 
   function renderActions(snapshot) {
@@ -193,6 +193,7 @@ export function installMaintenance(catalog, catalogProblems, openProblems) {
 
   function update(next, previous) {
     statusUnavailable = false;
+    updateMutationAvailability(next.catalog_mutations_allowed === true && !starting);
     const changed = next.operation_id !== previous.operation_id;
     if (changed) {
       cancelError = "";
@@ -232,6 +233,7 @@ export function installMaintenance(catalog, catalogProblems, openProblems) {
 
   const monitor = observeMaintenance(read, update, () => {
     statusUnavailable = true;
+    updateMutationAvailability(false);
     renderProgress(monitor.current);
   });
 
@@ -243,6 +245,7 @@ export function installMaintenance(catalog, catalogProblems, openProblems) {
       return;
     }
     starting = true;
+    updateMutationAvailability(false);
     renderActions(before);
     showMessage(notice);
     outcomeNotice = false;
@@ -263,6 +266,7 @@ export function installMaintenance(catalog, catalogProblems, openProblems) {
       monitor.refresh();
     } finally {
       starting = false;
+      updateMutationAvailability(monitor.current.catalog_mutations_allowed === true && !statusUnavailable);
       renderActions(monitor.current);
     }
   });

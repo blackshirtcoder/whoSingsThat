@@ -42,6 +42,7 @@ class MaintenanceStatusResponse(BaseModel):
 
     state: MaintenanceState
     active: bool
+    catalog_mutations_allowed: bool = False
     operation_id: UUID | None
     operation_type: Literal["reconcile"] | None
     progress: MaintenanceProgress | None
@@ -104,6 +105,7 @@ class TrackResponse(BaseModel):
 
 class CatalogResponse(BaseModel):
     tracks: tuple[TrackResponse, ...]
+    direct_playlist_counts: dict[str, int]
 
 
 class TrackPlaylistMembershipResponse(BaseModel):
@@ -245,6 +247,9 @@ class ErrorDetail(BaseModel):
             "duplicate_playlist_name",
             "track_not_found",
             "catalog_problem_not_found",
+            "catalog_mutation_ineligible",
+            "catalog_confirmation_stale",
+            "catalog_resolution_stale",
             "media_unavailable",
             "unsupported_media_type",
             "playlist_reference_not_found",

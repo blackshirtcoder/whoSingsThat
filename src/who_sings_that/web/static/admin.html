@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Who Sings That? — Administration</title>
     <link rel="icon" href="/favicon.ico">
-    <link rel="stylesheet" href="/static/admin.css?v=31">
-    <script type="module" src="/static/admin.js?v=31"></script>
+    <link rel="stylesheet" href="/static/admin.css?v=33">
+    <script type="module" src="/static/admin.js?v=33"></script>
   </head>
   <body>
     <header class="admin-header">
@@ -286,16 +286,19 @@
       </div>
       <section id="catalog-workspace" aria-labelledby="catalog-heading" hidden>
         <div class="toolbar">
-          <h2 id="catalog-heading">Catalog Songs</h2>
+          <h2 id="catalog-heading" tabindex="-1">Catalog Songs</h2>
           <div class="actions">
             <button id="preview-catalog-song" type="button" disabled>Preview Song</button>
             <button id="catalog-details" type="button" aria-haspopup="dialog" disabled>Song Details</button>
+            <button id="catalog-replace-song" type="button" aria-haspopup="dialog" disabled>Replace in Playlists</button>
+            <button id="catalog-delete-songs" type="button" aria-haspopup="dialog" disabled>Delete Songs</button>
             <button id="catalog-maintenance" type="button">Reconcile Catalog</button>
             <button id="catalog-results" type="button" aria-haspopup="dialog" hidden>Reconciliation Results</button>
             <button id="catalog-refresh" type="button">Refresh Table</button>
           </div>
         </div>
         <p id="catalog-notice" class="admin-message" role="status"></p>
+        <p id="catalog-mutation-notice" class="admin-message" role="status"></p>
         <p id="catalog-preview-notice" class="admin-message" role="status"></p>
         <p id="maintenance-notice" class="admin-message" role="status"></p>
         <div id="catalog-content" hidden>
@@ -357,6 +360,7 @@
         </div>
         <p id="problems-timestamp" class="muted">Last successful reconciliation: Loading…</p>
         <p id="problems-notice" class="admin-message" role="status"></p>
+        <p id="problems-mutation-notice" class="admin-message" role="status"></p>
         <div class="problems-controls">
           <label for="problems-filter">Problem Type</label>
           <select id="problems-filter">
@@ -576,6 +580,68 @@
         <button id="confirm-delete" class="danger" type="button" disabled>Delete Playlist</button>
       </footer>
     </dialog>
+    <dialog id="replacement-dialog" class="catalog-dialog mutation-dialog" aria-labelledby="replacement-heading">
+      <header class="dialog-heading"><h2 id="replacement-heading">Select Replacement Song</h2></header>
+      <div class="dialog-body">
+        <p id="replacement-notice" class="admin-message" role="status"></p>
+        <div id="replacement-content" hidden>
+          <section aria-labelledby="replacement-original-heading">
+            <h3 id="replacement-original-heading" class="panel-title catalog-section-heading">Original Song</h3>
+            <dl id="replacement-original" class="catalog-facts"></dl>
+          </section>
+          <section aria-labelledby="replacement-candidates-heading">
+            <h3 id="replacement-candidates-heading" class="panel-title catalog-section-heading">Replacement Songs</h3>
+            <div class="song-filters">
+              <div>
+                <label for="replacement-artist">Artist</label>
+                <input id="replacement-artist" type="search" aria-describedby="replacement-artist-error" autocomplete="off">
+              </div>
+              <div>
+                <label for="replacement-title">Title</label>
+                <input id="replacement-title" type="search" aria-describedby="replacement-title-error" autocomplete="off">
+              </div>
+            </div>
+            <div class="song-filter-toolbar">
+              <div class="actions">
+                <button id="clear-replacement-filters" type="button">Clear Filters</button>
+                <button id="preview-replacement-song" type="button" disabled>Preview Song</button>
+                <button id="replacement-details" type="button" aria-haspopup="dialog" disabled>Song Details</button>
+              </div>
+              <details id="replacement-search-help" class="song-search-help">
+                <summary>Boolean Search Help</summary>
+                <div class="search-help-content" role="region" aria-label="Replacement song search reference" tabindex="0">
+                  <div class="shared-search-help"></div>
+                </div>
+              </details>
+            </div>
+            <div id="replacement-filter-errors" class="filter-errors" aria-live="polite" hidden>
+              <p id="replacement-artist-error"></p>
+              <p id="replacement-title-error"></p>
+            </div>
+            <p id="replacement-counts" class="muted" role="status"></p>
+            <p id="replacement-preview-notice" class="admin-message" role="status"></p>
+            <div id="replacement-songs" class="table-scroll"></div>
+          </section>
+        </div>
+      </div>
+      <footer class="dialog-actions">
+        <form method="dialog"><button type="submit" autofocus>Cancel</button></form>
+        <button id="continue-replacement" type="button" aria-haspopup="dialog" disabled>Continue</button>
+      </footer>
+    </dialog>
+
+    <dialog id="catalog-mutation-dialog" class="catalog-dialog mutation-dialog" aria-labelledby="catalog-mutation-heading">
+      <header class="dialog-heading"><h2 id="catalog-mutation-heading"></h2></header>
+      <div id="catalog-mutation-body" class="dialog-body">
+        <p id="catalog-mutation-status" class="admin-message" role="status"></p>
+        <div id="catalog-mutation-content"></div>
+      </div>
+      <footer class="dialog-actions">
+        <button id="cancel-catalog-mutation" type="button" autofocus>Cancel</button>
+        <button id="apply-catalog-mutation" type="button" disabled></button>
+      </footer>
+    </dialog>
+
     <dialog id="song-details-dialog" class="catalog-dialog" aria-labelledby="song-details-heading">
       <header class="dialog-heading"><h2 id="song-details-heading">Song Details</h2></header>
       <div class="dialog-body">

@@ -1,4 +1,4 @@
-import { adminRequest, AdminApiError } from "./admin-api.js?v=31";
+import { adminRequest, AdminApiError } from "./admin-api.js?v=33";
 
 export const byId = (id) => document.getElementById(id);
 export const count = (value) => Number.isInteger(value) && value >= 0;
@@ -164,4 +164,53 @@ export function bindMultiSelection(table, body, {
     focusRow(next);
     paintSelection();
   });
+}
+
+const modalControls = [
+  "a[href]", "button", "input", "select", "textarea", "summary:first-of-type",
+  "[tabindex]", ".dialog-body", ".table-scroll",
+].join(", ");
+let openModals = [];
+
+function isModalTabStop(control) {
+  const explicitTabIndex = control.hasAttribute("tabindex");
+  if (explicitTabIndex && control.tabIndex < 0) return false;
+  if (control.matches(":disabled, input[type=hidden]") || control.closest("[inert], [hidden]")
+      || !control.checkVisibility({ visibilityProperty: true })) return false;
+  if (control.tabIndex >= 0) return true;
+  if (explicitTabIndex) return false;
+
+  // Firefox also tabs to overflow regions without an explicit tabindex.
+  const { overflowX, overflowY } = getComputedStyle(control);
+  const scrollable = (overflow) => overflow === "auto" || overflow === "scroll";
+  return (scrollable(overflowX) && control.scrollWidth > control.clientWidth)
+    || (scrollable(overflowY) && control.scrollHeight > control.clientHeight);
+}
+
+function wrapModalTab(event) {
+  if (event.defaultPrevented || event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey) return;
+  const dialog = openModals.findLast((candidate) => candidate.matches(":modal"));
+  if (!dialog) return;
+
+  const stops = Array.from(dialog.querySelectorAll(modalControls)).filter(isModalTabStop);
+  const tabOrder = (control) => control.tabIndex > 0 ? control.tabIndex : Infinity;
+  const ordered = stops.filter((control) => !control.matches('input[type="radio"][name]:not(:checked)')
+    || !stops.some((candidate) => candidate.matches('input[type="radio"]:checked')
+      && candidate.name === control.name && candidate.form === control.form))
+    .sort((a, b) => tabOrder(a) - tabOrder(b));
+  const focused = document.activeElement;
+  const boundary = event.shiftKey ? ordered[0] : ordered.at(-1);
+  if (focused !== boundary && ordered.includes(focused)) return;
+
+  event.preventDefault();
+  const target = event.shiftKey ? ordered.at(-1) : ordered[0];
+  (target ?? dialog).focus();
+}
+
+export function showAdminModal(dialog) {
+  // Keep the browser's native autofocus, Escape handling, and focus restoration.
+  dialog.showModal();
+  openModals = openModals.filter((candidate) => candidate !== dialog && candidate.matches(":modal"));
+  openModals.push(dialog);
+  document.addEventListener("keydown", wrapModalTab);
 }

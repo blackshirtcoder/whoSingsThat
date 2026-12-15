@@ -1,14 +1,15 @@
-import { adminRequest } from "./admin-api.js?v=31";
-import { installCatalogProblems } from "./admin-catalog-problems.js?v=31";
-import { installCatalog } from "./admin-catalog.js?v=31";
-import { installMaintenance } from "./admin-maintenance.js?v=31";
-import { showMessage } from "./admin-messages.js?v=31";
+import { adminRequest } from "./admin-api.js?v=33";
+import { installCatalogProblems } from "./admin-catalog-problems.js?v=33";
+import { installCatalog } from "./admin-catalog.js?v=33";
+import { installMaintenance } from "./admin-maintenance.js?v=33";
+import { installMutations } from "./admin-mutations.js?v=33";
+import { showMessage } from "./admin-messages.js?v=33";
 
-import { installResolvedViewer } from "./admin-resolved.js?v=31";
-import { installPlaylistEditor } from "./admin-editor.js?v=31";
+import { installResolvedViewer } from "./admin-resolved.js?v=33";
+import { installPlaylistEditor } from "./admin-editor.js?v=33";
 import {
-  bindRowSelection, byId, cell, count, playlistPath, readCompositionResolution, readPlaylists, requireResponse, validPlaylist,
-} from "./admin-ui.js?v=31";
+  bindRowSelection, byId, cell, count, playlistPath, readCompositionResolution, readPlaylists, requireResponse, showAdminModal, validPlaylist,
+} from "./admin-ui.js?v=33";
 
 const listing = byId("listing");
 const playlistCount = byId("playlist-count");
@@ -26,6 +27,7 @@ let playlists = new Map();
 let selectedId = null;
 let listingReady = false;
 let listingRequest = 0;
+let listingDirty = false;
 
 function updateActions() {
   editPlaylist.disabled = !listingReady || !playlists.has(selectedId);
@@ -80,6 +82,7 @@ bindRowSelection(rows, selectRow);
 
 async function refreshPlaylists() {
   const request = ++listingRequest;
+  listingDirty = false;
   listingReady = false;
   updateActions();
   showMessage(listingStatus, playlists.size ? "Refreshing playlists…" : "Loading playlists…");
@@ -111,7 +114,7 @@ const editor = installPlaylistEditor(({ result, id, refreshListing }) => {
     selectedId = result.playlist.playlist_id;
     showMessage(feedback, `Saved “${result.playlist.name}”.`, "success");
   }
-  if (refreshListing) void refreshPlaylists();
+  if (refreshListing || listingDirty) void refreshPlaylists();
   const returnedRow = Array.from(rows.children).find((row) => row.dataset.playlistId === id);
   (result ? refresh : returnedRow ?? newPlaylist).focus();
 }, resolvedViewer);
@@ -201,7 +204,7 @@ deletePlaylist.addEventListener("click", async () => {
   impactPanel.hidden = true;
   confirmDelete.disabled = true;
   showMessage(deleteStatus, "Loading deletion impact…");
-  deleteDialog.showModal();
+  showAdminModal(deleteDialog);
   byId("delete-body").scrollTop = 0;
   try {
     const impact = await adminRequest(`${playlistPath(workflow.id)}/deletion-impact`);
@@ -276,8 +279,20 @@ confirmDelete.addEventListener("click", async () => {
 
 void refreshPlaylists();
 
-const catalog = installCatalog();
-const problems = installCatalogProblems();
+const mutations = installMutations({
+  hasUnsavedChanges: () => editor.hasUnsavedChanges,
+  onSuccess() {
+    catalog.reconcileCompleted();
+    problems.invalidate();
+    editor.invalidateCatalog();
+    listingRequest += 1;
+    listingDirty = true;
+    listingReady = false;
+    updateActions();
+  },
+});
+const catalog = installCatalog(mutations);
+const problems = installCatalogProblems(mutations);
 const workspaces = [
   { tab: byId("playlists-tab"), panel: byId("playlist-workspace") },
   { tab: byId("catalog-tab"), panel: byId("catalog-workspace"), workspace: catalog },
@@ -294,6 +309,7 @@ function switchWorkspace(next, fresh = false) {
   }
   active = next;
   next.workspace?.enter(fresh);
+  if (next === workspaces[0] && !editor.enter() && listingDirty) void refreshPlaylists();
 }
 
 for (const entry of workspaces) {
@@ -307,4 +323,8 @@ switchWorkspace(workspaces.find(({ panel }) => location.hash === `#${panel.id}`)
 installMaintenance(catalog, problems, () => {
   switchWorkspace(workspaces[2], true);
   byId("problems-heading").focus();
+}, (allowed) => {
+  mutations.setAllowed(allowed);
+  catalog.updateActions();
+  problems.updateActions();
 });

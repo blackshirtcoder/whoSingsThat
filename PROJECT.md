@@ -6429,8 +6429,9 @@ request from targeting a newly reported problem with the same ID.
   collection and timestamp.
 - Assisted resolution explicitly deletes resolved or invalidated problems and
   inserts newly formulated problems when needed, all in the same transaction.
-- When deleting or replacing catalog records, identify and remove every
-  associated problem before removing the affected track IDs. The operation
+- When deleting catalog records, including optional deletion during playlist
+  substitution, identify and remove every associated problem before removing
+  the affected track IDs. The operation
   is atomic. SQLite track cascades remove only link rows. Application-level
   invalidation removes the whole problem, including any diagnostic and
   resolution data that would otherwise survive.
@@ -6477,34 +6478,29 @@ memberships and counts reflect the changed direct sets. If the physical file
 remains, a later reconciliation may import it with a new ID. Former playlist
 memberships are never automatically restored.
 
-#### Replace Song
+#### Replace in Playlists
 
-The maintainer selects an original and a replacement, using established
-catalog search, filtering, sorting, and selection conventions. The maintainer
-determines the relationship, and similarity of metadata or fingerprint is
-optional. Show affected playlists and require explicit confirmation. In one
-transaction, transfer all direct memberships to the replacement, deduplicate
-overlapping memberships, and delete the original record. Preserve the
-replacement identity, its existing memberships, physical files, and
-completed-game history.
+The maintainer selects an original song with direct memberships and a
+different healthy replacement using administrative search, sorting, Song
+Details, and preview. The confirmation distinguishes a membership transfer
+from an existing replacement membership. Playlist substitution keeps both
+catalog records by default. An initially unchecked option adds deletion of
+the original record and its associated problems to the same transaction.
+Both choices deduplicate direct memberships and preserve the replacement
+identity, physical files, and completed-game history.
 
-#### Merge a recording-fingerprint conflict
+#### Resolve a recording-fingerprint conflict
 
-Offer specialized assistance for eligible straightforward two-record
-conflicts involving healthy corresponding physical files. Conflicts involving
-missing recordings, complicated dependent groups, or additional blocked
-admission observations initially require external resolution. Show the
-songs, physical paths, and useful playlist membership information. Keep
-internal track IDs out of ordinary display. Provide one
-descriptive **Keep Record A** or **Keep Record B** action per possible
-survivor, labeled for the songs involved, and **Cancel**.
-Choosing an action directly confirms which record to keep. A separate radio
-selection and generic Merge button are unnecessary. Atomically transfer
-direct memberships, deduplicate associations, delete the redundant record,
-and refresh the survivor's applicable metadata and fingerprint. Reuse
-general membership transfer and record removal where practical. If a
-physical copy remains, represent the outstanding duplication as appropriate.
-Cancel dismisses the dialog and leaves the conflict unresolved.
+Offer assistance for eligible two-record conflicts with healthy corresponding
+files. Use the same problem-local numbering as the diagnostic panel. Show
+stored metadata and current physical observations separately, including
+previews of the current files. Initially neither record is selected.
+Selecting a survivor exposes the resolution summary, playlist impact,
+mandatory deletion warning, and red Resolve Conflict action. Validate
+persisted facts and current files before atomically combining memberships,
+deleting the redundant catalog record, updating the survivor and recording
+the remaining duplicates. Missing owners, complex ownership components and
+conflicts with blocked admissions require external resolution.
 
 #### Resolve an ambiguous relocation
 
@@ -6680,8 +6676,9 @@ explanation and adds guidance on Catalog Songs filters. Expanded help uses
 available vertical space. Preview Song, Song Details, Reconcile Catalog, and
 Refresh Table are available. The Catalog Songs heading stays to the left
 of the actions. The actions share one row when space allows and wrap into
-right-aligned rows beside the heading on narrower windows. Replace and Delete belong to Assignment D. Rebuild Catalog belongs
-to Assignment F and will also start here.
+right-aligned rows beside the heading on narrower windows. Assignment D
+adds Replace in Playlists and Delete Songs. Rebuild Catalog belongs to
+Assignment F and will also start here.
 
 **Decision 47 — Selection.** The recording table uses the playlist editor's
 row selection, Ctrl toggle, Shift range, and keyboard navigation. Ctrl+A
@@ -6993,7 +6990,7 @@ as specified above. Both procedures leave all physical music files intact.
 | 5 | Catalog Songs workspace and Song Details dialog. Complete and accepted. |
 | 6 | Reconciliation controls, progress dialog, and results dialog. Complete and accepted. |
 | 7 | Catalog Problems workspace. Complete and accepted. |
-| 8 | Catalog deletion, song replacement, and assisted problem resolution |
+| 8 | Catalog deletion, song replacement, and assisted problem resolution. Complete and accepted. |
 | 9 | Portable playlist export/import |
 | 10 | Rebuild Catalog, including convenient playlist export |
 | 11 | Integrated catalog administration acceptance |
@@ -7003,7 +7000,7 @@ as specified above. Both procedures leave all physical music files intact.
 | A | Increment 4 — Server-managed maintenance operations |
 | B | Increments 5 and 6 — Catalog Songs workspace, Song Details, reconciliation controls, progress, and results. Complete and accepted. |
 | C | Increment 7 — Catalog Problems workspace. Complete and accepted. |
-| D | Increment 8 — Catalog deletion, replacement, and assisted resolution. Unstarted. |
+| D | Increment 8 — Catalog deletion, replacement, and assisted resolution. Complete and accepted. |
 | E | Increment 9 — Portable playlist export/import. Unstarted. |
 | F | Increments 10 and 11 — Rebuild Catalog and integrated catalog maintenance verification. Unstarted. |
 
@@ -8017,8 +8014,8 @@ at 1280 and 1920 pixels. All 120 JavaScript cases across 17 files and the
 focused administrative asset-version HTTP test passed. Repository-wide Ruff
 lint, focused formatting, JavaScript syntax, and Git whitespace checks passed.
 
-Assignment C and Increment 7 are complete and accepted. Assignments D
-through F remain unstarted.
+Assignment C and Increment 7 are complete and accepted. The Assignment D
+implementation and acceptance procedure appear in Section 62.
 
 ##### Assignment C claims table header correction (assets v31)
 
@@ -8038,9 +8035,6 @@ and Increment 7 remain complete and accepted.
 
 ### 61.17 Deferred implementation decisions
 
-- **Assisted resolution.** Define problem-specific display details,
-  stale-resolution checks, and action-specific confirmations during the
-  relevant subincrements.
 - **Rebuild coordination.** Define how Rebuild confirmation, optional export,
   playlist mutation restrictions, and the data to be removed stay consistent.
   Finalize Rebuild-specific counts and copy-icon artwork.
@@ -8052,3 +8046,228 @@ and Increment 7 remain complete and accepted.
   configuration. The earlier roadmap mentioned music-library configuration.
   A separate administrative configuration workflow has no agreed requirements
   in this increment.
+
+## 62. Assignment D / Increment 8 — Catalog mutations and assisted resolution
+
+| Decision | Implementation |
+| --- | --- |
+| 62 — Delete Songs | Catalog Songs accepts one or more records in any health state. The confirmation lists songs and direct playlist impacts. The transaction removes entire associated problems, direct memberships, and the records. |
+| 63 — Replacement selection | The original must have a direct membership. The single-row selector excludes the original and lists healthy songs, with Boolean Artist and Title filters, shared Song Details, and standalone preview. The initial artist is escaped as a literal phrase. |
+| 64 — Replacement confirmation | The playlist impact distinguishes transfers and existing replacement memberships. The unchecked deletion option retains both catalog records by default. Checking it enables the deletion warning and red Replace and Delete action. Substitution, deduplication, and any optional deletion commit together. |
+| 65 — Ambiguous relocation | Resolve Relocation requires a persisted candidate and verifies the original path remains absent and the candidate group still matches. The chosen file is associated with the existing record. Other validated matches become a duplicate-song problem. |
+| 66 — Simple fingerprint conflict | Resolve Conflict uses the existing persisted eligibility criteria and problem-local record numbering. Current files have separate metadata and previews. The operator chooses a survivor and reviews playlist transfers and consolidations. The transaction deletes the redundant record before assigning its fingerprint to the survivor when necessary, then records the remaining duplicate files. |
+| 67 — Stale confirmations | Read-only preparation calculates choice-specific fingerprints. Execution compares the affected facts inside the write transaction and returns a conflict if they changed. Changed physical facts require reconciliation. |
+| 68 — Workspace state | The active catalog workspace reloads after commit. The other catalog workspace and playlist data refresh on return. Filters, sorting, and the problems divider are preserved. Catalog selection and scroll reset. Unsaved playlist changes block operation initiation and remain in the editor. |
+| 69 — Preview continuity | Mutations leave the standalone player alone. Track-ID preview messages continue to work. A second form carries a same-origin problem media URL through the same playback code. An unavailable source is reported by the normal media error handling. |
+| 70 — Results and feedback | The dialogs use ordinary gold actions, red destructive confirmations, and the existing message styling. Confirmation stays open after failure. Pending submissions disable repeat activation. Success uses committed counts. |
+| 71 — Problem lifecycle and timestamp | Substitution without deletion leaves problems intact. Deletions remove entire affected problems. Assisted resolution replaces the resolved problem with the applicable duplicate problem and keeps unrelated identities. All four operations preserve Last Successful Reconciliation. |
+| 72 — Physical acceptance | A single generated, isolated catalog and synthetic playable MP3 library cover all workflows, including both substitution choices. The owner passed PA1–PA6. |
+
+### 62.1 Application and HTTP interfaces
+
+`application/catalog_mutations.py` prepares and executes the four operations.
+`POST /api/admin/catalog-mutations/confirmation` returns authoritative tracks,
+direct playlist memberships and names, applicable persisted problem facts,
+and choice-specific tokens. `POST /api/admin/catalog-mutations` takes the same
+selection, the token, and the applicable choice. The token covers the
+displayed consequences and deletion-related problems. A change elsewhere
+that leaves those facts intact leaves the confirmation valid. Tokens are
+stateless and scoped to the operation and affected records.
+
+The application event loop reserves execution only in NO_GAME, when
+reconciliation and other catalog mutations are idle. The same reservation
+guards game creation and maintenance start. An admitted request retains
+the reservation through worker completion, including if the request is
+canceled. `GET /api/admin/maintenance` exposes mutation availability.
+`GET /api/admin/catalog` includes a map of nonzero direct playlist counts,
+read in the same snapshot as the catalog.
+
+Assisted resolution releases its read transaction before observing the
+files with the existing reconciliation inspection and fingerprint code.
+Then `BEGIN IMMEDIATE` serializes the final database comparison, path and
+fingerprint ownership checks, and all writes. Every operation rolls back
+on failure. Identity and Date Added survive for retained records.
+Playlist inclusions continue to derive inherited memberships from the
+direct sets. The existing conditional playlist Save includes direct
+membership IDs and compares its saved-state fingerprint under
+`BEGIN IMMEDIATE`, so a stale save in another session requires review.
+Completed game history is immutable. There is no schema change and
+Alembic remains at `0011_catalog_problems`.
+
+Assisted validation checks the persisted paths relevant to the problem.
+It does not inventory newly added files, lock files, or protect against
+subsequent external changes. Reconciliation remains explicit. Complex
+conflicts, file management, portable playlists, and catalog rebuild remain
+outside Increment 8.
+
+### 62.2 Problem media and workspace behavior
+
+`GET` and `HEAD /api/admin/catalog-problems/{problem_id}/media?path=…`
+serve eligible associated observations via the same file containment and
+delivery safeguards as catalog preview. The file response supports ranges.
+The standalone player accepts only its original track-ID form or a
+root-relative URL for the administrative problem-media endpoint. Both
+forms retain opener checks, request ordering, playback controls, and
+unavailable-file handling.
+
+Mutation success clears Catalog Songs and Catalog Problems selections,
+resets scroll, and invalidates earlier responses. Hidden workspaces reload
+on return. A clean editor that was left open while switching workspaces
+reloads its catalog and saved state on return. A dirty editor must be saved
+or discarded before starting any mutation. Details, search, and preview
+remain available with a dirty draft.
+
+### 62.3 Isolated physical acceptance
+
+From the repository root, use FFmpeg and desktop Firefox. Generate the
+fixture and run the server in the foreground. Open
+`http://127.0.0.1:8068/admin`. Allow the standalone popup if prompted.
+Leave reconciliation untouched while running the scenarios.
+
+```bash
+WST_MUTATIONS_ACCEPTANCE_DIR=$(mktemp -d /tmp/wst-mutations-acceptance.XXXXXX)
+.venv/bin/python -m tools.prepare_catalog_mutations_acceptance "$WST_MUTATIONS_ACCEPTANCE_DIR" &&
+env -u WST_PUBLIC_URL WST_DATABASE_PATH="$WST_MUTATIONS_ACCEPTANCE_DIR/catalog.sqlite3" \
+  WST_MUSIC_ROOT="$WST_MUTATIONS_ACCEPTANCE_DIR/music" WST_HOST=127.0.0.1 WST_PORT=8068 \
+  .venv/bin/python -m who_sings_that.web
+```
+
+- **PA1 — Delete Songs.** In Catalog Songs, filter Artist to Harbor. Select
+  **Beacon** and Ctrl-select **Fog**. In Delete Catalog Records, confirm
+  that both songs appear and that Delete Set shows two selected songs
+  and Delete Encore shows one. Check the warning, initial focus on Cancel,
+  and red Delete Songs action. Confirm and verify the two records leave
+  the table. In Playlists, Delete Set contains only Reference and Delete
+  Encore is empty. Acceptance Mix reflects the change through composition.
+- **PA2 — Replace in Playlists.** Clear the Artist filter. Select
+  **Elan AND Co / City Lights Studio**. In Replace in Playlists, check that
+  Artist contains the quoted name and Title starts empty. Try a Boolean
+  Title search such as `Live AND NOT Studio`. Select **City Lights Live**,
+  try Preview Song and Song Details, then Continue. City Set transfers
+  the membership and City Overlap already includes the replacement.
+  Leave deletion unchecked and confirm the gold Replace Song action.
+  Verify both catalog records remain and City Overlap contains one song.
+- **PA3 — Replace and Delete.** Select **Harbor / Riverside Demo** and
+  choose **Riverside Master**. The deletion checkbox starts unchecked.
+  Check it to see the warning and red Replace and Delete action. Cancel
+  and reopen the confirmation to verify the box resets. Check it and
+  apply. Riverside Demo leaves the catalog, Riverside Master remains, and
+  Riverside Set and Riverside Overlap contain the replacement.
+- **PA4 — Resolve Relocation.** In Catalog Problems, open the ambiguity
+  for **Mira / Paper Moon**. Candidate 2 precedes Candidate 10 and neither
+  is selected. Select and preview each path. Candidate 2 is the lower
+  tone and Candidate 10 the higher tone. Choose Candidate 2 and resolve.
+  Open the resulting Duplicate song problem and confirm Candidate 10
+  appears as the remaining copy. Moon Set still contains Paper Moon.
+- **PA5 — Resolve Conflict.** Open the conflict with records
+  **#1 Iris / North Star** and **#2 Owen / South Star**. The current
+  Claimant.mp3 has North Star metadata and a higher tone than Owner.mp3.
+  Preview both, then choose record #2. Check the Resolution Summary,
+  including the Stars Overlap consolidation and North Set transfer.
+  Apply Resolve Conflict. Catalog Songs now lists North Star at
+  Conflict/Claimant.mp3, and Catalog Problems reports Conflict/Owner.mp3 as
+  a duplicate copy. The former South Star catalog metadata is gone.
+- **PA6 — Common behavior.** Before applying the above operations, start
+  a New Playlist, enter a name, and switch to Catalog Songs or Catalog
+  Problems. A mutation attempt shows a WARNING. Return to Playlists and
+  discard the draft. Check that hiding and revisiting workspaces preserves
+  filters and sorting, and that a committed mutation clears selection and
+  resets scroll. Use keyboard navigation in the song table, Tab between
+  dialog controls, and Escape to cancel. Leave the player open before
+  applying a mutation and confirm it does not close or switch sources.
+  The next explicit preview changes the source.
+
+Stop the foreground server with Ctrl+C. In the same shell, remove only the
+generated directory after closing the browser session.
+
+```bash
+case "${WST_MUTATIONS_ACCEPTANCE_DIR:-}" in
+  /tmp/wst-mutations-acceptance.*)
+    test -f "$WST_MUTATIONS_ACCEPTANCE_DIR/catalog.sqlite3" &&
+      test -d "$WST_MUTATIONS_ACCEPTANCE_DIR/music" &&
+      rm -rf -- "$WST_MUTATIONS_ACCEPTANCE_DIR"
+    ;;
+esac
+```
+
+### 62.4 Automated verification
+
+The starting commit was `ea84a5a` with a clean working tree, admin assets
+v31, and Alembic head `0011_catalog_problems`. A temporary checkout of that
+commit passed 1,106 Python tests and 120 JavaScript cases across 17 files.
+
+Increment 8 advances the administrative assets to v32. The Python
+mutation tests use real SQLite and synthetic MP3 fixtures. They exercise
+deletion, substitution, both eligible conflict types and retention
+choices, rollback, game and maintenance admission, stale database and
+file facts, conditional playlist saves, problem lifecycle, history,
+timestamp preservation, and problem media authorization and range delivery.
+The Firefox mutation suite uses the physical acceptance seed. It exercises
+the dialogs, filtering, checked and unchecked replacement, stale and
+retryable failures, the editor guard, cache refresh, preview playback, and
+keyboard activation.
+
+```bash
+.venv/bin/python -m pytest -q
+node --test --experimental-test-isolation=none tests/js/*.test.mjs
+.venv/bin/ruff check .
+git diff --check
+.venv/bin/alembic heads
+```
+
+The browser runs used cached Playwright 1.65.3 with Firefox build 1572.
+From the repository root with Playwright and its Firefox build available,
+the commands for the browser runs are below. Each runner owns and closes
+its test server.
+
+```bash
+.venv/bin/python tests/browser/run_catalog_mutation_regressions.py
+.venv/bin/python tests/browser/run_catalog_regressions.py
+.venv/bin/python tests/browser/run_catalog_problems_regressions.py
+.venv/bin/python tests/browser/run_admin_regressions.py
+.venv/bin/python tests/browser/run_live_lifecycle.py
+.venv/bin/python tests/browser/run_production_ui_regressions.py
+```
+
+Final Python verification passed **1,125 tests**. JavaScript verification
+passed **121 cases across 17 files**. Ruff lint and Git whitespace checks
+passed. The focused Catalog Mutations suite, Catalog Songs, Catalog
+Problems, full administration and standalone preview, live lifecycle,
+and production UI Firefox runs passed.
+
+### 62.5 PA6c modal focus correction (administrative assets v33)
+
+The owner passed PA1–PA5, PA6a, and PA6b. Desktop Firefox exposed a
+keyboard defect in PA6c in Delete Catalog Records, Song Details, and
+Select Replacement Song. The native modal makes the background document
+inert, but Firefox can still advance sequential focus into its browser
+chrome when Tab or Shift+Tab crosses the end of the dialog's tab order.
+
+All eleven administrative dialogs now open through the shared
+`showAdminModal` helper. It uses the most recently opened active modal
+and wraps unmodified Tab or Shift+Tab at its focus boundaries. The
+current focus candidates are evaluated on each Tab. Hidden, disabled,
+and inert content is skipped, and scrollable regions participate in the
+cycle. If an in-flight operation temporarily leaves the dialog without
+a tab stop, the dialog itself retains focus. Native navigation handles
+the controls within the bounds. Initial focus, Escape, focus restoration,
+browser shortcuts, and standalone preview keep their existing behavior.
+
+The owner successfully retested PA6c in v33, including focus containment
+in nested dialogs and focus restoration when closing Song Details from
+the replacement selector.
+
+Firefox verification passed the Catalog Mutations, Catalog Songs,
+Catalog Problems, and full administrative regression runners, including
+standalone preview. The focused test covers wrapping in both directions,
+the nested selector and Song Details, scrollable regions, delayed
+content, and controls that enable or disable during an operation.
+The targeted Python run passed 44 tests, the JavaScript run passed all
+121 cases, and Ruff lint and Git whitespace checks passed.
+
+
+### 62.6 Assignment D closure
+
+Owner physical acceptance is complete. PA1–PA6 passed, including the
+PA6c retest in administrative assets v33. No outstanding defects remain.
+Assignment D and Increment 8 are complete and accepted.

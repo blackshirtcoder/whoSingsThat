@@ -1,5 +1,5 @@
-import { showMessage } from "./admin-messages.js?v=31";
-import { trackId } from "./admin-ui.js?v=31";
+import { showMessage } from "./admin-messages.js?v=33";
+import { trackId } from "./admin-ui.js?v=33";
 
 export const previewReady = "wst-preview-ready";
 export const previewLoad = "wst-preview-load";
@@ -9,9 +9,17 @@ export function validPreviewTrackId(id) {
     && BigInt(id) <= 9223372036854775807n;
 }
 
+export function validPreviewMediaUrl(value) {
+  if (typeof value !== "string") return false;
+  const match = /^\/api\/admin\/catalog-problems\/([1-9][0-9]{0,18})\/media\?path=([A-Za-z0-9*._%+-]+)$/.exec(value);
+  return Boolean(match && match[0] === value && validPreviewTrackId(match[1]));
+}
+
 export function validPreviewRequest(data) {
   return data?.type === previewLoad && Number.isSafeInteger(data.requestId) && data.requestId > 0
-    && validPreviewTrackId(data.trackId) && typeof data.title === "string" && typeof data.artist === "string";
+    && (data.mediaUrl === undefined ? validPreviewTrackId(data.trackId)
+      : data.trackId === undefined && validPreviewMediaUrl(data.mediaUrl))
+    && typeof data.title === "string" && typeof data.artist === "string";
 }
 
 export function createPreviewSession(host) {
@@ -44,7 +52,8 @@ export function createPreviewSession(host) {
   return {
     request(track) {
       latest = {
-        type: previewLoad, requestId: ++requestId, trackId: String(track.track_id),
+        type: previewLoad, requestId: ++requestId,
+        ...(track.mediaUrl ? { mediaUrl: track.mediaUrl } : { trackId: String(track.track_id) }),
         title: track.title || track.relative_path, artist: track.artist || "Unknown artist",
       };
       if (!player || player.closed) {
@@ -73,7 +82,8 @@ export function bindPreviewAction(button, notice) {
   });
   return {
     update(track) {
-      selected = trackId(track?.track_id) && validPreviewTrackId(String(track.track_id)) ? track : null;
+      selected = (validPreviewMediaUrl(track?.mediaUrl)
+        || (trackId(track?.track_id) && validPreviewTrackId(String(track.track_id)))) ? track : null;
       button.disabled = !selected;
     },
     clearNotice() { showMessage(notice); },

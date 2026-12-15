@@ -5,6 +5,13 @@ from typing import Literal
 
 from pydantic import BaseModel, JsonValue
 
+from who_sings_that.catalog.problem_resolution import (
+    _array,
+    _object,
+    _text,
+    assisted_conflict,
+    relocation_candidates,
+)
 from who_sings_that.database.catalog_problems import JSONValue, StoredCatalogProblem
 from who_sings_that.database.types import CatalogProblemType
 
@@ -31,81 +38,6 @@ class CatalogProblemDetails(CatalogProblemSummary):
     facts: dict[str, JsonValue]
 
 
-def _object(value: JSONValue) -> dict[str, JSONValue]:
-    return value if isinstance(value, dict) else {}
-
-
-def _array(value: JSONValue) -> list[JSONValue]:
-    return value if isinstance(value, list) else []
-
-
-def _text(value: JSONValue) -> str | None:
-    return value if isinstance(value, str) and value else None
-
-
-def _assisted_conflict(problem: StoredCatalogProblem) -> bool:
-    data = problem.resolution_data or {}
-    tracks = _array(data.get("tracks"))
-    events = _array(data.get("conflicts"))
-    if (
-        data.get("assistance_candidate") is not True
-        or len(problem.track_ids) != 2
-        or len(tracks) != 2
-        or len(events) != 1
-        or data.get("blocked_admissions") != []
-    ):
-        return False
-
-    event = _object(events[0])
-    claimants = _array(event.get("claimant_track_ids"))
-    owner = event.get("owner_track_id")
-    if (
-        not _text(event.get("fingerprint"))
-        or not claimants
-        or any(type(track_id) is not int for track_id in claimants)
-        or event.get("rejected_track_ids") != claimants
-    ):
-        return False
-    if event.get("kind") == "continuing_owner":
-        if type(owner) is not int or len(claimants) != 1 or owner in claimants:
-            return False
-        involved = {*claimants, owner}
-    elif event.get("kind") == "competing_claims" and "owner_track_id" in event:
-        if owner is not None or len(claimants) != 2:
-            return False
-        involved = set(claimants)
-    else:
-        return False
-    if involved != problem.track_ids:
-        return False
-
-    # The planner marks candidates. Require the corresponding persisted facts
-    # before advertising assistance for older or incomplete problem data.
-    recorded_ids = set()
-    for entry in tracks:
-        track = _object(entry)
-        original = _object(track.get("original"))
-        final = _object(track.get("final"))
-        track_id = original.get("track_id")
-        if type(track_id) is not int or final.get("track_id") != track_id:
-            return False
-        recorded_ids.add(track_id)
-        path = _text(final.get("relative_path"))
-        observations = [
-            track.get("exact_observation"),
-            *_array(track.get("relocation_candidates")),
-        ]
-        if not path or not any(
-            obs.get("relative_path") == path
-            and obs.get("media_status") == "valid"
-            and obs.get("metadata_status") == "complete"
-            and obs.get("metadata_unexamined") is False
-            for obs in map(_object, observations)
-        ):
-            return False
-    return recorded_ids == problem.track_ids
-
-
 def problem_summary(problem: StoredCatalogProblem) -> CatalogProblemSummary:
     kind = problem.problem_type
     data = problem.resolution_data or {}
@@ -120,8 +52,8 @@ def problem_summary(problem: StoredCatalogProblem) -> CatalogProblemSummary:
     else:
         record = _object(data.get("original")) or _object(data.get("observation"))
 
-    assisted = kind is CatalogProblemType.AMBIGUOUS_RELOCATION or (
-        kind is CatalogProblemType.FINGERPRINT_CONFLICT and _assisted_conflict(problem)
+    assisted = bool(relocation_candidates(problem)) or (
+        kind is CatalogProblemType.FINGERPRINT_CONFLICT and assisted_conflict(problem)
     )
     return CatalogProblemSummary(
         problem_id=str(problem.problem_id),

@@ -1,12 +1,12 @@
-import { DraftResolution, PlaylistDraft } from "./admin-draft.js?v=31";
-import { installSourcePlaylists, sourceCycleMessage, sourceItemCount } from "./admin-source-playlists.js?v=31";
-import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=31";
-import { installSongTable, trackCells } from "./admin-song-table.js?v=31";
-import { showMessage } from "./admin-messages.js?v=31";
+import { DraftResolution, PlaylistDraft } from "./admin-draft.js?v=33";
+import { installSourcePlaylists, sourceCycleMessage, sourceItemCount } from "./admin-source-playlists.js?v=33";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=33";
+import { installSongTable, trackCells } from "./admin-song-table.js?v=33";
+import { showMessage } from "./admin-messages.js?v=33";
 import {
   bindRowSelection, byId, cell, childId, compositionRequest, playlistPath, readCompositionResolution,
-  readPlaylists, requireResponse, validCatalogTrack, validateEditState,
-} from "./admin-ui.js?v=31";
+  readPlaylists, requireResponse, showAdminModal, validCatalogTrack, validateEditState,
+} from "./admin-ui.js?v=33";
 
 const format = new Intl.NumberFormat();
 
@@ -170,6 +170,7 @@ export function installPlaylistEditor(onReturn, resolvedViewer) {
   let overwrite = null;
   let playlistMode = false;
   let songScrollTop = 0;
+  let catalogStale = false;
 
   const source = installSongTable("source", trackCells, updateActions, (id) => addSongs([id]));
   const sourcePlaylists = installSourcePlaylists(trackCells, updateActions, (id) => {
@@ -232,7 +233,7 @@ export function installPlaylistEditor(onReturn, resolvedViewer) {
   function leave() {
     if (!current || current.pending || current.validating) return;
     if (current.draft?.dirty) {
-      leaveDialog.showModal();
+      showAdminModal(leaveDialog);
     } else {
       finish();
     }
@@ -347,6 +348,7 @@ export function installPlaylistEditor(onReturn, resolvedViewer) {
   function open(id) {
     if (current) return;
     current = { id, resolution: new DraftResolution() };
+    catalogStale = false;
     management.hidden = true;
     workspace.hidden = true;
     view.hidden = false;
@@ -477,7 +479,7 @@ export function installPlaylistEditor(onReturn, resolvedViewer) {
       ? "This playlist was modified again while you were reviewing the previous overwrite warning."
       : "The saved playlist was modified after you began editing.", "warning");
     showSavedComposition(byId("overwrite-current"), saved, workflow);
-    overwriteDialog.showModal();
+    showAdminModal(overwriteDialog);
   }
 
   function destinationDeleted(workflow) {
@@ -546,7 +548,7 @@ export function installPlaylistEditor(onReturn, resolvedViewer) {
     const notice = byId("inspect-save-status");
     result.replaceChildren();
     showMessage(notice, "Loading current saved state…");
-    inspection.showModal();
+    showAdminModal(inspection);
     // Closing the dialog invalidates this read, including on an immediate reopen.
     const check = uncertain.check = {};
     const active = () => current === workflow && inspection.open && uncertain.check === check;
@@ -651,7 +653,7 @@ export function installPlaylistEditor(onReturn, resolvedViewer) {
     asName.value = "";
     asName.removeAttribute("aria-invalid");
     showMessage(asStatus);
-    asDialog.showModal();
+    showAdminModal(asDialog);
   });
   byId("save-as-form").addEventListener("submit", (event) => {
     event.preventDefault();
@@ -680,5 +682,25 @@ export function installPlaylistEditor(onReturn, resolvedViewer) {
   inspect.addEventListener("click", () => void inspectSavedState());
   byId("close-save-inspection").addEventListener("click", () => inspection.close());
 
-  return { open };
+  return {
+    open,
+    get hasUnsavedChanges() {
+      return Boolean(current?.draft?.dirty || current?.pending || current?.validating || current?.uncertain);
+    },
+    invalidateCatalog() {
+      if (!current) return;
+      catalogStale = true;
+      current.resolution.invalidate();
+      sourcePlaylists.close();
+      // Discard results from any catalog request started before the mutation.
+      current = { ...current };
+    },
+    enter() {
+      if (!catalogStale || !current) return false;
+      const { id } = current;
+      current = null;
+      open(id);
+      return true;
+    },
+  };
 }
