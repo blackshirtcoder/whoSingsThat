@@ -34,8 +34,8 @@ All playlist administration increments have completed physical acceptance.
 No outstanding defects were identified.
 
 Section 61 establishes the agreed catalog administration requirements for
-v0.3.0. Following catalog administration, the remaining administrative work
-includes Playback Defaults, Scoring, and Game History. The sorting audit,
+v0.3.0. Section 65 records the completed Playback and Scoring assignment
+and its acceptance. Game History administration, the sorting audit,
 player-facing button and message harmonization, final sound asset replacement,
 release documentation,
 stabilization, and v1.0.0 production acceptance remain deferred.
@@ -301,10 +301,9 @@ without creating or joining a game. See Section 60.10 for the page architecture
 and workflows.
 
 Playlist composition and administrative preview are implemented in v0.2.0.
-The planned Catalog destination adds Songs and Problems within `/admin`
-(Section 61.10). Later administrative work covers installation playback
-defaults, developer scoring configuration (Section 34.1), and read-only
-completed-game history inspection.
+Catalog Songs and Catalog Problems have dedicated workspaces (Section 61.10).
+The Playback and Scoring modal edits installation settings over the current
+workspace (Section 65). Read-only Game History administration remains deferred.
 
 A future `/statistics` endpoint may provide charts and long-term analytics.
 
@@ -522,7 +521,9 @@ Scores, deck, and player identity are unaffected.
 
 Creating a game creates a game session, adds the creator as a game member, makes
 that player Songmaster, copies remembered playback preferences into game
-settings, captures the server-run scoring rules, and initializes scores. If
+settings, validates and snapshots the persisted scoring configuration, and
+initializes scores. Missing or invalid scoring settings reject Create Game
+with a repair diagnostic. If
 the last playlist from this server run
 is usable, the lobby starts with that playlist selected and a prepared deck.
 Otherwise the selection is empty. The game enters `LOBBY` and waits for an
@@ -636,7 +637,7 @@ Each round snapshots the effective settings used for that round.
 
 **Restore Factory Defaults** reads only the factory playback row. Saving
 the restored values updates only the game's playback settings and the
-remembered playback row. Developer scoring configuration is stored separately
+remembered playback row. Scoring configuration is stored separately
 and is excluded from both operations.
 
 ## 19. Remaining-Deck Eligibility Information
@@ -1407,60 +1408,25 @@ points = truncate(base_score * multiplier)
 
 The software does not judge fuzzy correctness; the Songmaster/humans do.
 
-### 34.1 Developer scoring configuration
+### 34.1 Installation scoring configuration
 
-Alembic revision `0007_scoring_configuration` creates the SQLite table
-`scoring_configuration` and seeds its single row, `id = 1`, on both clean
-installs and upgrades. Each of the four columns is required SQLite `TEXT`.
+Alembic revision `0007_scoring_configuration` creates the singleton SQLite
+`scoring_configuration` row with `id = 1` and required text columns.
 
-| Column | Initial value | Accepted text |
-| --- | --- | --- |
-| `artist_base_score` | `'20'` | One to three ASCII digits representing an integer from 0 through 250 |
-| `title_base_score` | `'20'` | One to three ASCII digits representing an integer from 0 through 250 |
-| `both_base_score` | `'60'` | One to three ASCII digits representing an integer from 0 through 250 |
-| `maximum_score_multiplier` | `'3'` | One ASCII digit, optionally followed by a decimal point and one or two digits, with a value from 1 through 5 |
+| Column | Initial value |
+| --- | --- |
+| `artist_base_score` | 20 |
+| `title_base_score` | 20 |
+| `both_base_score` | 60 |
+| `maximum_score_multiplier` | 3.0 |
 
-Write plain text without signs, whitespace, scientific notation, or a
-multiplication symbol. WST parses the base scores as integers and the maximum
-as a `Decimal`. The upper bounds limit the number of exact cutoffs sent to
-browsers during playback. Malformed values or a missing row stop startup with
-a configuration error. The migration supplies initial values once.
-
-Stop WST, back up the SQLite database, then open the file configured by
-`WST_DATABASE_PATH`. Run WST once to apply the migration before editing a database
-that has yet to be upgraded. For the development database, for example, run
-`sqlite3 wst-development.sqlite3` from the project directory and enter:
-
-```sql
-.headers on
-.mode column
-SELECT * FROM scoring_configuration WHERE id = 1;
-
-BEGIN;
-UPDATE scoring_configuration
-SET artist_base_score = '11',
-    title_base_score = '17',
-    both_base_score = '43',
-    maximum_score_multiplier = '2'
-WHERE id = 1;
-SELECT * FROM scoring_configuration WHERE id = 1;
-COMMIT;
-```
-
-Use `ROLLBACK;` in place of `COMMIT;` if the inspected values are wrong.
-Restart WST to load and validate the edited values. In v0.1.0 these four
-parameters are edited directly in SQLite. A future `/admin` editor will let
-the maintainer edit all four. They remain inaccessible for editing in
-gameplay, including to the Songmaster. The player-facing **Restore Factory
-Defaults** action applies only to playback preferences and preserves all
-four values. Developer scoring has no factory-restore operation.
-
-**Create Game** snapshots the immutable server-run scoring rules for the
-lobby and every round, including provisional awards and corrections.
-A database edit during a server run takes
-effect at the next restart. The archive stores the applied base score,
-multiplier, and award for each adjudicated round. The four installation
-configuration fields belong to the live game snapshot.
+The maintainer edits the values using **Playback and Scoring** in
+Administration (Section 65). **Create Game** loads all four values in a
+single database read. The validated, immutable snapshot applies beginning in
+the lobby and throughout the game, including preview, provisional awards,
+score acceptance, correction, and later rounds. The completed archive stores
+this snapshot alongside the applied multiplier, base score, and points for
+each adjudicated round. Scoring remains read-only to the Songmaster.
 
 ## 35. State: `FINISHED`
 
@@ -2013,14 +1979,14 @@ Songmaster selects **Restore Factory Defaults**. Both rows initially use
 30 seconds, 30 seconds, and 10%. Songmaster reconnect grace defaults to 10
 seconds and the application-level audio preparation timeout to 5 seconds.
 
-Developer scoring follows a separate lifetime (see Section 34.1).
+Scoring follows a separate lifetime (see Section 34.1).
 
 ```text
 SQLite scoring configuration
-        ↓ server startup
-immutable server-run scoring rules
         ↓ Create Game
-game scoring snapshot
+immutable game scoring snapshot
+        ↓ completed-game archival
+historical scoring snapshot
 ```
 
 ## 48. Important V1 Invariants
@@ -2398,8 +2364,8 @@ in one controller step.
 After identity establishment, nonmember sockets receive coalesced
 `game_discovery` records derived from authoritative projection revisions. They
 contain active/joinable status, lifecycle state, and the Songmaster display
-name. With no active game, discovery also supplies the server-run Scoring
-Guide curve and base awards at example timing. Discovery carries no game UUID,
+name. With no active game and valid persisted scoring settings, discovery
+supplies the current Scoring Guide curve and base awards at example timing. Discovery carries no game UUID,
 browser token, playlist, player totals, song, or media capability data.
 
 After successful create, join, or reconnect, the socket is bound to that one
@@ -3398,7 +3364,7 @@ and can void that round, including discarding any provisional award.
 
 Every player can open **Scoring Guide** from the information button beside
 **Players and Scores**. In the connected room before a game exists, the entry
-screen opens the same guide using the server-run scoring rules and example
+screen opens the same guide using valid persisted scoring rules and example
 playback timing of 30 seconds and a 10% plateau. The read-only dialog lists
 the four base awards and graphs the configured multiplier over the projected
 timing. At 100% plateau, the multiplier stays at its maximum for the entire
@@ -6655,9 +6621,10 @@ routes.
 ### 61.10 Administrative navigation and Catalog Songs
 
 **Decision 46 — Catalog Songs.** The approved tab order is Playlists,
-Catalog Songs, Catalog Problems, Playback Defaults, Scoring, and Game History.
-Opening `/admin` selects Playlists. Playlists, Catalog Songs, and Catalog Problems
-are implemented. Their links sit to the right of the title in the existing
+Catalog Songs, Catalog Problems, Playback and Scoring, and deferred Game History.
+Decision 102 combined the two planned settings entries into a modal action.
+Opening `/admin` selects Playlists. The workspace links and settings action sit
+to the right of the title in the existing
 dark blue administrative header. The current workspace link uses gold text
 and an underline. The existing dark blue headings, light blue-gray workspaces,
 gold actions, and semantic feedback styles apply.
@@ -7031,9 +6998,8 @@ primarily evaluates appearance, wording, readability, layout, and
 interaction ergonomics. Section 64 provides the isolated visual fixture
 and results for Assignment F.
 
-Playback Defaults, Scoring, and Game History follow catalog administration
-for v0.3.0. The developer scoring parameters remain maintainer settings
-under Section 34.1. Player-facing button harmonization, final sound asset
+Playback and Scoring follows catalog administration for v0.3.0 (Section 65).
+Game History administration and player-facing button harmonization, final sound asset
 replacement, release documentation, stabilization, and v1.0.0 production
 acceptance remain deferred requirements.
 
@@ -8736,3 +8702,186 @@ Screenshots captured by the integrated Firefox runner are in
 | Active progress | `03-active-progress.png` |
 | Cancellation | `04-cancellation.png` |
 | Successful results | `05-results.png` |
+
+## 65. Playback and Scoring
+
+The combined Playback Defaults and Scoring assignment (Decisions 95–103)
+is complete and accepted with administrative assets **v39** and Alembic
+revision `0012_scoring_snapshots`. Automated functional verification and owner
+visual acceptance are complete. No outstanding defects remain.
+
+### 65.1 Decisions 95–103
+
+| Decision | Implemented behavior |
+| --- | --- |
+| 95 — Playback Defaults | Edit the factory row. The Songmaster's Restore Factory Defaults reads the persisted values into the editor. An accepted Songmaster Save applies them to the game and remembered preferences. |
+| 96 — Combined dialog | Playback Defaults and Scoring share one modal and one Save Settings action. Their persisted settings remain in separate tables. |
+| 97 — Admission | Configuration is available during games and catalog maintenance. Configuration commits and game creation use SQLite snapshots. Reconciliation and rebuild preserve the two settings tables. |
+| 98 — Validation | Playback uses the Songmaster's server-side `GameEngine.validate_game_settings`. Scoring validates independent nonnegative whole-number base awards and a finite decimal multiplier of at least 1.0. |
+| 99 — Game lifetime | Validated scoring is immutable from Create Game, including the lobby, through round transitions, scoring, corrections, and archival. |
+| 100 — Migration and repair | Fresh databases receive the existing 20/20/60/3.0 seed from revision 0007. Revision 0012 preserves installation values and adds nullable historical snapshot columns. Missing or invalid scoring rejects game creation and remains repairable through the modal. |
+| 101 — Save and cancel | The dialog reloads on open. Save Settings follows dirty state. Validation and database errors keep the draft available. A stale save requests reopening. Cancel, Escape, and Close use discard confirmation for a dirty draft. |
+| 102 — Navigation | Playback and Scoring opens over the active light-mode Administration workspace. The modal reuses section styling, semantic messages, gold actions, and modal keyboard and focus behavior. |
+| 103 — Acceptance | Codex verifies functional behavior against isolated databases. The owner reviews modal presentation and ergonomics using the visual fixture below. |
+
+### 65.2 Persistence, concurrency, and validation
+
+`GET /api/admin/playback-scoring` reads the raw factory and scoring rows in
+one read transaction. It returns editable text, validation diagnostics for
+stored values, and a fingerprint of row presence and contents. Blank fields
+represent missing settings or unreadable field types, such as a stored BLOB.
+`PUT /api/admin/playback-scoring` uses a short `BEGIN IMMEDIATE`
+transaction to compare the fingerprint, validate the proposed settings,
+and upsert both rows. A failed write rolls back the entire transaction. Comparison uses
+raw persisted values, so another maintainer's textual edit is visible even
+when numerically equivalent. A missing singleton can be re-created on save.
+Only the `factory` playback row participates in the comparison and update.
+
+The Create Game controller reads and validates the scoring row just before
+creating the in-memory game. SQLite exposes one committed row even while an
+administrative transaction is underway. A missing or invalid row is an
+expected admission error and the controller remains running. Idle discovery
+omits the Scoring Guide payload when scoring is unavailable. Games use
+their own validated snapshot for all authoritative calculations and
+projections.
+
+Playback uses integer seconds and Decimal percent, with the established
+nonnegative offset, positive duration, finite numeric seconds, and 0–100
+inclusive plateau bounds. The existing Songmaster browser editor represents
+seconds as safe JavaScript integers and submits its plateau as a JavaScript
+number. Administrative and factory persistence retain the text precision
+accepted by the shared server validation.
+
+Scoring accepts plain ASCII integers and plain decimal text. The technical
+limits are 2,147,483,647 for a base award, the multiplier, and the resulting
+per-answer award, plus 18 fractional multiplier digits. These bounds keep
+individual scores and graph endpoints readily representable in SQLite and
+JavaScript and leave headroom for cumulative scores and Decimal
+calculations. The exact JSON playback preview is limited to 4,096 serialized
+point-change cutoffs across Artist, Title, and Both. This bounds the
+time spent calculating its exact thresholds and the snapshot size. The
+limit depends on the product of each base award and the change in
+multiplier. With multiplier 1.0 there are zero cutoffs. Authoritative
+scoring keeps the existing Decimal ramp and truncates the multiplied
+award to an integer.
+
+The `completed_games` root stores the three base awards as integers and
+the maximum multiplier as exact decimal text. Older development archives
+read with an absent scoring snapshot. Existing scores and archive hashes
+are preserved, including idempotent archive retries. The migration leaves
+both settings tables intact and adds the four columns transactionally.
+Production initialization and migration consolidation remain deferred.
+
+### 65.3 Automated verification
+
+The complete Python suite passed **1,181 tests**. The focused Python run
+passed **126 tests** covering configuration loading,
+validation and boundaries, rollback and retry, stale saves, concurrent game
+creation, lobby and round snapshots, correction and score reversal, archive
+integrity, scoring repair, maintenance, and upgrades from existing schemas.
+The complete JavaScript suite passed **121 tests** across 17 files. Ruff,
+Python compilation, administrative JavaScript syntax, Git whitespace, and
+the Alembic head check passed.
+
+Firefox 155.0 with Playwright 1.56.0 passed the eight existing runners for
+Administration, Catalog Songs, Catalog Problems, Catalog Mutations, Portable
+Playlists, Rebuild Catalog, production UI, and live lifecycle. The
+Administration runner logged its previously observed asynchronous Playwright
+`Target closed` warning during preview teardown and exited successfully
+after all assertions. The focused Playback and Scoring Firefox runner
+passed at 1280×800 and 640×480, verified real Songmaster Restore and Save,
+and captured the three screenshots below. The exact owner fixture was
+smoke-tested on port 8766 and the server was stopped.
+
+Early Python runs exposed a stalled sandboxed TestClient, a missing expected
+controller rejection for invalid scoring, and foreign-key ordering in the
+legacy history test fixture. The isolated suite was rerun with local socket
+access after registering the rejection and correcting the fixture's insert
+order. One intermediate full rerun received SIGTERM without a result.
+
+To repeat the focused Firefox workflow with the project's Playwright Firefox
+setup, run:
+
+```bash
+PYTHONPATH=. .venv/bin/python tests/browser/run_playback_scoring_regressions.py \
+  --screenshots /tmp/wst-playback-scoring-v38/screenshots
+```
+
+Headless browser verification covers DOM behavior and layout. The owner
+completed the v38 desktop visual review. See Section 65.5 for the follow-up.
+
+### 65.4 Owner visual acceptance
+
+Use desktop Firefox and the isolated fixture at
+`/tmp/wst-playback-scoring-v38/owner.UF4QGR`. The fixture contains generated
+catalog metadata and an empty music directory. From the repository root,
+start a loopback-only server:
+
+```bash
+fixture=/tmp/wst-playback-scoring-v38/owner.UF4QGR
+WST_DATABASE_PATH="$fixture/catalog.sqlite3" WST_MUSIC_ROOT="$fixture/music" \
+  WST_HOST=127.0.0.1 WST_PORT=8766 .venv/bin/python -m who_sings_that.web
+```
+
+Open `http://127.0.0.1:8766/admin#catalog-workspace` and choose
+**Playback and Scoring**.
+
+1. Review the two sections, explanatory text, labels, units, fields, spacing,
+   and gold actions. Edit a value to enable **Save Settings**.
+2. Enter `0` for **Playback duration (seconds)** and choose **Save Settings**.
+   Review the error banner, highlighted field, and field-specific message.
+3. Set duration to `24` and choose **Save Settings**. Review the closed
+   dialog, success message, and returned workspace. Reopen and edit a field
+   if you want to review the discard confirmation.
+
+v38 Firefox screenshots:
+
+- `/tmp/wst-playback-scoring-v38/screenshots/01-initial-dialog.png`
+- `/tmp/wst-playback-scoring-v38/screenshots/02-validation-feedback.png`
+- `/tmp/wst-playback-scoring-v38/screenshots/03-successful-save.png`
+
+To reproduce the fixture, create a fresh empty temporary directory with
+`mktemp -d /tmp/wst-playback-scoring-v38/owner.XXXXXX` and pass that path to
+`.venv/bin/python -m tools.prepare_playback_scoring_acceptance`. Use the new
+path in the launch command. After acceptance, stop the foreground server
+with Ctrl+C, close the browser tab, and remove only the fixture directory:
+
+```bash
+if [[ "${fixture:-}" =~ ^/tmp/wst-playback-scoring-v38/owner\.[A-Za-z0-9]{6}$ ]] &&
+   [[ -f "$fixture/.wst-playback-scoring-fixture" ]]; then
+  rm -r -- "$fixture"
+fi
+```
+
+### 65.5 Owner acceptance corrections in v39
+
+The owner completed visual acceptance of v38 and identified two presentation
+issues. The Playback and Scoring dialog used an upper-right X, and zero
+playback duration produced an unnecessarily technical message.
+
+The dialog now uses footer **Cancel** and Escape, with dirty-edit confirmation
+and focus restoration. Existing Administration dialogs normally use labeled
+footer actions. Resolved Songs uses a labeled Close button in its header
+toolbar. Other dialogs retain their existing controls.
+
+Zero duration now reports “Playback duration must be greater than zero.”
+Fractional duration reports “Playback duration must be a whole number of
+seconds.” Related messages use “whole number,” “digits after the decimal
+point,” and plain instructions for values that exceed playback or scoring
+limits. The live preview error asks the maintainer to lower the multiplier
+or base points. Validation rules, ranges, precision, and technical limits
+are unchanged.
+
+Focused verification passed 106 Python tests, including exact duration
+wording, fractional input, and rejection without saving either section.
+Firefox passed at 1280×800 and 640×480, including footer Cancel, Escape,
+dirty-edit protection, tab wrapping, and focus restoration. Ruff, Python
+compilation, administrative JavaScript syntax, and Git whitespace checks
+passed. The v39 screenshots are in
+`/tmp/wst-playback-scoring-v39/screenshots/`.
+
+The owner confirmed the removal of the upper-right X and verified the
+plain-language messages for zero and fractional durations.
+The acceptance server initially displayed the old zero-duration message.
+Restarting it loaded the updated Python validation code and resolved the
+discrepancy. Owner confirmation completes acceptance of Decisions 95–103.

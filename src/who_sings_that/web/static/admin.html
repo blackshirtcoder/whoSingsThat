@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Who Sings That? — Administration</title>
     <link rel="icon" href="/favicon.ico">
-    <link rel="stylesheet" href="/static/admin.css?v=37">
-    <script type="module" src="/static/admin.js?v=37"></script>
+    <link rel="stylesheet" href="/static/admin.css?v=39">
+    <script type="module" src="/static/admin.js?v=39"></script>
   </head>
   <body>
     <header class="admin-header">
@@ -15,9 +15,11 @@
         <a id="playlists-tab" href="/admin" aria-current="page">Playlists</a>
         <a id="catalog-tab" href="#catalog-workspace">Catalog Songs</a>
         <a id="problems-tab" href="#problems-workspace">Catalog Problems</a>
+        <button id="open-playback-scoring" type="button" aria-haspopup="dialog">Playback and Scoring</button>
       </nav>
     </header>
 
+    <p id="playback-scoring-feedback" class="admin-message" role="status"></p>
     <main>
       <div id="playlist-workspace">
       <section id="playlist-management" aria-labelledby="playlist-heading">
@@ -514,6 +516,81 @@
           <div class="table-scroll member-scroll" id="resolved-songs"></div>
         </div>
       </div>
+    </dialog>
+
+    <dialog id="playback-scoring-dialog" class="catalog-dialog" aria-labelledby="playback-scoring-heading">
+      <header class="dialog-heading">
+        <h2 id="playback-scoring-heading">Playback and Scoring</h2>
+      </header>
+      <form id="playback-scoring-form" class="dialog-body">
+        <p id="playback-scoring-status" class="admin-message" role="status"></p>
+        <fieldset id="playback-scoring-fields" disabled>
+          <section aria-labelledby="playback-defaults-heading">
+            <h3 id="playback-defaults-heading" class="panel-title catalog-section-heading">Playback Defaults</h3>
+            <div class="settings-section">
+              <p class="muted">These values are used when the Songmaster selects Restore Factory Defaults.</p>
+              <div class="settings-grid">
+                <div>
+                  <label for="setting-playback-offset-seconds">Playback offset (seconds)</label>
+                  <input id="setting-playback-offset-seconds" name="playback_offset_seconds" inputmode="numeric" aria-describedby="setting-playback-offset-seconds-error" autofocus>
+                  <p id="setting-playback-offset-seconds-error" class="settings-field-error"></p>
+                </div>
+                <div>
+                  <label for="setting-playback-duration-seconds">Playback duration (seconds)</label>
+                  <input id="setting-playback-duration-seconds" name="playback_duration_seconds" inputmode="numeric" aria-describedby="setting-playback-duration-seconds-error">
+                  <p id="setting-playback-duration-seconds-error" class="settings-field-error"></p>
+                </div>
+                <div>
+                  <label for="setting-speed-bonus-plateau-percent">Speed bonus plateau (%)</label>
+                  <input id="setting-speed-bonus-plateau-percent" name="speed_bonus_plateau_percent" inputmode="decimal" aria-describedby="setting-speed-bonus-plateau-percent-error">
+                  <p id="setting-speed-bonus-plateau-percent-error" class="settings-field-error"></p>
+                </div>
+              </div>
+            </div>
+          </section>
+          <section aria-labelledby="scoring-heading">
+            <h3 id="scoring-heading" class="panel-title catalog-section-heading">Scoring</h3>
+            <div class="settings-section">
+              <p class="muted">These values apply to newly created games. Existing games and game history are unaffected.</p>
+              <div class="settings-grid">
+                <div>
+                  <label for="setting-artist-base-score">Artist base points</label>
+                  <input id="setting-artist-base-score" name="artist_base_score" inputmode="numeric" aria-describedby="setting-artist-base-score-error">
+                  <p id="setting-artist-base-score-error" class="settings-field-error"></p>
+                </div>
+                <div>
+                  <label for="setting-title-base-score">Title base points</label>
+                  <input id="setting-title-base-score" name="title_base_score" inputmode="numeric" aria-describedby="setting-title-base-score-error">
+                  <p id="setting-title-base-score-error" class="settings-field-error"></p>
+                </div>
+                <div>
+                  <label for="setting-both-base-score">Both base points</label>
+                  <input id="setting-both-base-score" name="both_base_score" inputmode="numeric" aria-describedby="setting-both-base-score-error">
+                  <p id="setting-both-base-score-error" class="settings-field-error"></p>
+                </div>
+                <div>
+                  <label for="setting-maximum-score-multiplier">Maximum speed multiplier</label>
+                  <input id="setting-maximum-score-multiplier" name="maximum_score_multiplier" inputmode="decimal" aria-describedby="setting-maximum-score-multiplier-error">
+                  <p id="setting-maximum-score-multiplier-error" class="settings-field-error"></p>
+                </div>
+              </div>
+            </div>
+          </section>
+        </fieldset>
+      </form>
+      <footer class="dialog-actions">
+        <button id="playback-scoring-cancel" type="button">Cancel</button>
+        <button id="playback-scoring-save" type="submit" form="playback-scoring-form" disabled>Save Settings</button>
+      </footer>
+    </dialog>
+
+    <dialog id="discard-playback-scoring-dialog" aria-labelledby="discard-playback-scoring-title">
+      <header class="dialog-heading"><h2 id="discard-playback-scoring-title">Unsaved Playback and Scoring Changes</h2></header>
+      <div class="dialog-body"><p>Discard your unsaved changes?</p></div>
+      <form method="dialog" class="dialog-actions">
+        <button value="keep" autofocus>Keep Editing</button>
+        <button value="discard" class="danger">Discard Changes</button>
+      </form>
     </dialog>
 
     <dialog id="leave-editor-dialog" aria-labelledby="leave-editor-title">

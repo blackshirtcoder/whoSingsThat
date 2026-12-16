@@ -29,7 +29,10 @@ from who_sings_that.database.playback_preferences import (
     load_playback_preferences,
     save_remembered_playback_preferences,
 )
-from who_sings_that.database.scoring_configuration import load_scoring_configuration
+from who_sings_that.database.scoring_configuration import (
+    ScoringConfigurationError,
+    load_scoring_configuration,
+)
 from who_sings_that.domain import (
     ActiveGameExistsError,
     ActiveRound,
@@ -54,6 +57,7 @@ from who_sings_that.domain import (
     normalize_player_name,
 )
 from who_sings_that.domain.models import player_name_uniqueness_key
+from who_sings_that.domain.scoring import ScoringConfiguration
 
 from .audio import (
     AudioControlCommand,
@@ -232,6 +236,7 @@ DEFAULT_PREPARATION_TIMEOUT_SECONDS: Final = 5.0
 DEFAULT_SONGMASTER_RECONNECT_GRACE_SECONDS: Final = 10.0
 DEFAULT_MEDIA_CAPABILITY_LIFETIME_SECONDS: Final = 120.0
 _EXPECTED_APPLICATION_ERRORS: Final = (
+    ScoringConfigurationError,
     CatalogMaintenanceActiveError,
     CompletedGameHistoryError,
     PlaybackPreferencesError,
@@ -308,7 +313,6 @@ class GameController:
             )
         if game_engine is None:
             game_engine = GameEngine(
-                scoring_configuration=load_scoring_configuration(database_engine),
                 track_is_available=partial(is_track_available, database_engine, music_root),
             )
         self._game_engine = game_engine
@@ -351,6 +355,10 @@ class GameController:
             self._game_engine.monotonic_time,
         )
         self._audio_control_listeners: list[Callable[[AudioControlCommand], None]] = []
+
+    def read_scoring_configuration(self) -> ScoringConfiguration:
+        """Read the current rules for game admission or idle discovery."""
+        return load_scoring_configuration(self._database_engine)
 
     @property
     def game_engine(self) -> GameEngine:
@@ -777,11 +785,13 @@ class GameController:
             if self._game_engine.active_game is not None:
                 raise ActiveGameExistsError("an active game already exists")
             player = self._player_for_entry(message.browser_token, message.display_name)
+            scoring = self.read_scoring_configuration()
             settings = load_playback_preferences(self._database_engine, "remembered")
             game = self._game_engine.create_game(
                 message.browser_token,
                 player.display_name,
                 initial_settings=settings,
+                scoring_configuration=scoring,
                 initial_playlist=self._resolve_last_playlist(settings.playback_duration_seconds),
                 audio_enabled=player.audio_enabled,
             )

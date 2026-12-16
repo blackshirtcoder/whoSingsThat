@@ -68,6 +68,12 @@ from who_sings_that.database.catalog_problems import (
     list_problems,
 )
 from who_sings_that.database.models import PlaylistTrackRow
+from who_sings_that.database.playback_scoring import (
+    PlaybackScoringConflictError,
+    PlaybackScoringState,
+    read_playback_scoring,
+    save_playback_scoring,
+)
 from who_sings_that.database.playlist_composition import read_track_playlist_memberships
 from who_sings_that.database.portable_playlists import (
     MAX_DOCUMENT_BYTES,
@@ -121,6 +127,8 @@ def _error_response(status: int, detail: ErrorDetail) -> JSONResponse:
 
 def _domain_error(error: Exception) -> tuple[int, ErrorDetail] | None:
     match error:
+        case PlaybackScoringConflictError():
+            return 409, ErrorDetail(code="playback_scoring_conflict", message=str(error))
         case PortablePlaylistError():
             return error.status, ErrorDetail(code=error.code, message=str(error))
         case MutationError():
@@ -239,6 +247,42 @@ router = APIRouter(
 )
 _NOT_FOUND = {404: {"model": ErrorResponse, "description": "Playlist does not exist"}}
 _CONFLICT = {409: {"model": ErrorResponse, "description": "State, name, or integrity conflict"}}
+
+
+class PlaybackScoringValues(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    playback_offset_seconds: str
+    playback_duration_seconds: str
+    speed_bonus_plateau_percent: str
+    artist_base_score: str
+    title_base_score: str
+    both_base_score: str
+    maximum_score_multiplier: str
+
+
+class PlaybackScoringSave(BaseModel):
+    fingerprint: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    values: PlaybackScoringValues
+
+
+@router.get("/playback-scoring")
+def playback_scoring(request: Request) -> PlaybackScoringState:
+    return read_playback_scoring(request.app.state.database_engine)
+
+
+@router.put("/playback-scoring", responses=_CONFLICT)
+def update_playback_scoring(request: Request, body: PlaybackScoringSave) -> Response:
+    errors = save_playback_scoring(
+        request.app.state.database_engine, body.fingerprint, body.values.model_dump()
+    )
+    if errors:
+        return _error_response(422, ErrorDetail(
+            code="invalid_playback_scoring",
+            message="Correct the highlighted settings and try again.",
+            field_errors=errors,
+        ))
+    return JSONResponse({"saved": True})
 
 
 @router.post(

@@ -18,6 +18,16 @@ class ScoringChoice(Enum):
 
 
 _MIN_MULTIPLIER = Decimal("1.0")
+MAX_ROUND_POINTS = 2**31 - 1
+MAX_MULTIPLIER_DECIMAL_PLACES = 18
+MAX_PREVIEW_DROPS = 4096
+
+
+class InvalidScoringValue(ValueError):
+    def __init__(self, field: str, message: str) -> None:
+        self.field = field
+        self.reason = message
+        super().__init__(f"{field} {message}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,21 +40,35 @@ class ScoringConfiguration:
     maximum_score_multiplier: Decimal = Decimal("3.0")
 
     def __post_init__(self) -> None:
-        # Bound the work and payload size of the per-point playback preview.
+        bases = []
         for name in ("artist_base_score", "title_base_score", "both_base_score"):
             value = getattr(self, name)
-            if type(value) is not int or not 0 <= value <= 250:
-                raise ValueError(f"{name} must be an integer from 0 to 250")
+            if type(value) is not int or not 0 <= value <= MAX_ROUND_POINTS:
+                raise InvalidScoringValue(name, f"must be a whole number from 0 to {MAX_ROUND_POINTS:,}")
+            bases.append(value)
         maximum = self.maximum_score_multiplier
         if (
             not isinstance(maximum, Decimal)
             or not maximum.is_finite()
-            or not 1 <= maximum <= 5
-            or maximum.as_tuple().exponent < -2
+            or not 1 <= maximum <= MAX_ROUND_POINTS
+            or maximum.as_tuple().exponent < -MAX_MULTIPLIER_DECIMAL_PLACES
         ):
-            raise ValueError(
-                "maximum_score_multiplier must be a decimal from 1 to 5 "
-                "with at most two fractional digits"
+            raise InvalidScoringValue(
+                "maximum_score_multiplier",
+                f"must be a number from 1 to {MAX_ROUND_POINTS:,} "
+                f"with at most {MAX_MULTIPLIER_DECIMAL_PLACES} digits after the decimal point",
+            )
+        peak = {base: int(base * maximum) for base in bases}
+        if max(peak.values()) > MAX_ROUND_POINTS:
+            raise InvalidScoringValue(
+                "maximum_score_multiplier", f"must keep each answer at or below {MAX_ROUND_POINTS:,} points"
+            )
+        # The browser receives an exact elapsed-time cutoff for each point drop.
+        if sum(peak[base] - base for base in bases) > MAX_PREVIEW_DROPS:
+            raise InvalidScoringValue(
+                "maximum_score_multiplier",
+                "is too high for the live score preview with these base points. "
+                "Lower the multiplier or base points.",
             )
 
     def base_score(self, choice: ScoringChoice) -> int:

@@ -1,8 +1,8 @@
-import { adminRequest } from "./admin-api.js?v=37";
-import { fact } from "./admin-catalog.js?v=37";
-import { showMessage } from "./admin-messages.js?v=37";
-import { downloadAllPlaylists, playlistExportWarnings, unsavedWarning } from "./admin-portable-playlists.js?v=37";
-import { byId, requireResponse, showAdminModal } from "./admin-ui.js?v=37";
+import { adminRequest } from "./admin-api.js?v=39";
+import { fact } from "./admin-catalog.js?v=39";
+import { showMessage } from "./admin-messages.js?v=39";
+import { downloadAllPlaylists, playlistExportWarnings, unsavedWarning } from "./admin-portable-playlists.js?v=39";
+import { byId, requireResponse, showAdminModal } from "./admin-ui.js?v=39";
 
 const idle = { state: "idle", operation_id: null, active: false };
 const number = new Intl.NumberFormat();
@@ -128,6 +128,7 @@ export function installMaintenance(catalog, catalogProblems, {
   const progressDialog = byId("maintenance-progress-dialog");
   const progressNotice = byId("maintenance-progress-notice");
   const outcomeDialog = byId("maintenance-results-dialog");
+  const settingsDialog = byId("playback-scoring-dialog");
   const cancel = byId("cancel-maintenance");
   let starting = false;
   let reviewing;
@@ -140,6 +141,7 @@ export function installMaintenance(catalog, catalogProblems, {
   let cancelError = "";
   let previousProgress;
   let outcomeNotice = false;
+  let deferredOutcome;
 
   function renderProgress(snapshot) {
     if (!progressDialog.open || snapshot.operation_id !== progressId) return;
@@ -178,6 +180,10 @@ export function installMaintenance(catalog, catalogProblems, {
   }
 
   function openOutcome(snapshot) {
+    if (settingsDialog.open) {
+      deferredOutcome = snapshot;
+      return;
+    }
     outcomeId = snapshot.operation_id;
     const success = snapshot.state === "succeeded";
     const rebuilt = snapshot.operation_type === "rebuild";
@@ -428,6 +434,13 @@ export function installMaintenance(catalog, catalogProblems, {
     if (viewProblems.disabled || !outcomeDialog.open) return;
     outcomeDialog.close();
     openProblems();
+  });
+
+  settingsDialog.addEventListener("close", () => {
+    if (deferredOutcome && deferredOutcome.operation_id === monitor.current.operation_id) {
+      openOutcome(deferredOutcome);
+    }
+    deferredOutcome = undefined;
   });
 
   viewResults.addEventListener("click", () => {

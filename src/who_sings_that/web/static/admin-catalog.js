@@ -1,9 +1,9 @@
-import { showMessage } from "./admin-messages.js?v=37";
-import { bindPreviewAction } from "./admin-preview.js?v=37";
-import { matchesResolvedStatus, resolvedSongStatus } from "./admin-resolved.js?v=37";
-import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=37";
-import { installSongTable, songLength, trackCells } from "./admin-song-table.js?v=37";
-import { byId, cell, compositionRequest, requireResponse, showAdminModal, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=37";
+import { showMessage } from "./admin-messages.js?v=39";
+import { bindPreviewAction } from "./admin-preview.js?v=39";
+import { matchesResolvedStatus, resolvedSongStatus } from "./admin-resolved.js?v=39";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=39";
+import { installSongTable, songLength, trackCells } from "./admin-song-table.js?v=39";
+import { byId, cell, compositionRequest, requireResponse, showAdminModal, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=39";
 
 const number = new Intl.NumberFormat();
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });

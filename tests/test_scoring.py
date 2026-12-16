@@ -221,3 +221,20 @@ def test_non_numeric_arguments_are_rejected(
 def test_invalid_scoring_choice_is_rejected() -> None:
     with pytest.raises(TypeError, match="choice must be a ScoringChoice"):
         calculate_points("artist", 30, 0.1, 0)  # type: ignore[arg-type]
+
+
+def test_fractional_configuration_keeps_exact_award_and_truncation():
+    rules = ScoringConfiguration(0, 11, 19, Decimal("2.125000000000000001"))
+    assert calculate_points(ScoringChoice.ARTIST, 30, Decimal(".1"), 8, rules) == 0
+    assert calculate_points(ScoringChoice.TITLE, 30, Decimal(".1"), 8, rules) == 21
+    assert calculate_points(ScoringChoice.BOTH, 30, Decimal(".1"), 8, rules) == 36
+    assert calculate_points(ScoringChoice.BOTH, 30, Decimal(".1"), 30, rules) == 19
+
+
+def test_multiplier_one_keeps_all_awards_constant():
+    rules = ScoringConfiguration(11, 0, 47, Decimal("1.0"))
+    for elapsed in (0, 3, 12, 30):
+        assert calculate_points(ScoringChoice.ARTIST, 30, Decimal(".1"), elapsed, rules) == 11
+        assert calculate_points(ScoringChoice.TITLE, 30, Decimal(".1"), elapsed, rules) == 0
+        assert calculate_points(ScoringChoice.BOTH, 30, Decimal(".1"), elapsed, rules) == 47
+    assert all(not choice["drop_times"] for choice in scoring_point_drops(30, Decimal(".1"), rules).values())

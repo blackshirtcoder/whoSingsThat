@@ -11,6 +11,7 @@ from test_database_fingerprint_migration import legacy_recording
 from test_database_history import (
     history_snapshot,
     migration_config,
+    save_legacy_history,
     upgrade_to_revision,
 )
 
@@ -20,8 +21,6 @@ from who_sings_that.database import (
     create_playlist,
     create_sqlite_engine,
     import_tracks,
-    save_completed_game_history,
-    upgrade_database,
 )
 from who_sings_that.database.catalog_problems import (
     add_problem,
@@ -85,7 +84,7 @@ def installation(tmp_path):
         save_remembered_playback_preferences(
             engine, GameSettings(40, 35, Decimal("12.25"))
         )
-        save_completed_game_history(engine, history_snapshot())
+        save_legacy_history(engine, history_snapshot())
         with Session(engine) as session, session.begin():
             session.add(
                 PlaylistInclusionRow(
@@ -238,7 +237,7 @@ def test_upgrade_downgrade_and_reupgrade_preserve_existing_data(installation):
     assert track.fingerprint
     assert original[2]["tracks"] == high_water
 
-    upgrade_database(path)
+    upgrade_to_revision(path, REVISION)
     assert_revision_and_integrity(engine, REVISION)
     assert_schema_matches_orm(engine)
     assert_initial_collection(engine)
@@ -268,7 +267,7 @@ def test_upgrade_downgrade_and_reupgrade_preserve_existing_data(installation):
         )
     assert existing_data(engine) == original
 
-    upgrade_database(path)
+    upgrade_to_revision(path, REVISION)
     assert_revision_and_integrity(engine, REVISION)
     assert_schema_matches_orm(engine)
     assert_initial_collection(engine)
@@ -283,7 +282,7 @@ def test_stamp_failure_rolls_back_schema_data_sequences_and_revision(
 ):
     path, engine, track, _ = installation
     if direction == "downgrade":
-        upgrade_database(path)
+        upgrade_to_revision(path, REVISION)
         with Session(engine) as session, session.begin():
             add_problem(
                 session,
@@ -306,7 +305,7 @@ def test_stamp_failure_rolls_back_schema_data_sequences_and_revision(
 
     with pytest.raises(IntegrityError, match="injected catalog problems stamp failure"):
         if direction == "upgrade":
-            upgrade_database(path)
+            upgrade_to_revision(path, REVISION)
         else:
             command.downgrade(migration_config(path), PREDECESSOR)
 

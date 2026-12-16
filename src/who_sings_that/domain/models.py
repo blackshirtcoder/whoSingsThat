@@ -510,6 +510,7 @@ class CompletedGameHistory:
     selected_playlists: tuple[SelectedPlaylistSnapshot, ...]
     songmaster_events: tuple[HistoricalSongmasterEvent, ...]
     deck_entries: tuple[HistoricalDeckEntry, ...]
+    scoring_configuration: ScoringConfiguration | None = None
 
 
 @dataclass(slots=True)

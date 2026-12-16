@@ -147,6 +147,7 @@ def test_rebuild_reservation_and_obsolete_edits(prior, monkeypatch):
         "expected_fingerprint": original["fingerprint"],
     }
     checkpoint = pause_progress(monkeypatch, ReconciliationPhase.DATABASE_UPDATE)
+    config_path = f"{ADMIN}/playback-scoring"
     reviewed = confirm(client)
     operation = read(start(client, reviewed), 202)["operation_id"]
     try:
@@ -154,6 +155,13 @@ def test_rebuild_reservation_and_obsolete_edits(prior, monkeypatch):
         state = status(client)
         assert state["progress"]["phase"] == "database_update"
         assert state["operation_type"] == "rebuild"
+        settings = read(client.get(config_path))
+        configuration = settings["values"] | {
+            "maximum_score_multiplier": "1.525", "playback_duration_seconds": "39",
+        }
+        assert read(client.put(config_path, json={
+            "fingerprint": settings["fingerprint"], "values": configuration,
+        })) == {"saved": True}
         error(client.post(cancel_path(operation)), 409, "maintenance_not_cancelable")
         error(start(client, reviewed), 409, "maintenance_active")
         error(client.post(f"{ADMIN}/maintenance/reconcile"), 409, "maintenance_active")
@@ -226,6 +234,7 @@ def test_rebuild_reservation_and_obsolete_edits(prior, monkeypatch):
     finally:
         checkpoint.release.set()
     assert wait_finished(client)["state"] == "succeeded"
+    assert read(client.get(config_path))["values"] == configuration
     error(
         client.put(f"{PLAYLISTS}/{playlist}", json=edit),
         404,

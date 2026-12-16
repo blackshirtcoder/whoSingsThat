@@ -175,6 +175,10 @@ class UnauthorizedGameSettingsError(GameEngineError):
 class InvalidGameSettingsError(GameEngineError, ValueError):
     """Raised when a settings proposal violates the documented constraints."""
 
+    def __init__(self, message: str, *, field: str | None = None) -> None:
+        super().__init__(message)
+        self.field = field
+
 
 class AudioCapabilityNotAllowedError(GameEngineError):
     """Raised when browser audio capability cannot be updated in this phase."""
@@ -367,7 +371,7 @@ class GameEngine:
 
     @property
     def scoring_configuration(self) -> ScoringConfiguration:
-        """Return the scoring rules loaded for this server run."""
+        """Return the scoring default rules for direct engine callers."""
 
         return self._scoring_configuration
 
@@ -391,6 +395,7 @@ class GameEngine:
         display_name: str,
         *,
         initial_settings: GameSettings | None = None,
+        scoring_configuration: ScoringConfiguration | None = None,
         initial_playlist: ResolvedPlaylist | None = None,
         audio_enabled: bool = False,
     ) -> GameSession:
@@ -418,7 +423,7 @@ class GameEngine:
         game = GameSession(
             game_session_id=self._game_id_factory(),
             created_at=created_at,
-            scoring_configuration=self.scoring_configuration,
+            scoring_configuration=scoring_configuration or self.scoring_configuration,
             settings=(
                 deepcopy(self._installation_defaults)
                 if initial_settings is None
@@ -791,32 +796,41 @@ class GameEngine:
         plateau = settings.speed_bonus_plateau_percent
         if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
             raise InvalidGameSettingsError(
-                "playback_offset_seconds must be a non-negative integer"
+                "Playback offset must be a whole number of seconds, zero or more.", field="playback_offset_seconds"
             )
-        if isinstance(duration, bool) or not isinstance(duration, int) or duration <= 0:
+        if isinstance(duration, bool) or not isinstance(duration, int):
             raise InvalidGameSettingsError(
-                "playback_duration_seconds must be a positive integer"
+                "Playback duration must be a whole number of seconds.", field="playback_duration_seconds"
+            )
+        if duration <= 0:
+            raise InvalidGameSettingsError(
+                "Playback duration must be greater than zero.", field="playback_duration_seconds"
             )
         # Browser projections and playback clocks represent seconds as doubles.
-        if max(offset, duration) > float_info.max:
-            raise InvalidGameSettingsError(
-                "playback offset and duration must be representable as finite numbers"
-            )
+        for value, field, label in (
+            (offset, "playback_offset_seconds", "Playback offset"),
+            (duration, "playback_duration_seconds", "Playback duration"),
+        ):
+            if value > float_info.max:
+                raise InvalidGameSettingsError(
+                    f"{label} is too large. Enter a smaller number of seconds.", field=field
+                )
         if isinstance(plateau, bool) or not isinstance(plateau, (int, float, Decimal)):
             raise InvalidGameSettingsError(
-                "speed_bonus_plateau_percent must be numeric"
+                "Enter a number for the speed bonus plateau.", field="speed_bonus_plateau_percent"
             )
         try:
             plateau_decimal = Decimal(str(plateau))
         except Exception as error:  # Decimal conversion is the validation boundary.
             raise InvalidGameSettingsError(
-                "speed_bonus_plateau_percent must be finite"
+                "Enter a number for the speed bonus plateau.", field="speed_bonus_plateau_percent"
             ) from error
         if not plateau_decimal.is_finite() or not Decimal(
             0
         ) <= plateau_decimal <= Decimal(100):
             raise InvalidGameSettingsError(
-                "speed_bonus_plateau_percent must be between 0 and 100 inclusive"
+                "Speed bonus plateau must be from 0 to 100 percent.",
+                field="speed_bonus_plateau_percent",
             )
         return GameSettings(
             playback_offset_seconds=offset,
@@ -3083,6 +3097,7 @@ class GameEngine:
             selected_playlists=game.selected_playlist_snapshots,
             songmaster_events=songmaster_events,
             deck_entries=tuple(deck_entries),
+            scoring_configuration=game.scoring_configuration,
         )
 
     @staticmethod

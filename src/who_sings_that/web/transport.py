@@ -56,6 +56,7 @@ from who_sings_that.application import (
 from who_sings_that.application.maintenance import CatalogMaintenanceActiveError
 from who_sings_that.application.messages import IdentifyPlayerRequest
 from who_sings_that.application.projections import MembershipSynchronization
+from who_sings_that.database.scoring_configuration import ScoringConfigurationError
 from who_sings_that.domain import (
     EligibilityWarning,
     GameFinalizationResult,
@@ -251,7 +252,7 @@ class TransportSession:
 class TransportConnections:
     """Minimal physical-socket map; gameplay membership stays in the controller."""
 
-    def __init__(self, idle_scoring: dict[str, Any]) -> None:
+    def __init__(self, idle_scoring: Callable[[], dict[str, Any] | None]) -> None:
         self._lock = asyncio.Lock()
         self._idle_scoring = idle_scoring
         self._sessions: dict[str, TransportSession] = {}
@@ -465,15 +466,21 @@ class WebSocketTransport:
     def __init__(self, controller: GameController, max_message_bytes: int) -> None:
         self._controller = controller
         self._max_message_bytes = max_message_bytes
-        playback = GameSettings()
-        idle_scoring = scoring_curve(
-            playback.playback_duration_seconds,
-            playback.speed_bonus_plateau_percent / 100,
-            controller.game_engine.scoring_configuration,
-        )
-        self.connections = TransportConnections(idle_scoring)
+        self.connections = TransportConnections(self._idle_scoring)
         self._controller.add_projection_listener(self._publish_projection_update)
         self._controller.add_audio_control_listener(self._publish_audio_control)
+
+    def _idle_scoring(self) -> dict[str, Any] | None:
+        try:
+            configuration = self._controller.read_scoring_configuration()
+        except ScoringConfigurationError:
+            return None
+        playback = GameSettings()
+        return scoring_curve(
+            playback.playback_duration_seconds,
+            playback.speed_bonus_plateau_percent / 100,
+            configuration,
+        )
 
     async def handle(self, websocket: WebSocket) -> None:
         connection_id = uuid4().hex
@@ -1003,7 +1010,7 @@ def _membership_result(
 
 def _game_discovery_message(
     update: AuthoritativeProjectionUpdate | None,
-    idle_scoring: dict[str, Any],
+    idle_scoring: Callable[[], dict[str, Any] | None],
 ) -> dict[str, Any]:
     public = None if update is None else update.public
     songmaster_name = None
@@ -1027,8 +1034,8 @@ def _game_discovery_message(
         "state": "no_game" if public is None else public.state.value,
         "songmaster_display_name": songmaster_name,
     }
-    if public is None:
-        payload["scoring"] = idle_scoring
+    if public is None and (scoring := idle_scoring()) is not None:
+        payload["scoring"] = scoring
     return {
         "version": PROTOCOL_VERSION,
         "request_id": None,
@@ -1159,6 +1166,7 @@ _ERROR_CODES_BY_CLASS: Final[dict[str, str]] = {
     "SelectedPlaylistIntegrityError": "playlist_integrity_error",
     "NoStructurallyEligibleTracksError": "no_eligible_tracks",
     "GameSuspendedForSongmasterRecoveryError": "game_suspended",
+    "ScoringConfigurationError": "scoring_configuration_invalid",
     "PlaybackPreferencesError": "playback_preferences_failed",
     "CompletedGameHistoryPersistenceError": "history_persistence_failed",
     "CompletedGameHistoryConflictError": "history_persistence_failed",
@@ -1182,6 +1190,10 @@ _PUBLIC_MESSAGES: Final[dict[str, str]] = {
     "playlist_integrity_error": "The selected playlist is unavailable because of a playlist integrity problem.",
     "no_eligible_tracks": "The selected playlist contains no usable tracks.",
     "game_suspended": "Gameplay is suspended during Songmaster recovery.",
+    "scoring_configuration_invalid": (
+        "Scoring configuration is missing, invalid, or unreadable. "
+        "Check Playback and Scoring in Administration before creating a game."
+    ),
     "playback_preferences_failed": "Playback preferences could not be read or saved.",
     "history_persistence_failed": "Completed game history could not be saved.",
     "server_shutting_down": "The server is shutting down.",

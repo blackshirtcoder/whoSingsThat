@@ -1,17 +1,18 @@
-import { adminRequest } from "./admin-api.js?v=37";
-import { installCatalogProblems } from "./admin-catalog-problems.js?v=37";
-import { installCatalog, installDetails } from "./admin-catalog.js?v=37";
-import { installMaintenance } from "./admin-maintenance.js?v=37";
-import { installMutations } from "./admin-mutations.js?v=37";
-import { installPortablePlaylists } from "./admin-portable-playlists.js?v=37";
-import { SongSelection } from "./admin-song-query.js?v=37";
-import { showMessage } from "./admin-messages.js?v=37";
+import { adminRequest } from "./admin-api.js?v=39";
+import { installCatalogProblems } from "./admin-catalog-problems.js?v=39";
+import { installCatalog, installDetails } from "./admin-catalog.js?v=39";
+import { installPlaybackScoring } from "./admin-playback-scoring.js?v=39";
+import { installMaintenance } from "./admin-maintenance.js?v=39";
+import { installMutations } from "./admin-mutations.js?v=39";
+import { installPortablePlaylists } from "./admin-portable-playlists.js?v=39";
+import { SongSelection } from "./admin-song-query.js?v=39";
+import { showMessage } from "./admin-messages.js?v=39";
 
-import { installResolvedViewer } from "./admin-resolved.js?v=37";
-import { installPlaylistEditor } from "./admin-editor.js?v=37";
+import { installResolvedViewer } from "./admin-resolved.js?v=39";
+import { installPlaylistEditor } from "./admin-editor.js?v=39";
 import {
   bindMultiSelection, byId, cell, count, playlistPath, readCompositionResolution, readPlaylists, requireResponse, showAdminModal, validPlaylist,
-} from "./admin-ui.js?v=37";
+} from "./admin-ui.js?v=39";
 
 const listing = byId("listing");
 const playlistCount = byId("playlist-count");
@@ -357,6 +358,7 @@ for (const entry of workspaces) {
   });
 }
 switchWorkspace(workspaces.find(({ panel }) => location.hash === `#${panel.id}`) ?? active);
+installPlaybackScoring();
 installMaintenance(catalog, problems, {
   openProblems() {
     switchWorkspace(workspaces[2], true);

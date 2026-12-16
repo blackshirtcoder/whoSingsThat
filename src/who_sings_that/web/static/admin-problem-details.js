@@ -1,6 +1,6 @@
-import { copyable, fact } from "./admin-catalog.js?v=37";
-import { naturalSongOrder } from "./admin-song-query.js?v=37";
-import { cell } from "./admin-ui.js?v=37";
+import { copyable, fact } from "./admin-catalog.js?v=39";
+import { naturalSongOrder } from "./admin-song-query.js?v=39";
+import { cell } from "./admin-ui.js?v=39";
 
 const explanations = {
   missing_recording: "Reconciliation could not find the file at its expected path.",

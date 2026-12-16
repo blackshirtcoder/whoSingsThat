@@ -265,12 +265,15 @@ class ErrorDetail(BaseModel):
             "invalid_portable_playlists",
             "playlist_import_stale",
             "unsaved_playlist_changes",
+            "playback_scoring_conflict",
+            "invalid_playback_scoring",
             "internal_error",
         ]
         | MaintenanceRejection
     )
     message: str
     issues: tuple[RequestIssue, ...] | None = None
+    field_errors: dict[str, str] | None = None
     playlist_id: str | None = None
     track_ids: tuple[int, ...] | None = None
     cycle: tuple[str, ...] | None = None

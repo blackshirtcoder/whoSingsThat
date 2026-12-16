@@ -297,6 +297,10 @@ class CompletedGameRow(Base):
     playback_offset_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
     playback_duration_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
     speed_bonus_plateau_percent: Mapped[str] = mapped_column(Text, nullable=False)
+    artist_base_score: Mapped[int | None] = mapped_column(Integer)
+    title_base_score: Mapped[int | None] = mapped_column(Integer)
+    both_base_score: Mapped[int | None] = mapped_column(Integer)
+    maximum_score_multiplier: Mapped[str | None] = mapped_column(Text)
     history_hash: Mapped[str] = mapped_column(String(64), nullable=False)
 
 

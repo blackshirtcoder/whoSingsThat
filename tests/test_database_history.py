@@ -3,6 +3,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import UUID
 
 import pytest
@@ -272,6 +273,46 @@ def history_snapshot(
     )
 
 
+def save_legacy_history(engine: Engine, history: CompletedGameHistory) -> None:
+    """Seed an older schema with the columns common to both archive layouts."""
+    with TemporaryDirectory(prefix="wst-legacy-history-") as root:
+        current_path = Path(root) / "history.sqlite3"
+        upgrade_database(current_path)
+        current = create_sqlite_engine(current_path)
+        try:
+            save_completed_game_history(current, history)
+            with current.connect() as source, engine.begin() as target:
+                tables = (
+                    "completed_games",
+                    "completed_game_participants",
+                    "completed_game_playlists",
+                    "completed_game_songmaster_events",
+                    "completed_game_deck_entries",
+                )
+                for table in tables:
+                    columns = ", ".join(
+                        column["name"] for column in inspect(target).get_columns(table)
+                    )
+                    rows = source.exec_driver_sql(f"SELECT {columns} FROM {table}").all()
+                    if rows:
+                        placeholders = ", ".join(["?"] * len(rows[0]))
+                        target.exec_driver_sql(
+                            f"INSERT INTO {table} ({columns}) VALUES ({placeholders})",
+                            [tuple(row) for row in rows],
+                        )
+        finally:
+            current.dispose()
+
+
+def read_legacy_history_rows(engine: Engine) -> dict[str, list]:
+    with engine.connect() as connection:
+        return {
+            table: connection.exec_driver_sql(f"SELECT * FROM {table} ORDER BY rowid").all()
+            for table in inspect(connection).get_table_names()
+            if table.startswith("completed_game")
+        }
+
+
 def test_save_list_reload_and_idempotent_retry_are_durable(tmp_path: Path) -> None:
     database_path = tmp_path / "history.sqlite3"
     upgrade_database(database_path)
@@ -486,7 +527,7 @@ def test_scoring_migration_preserves_existing_installation(tmp_path: Path) -> No
         add_tracks_to_playlist(engine, playlist.playlist_id, [tracks[0].track_id])
         save_remembered_playback_preferences(engine, playback)
         factory = load_playback_preferences(engine, "factory")
-        save_completed_game_history(engine, existing)
+        save_legacy_history(engine, existing)
 
         upgrade_database(database_path)
 
@@ -546,7 +587,8 @@ def test_playlist_inclusion_migration_preserves_installation(tmp_path: Path) -> 
                 *base.deck_entries[1:],
             ),
         )
-        save_completed_game_history(engine, existing)
+        save_legacy_history(engine, existing)
+        historical_rows = read_legacy_history_rows(engine)
         original_tables = set(inspect(engine).get_table_names())
 
         upgrade_to_revision(database_path, "0010_track_fingerprints")
@@ -567,7 +609,7 @@ def test_playlist_inclusion_migration_preserves_installation(tmp_path: Path) -> 
         assert load_playback_preferences(engine, "remembered") == playback
         assert load_playback_preferences(engine, "factory") == factory
         assert load_scoring_configuration(engine) == scoring_configuration
-        assert get_completed_game_history(engine, existing.game_session_id) == existing
+        assert read_legacy_history_rows(engine) == historical_rows
         with Session(engine) as session:
             remembered = session.get(PlaybackPreferenceRow, "remembered")
             assert remembered is not None and remembered.playlist_id == child.playlist_id
@@ -581,7 +623,7 @@ def test_playlist_inclusion_migration_preserves_installation(tmp_path: Path) -> 
                 "SELECT track_id FROM playlist_tracks WHERE playlist_id = ?",
                 (child.playlist_id,),
             ).all() == [(tracks[0].track_id,)]
-        assert get_completed_game_history(engine, existing.game_session_id) == existing
+        assert read_legacy_history_rows(engine) == historical_rows
         upgrade_to_revision(database_path, "0010_track_fingerprints")
         assert get_playlist_children(engine, parent.playlist_id) == ()
     finally:
@@ -650,7 +692,7 @@ def test_track_enabled_migration_preserves_installation_and_rederives_flag_on_do
             selected_playlists=(SelectedPlaylistSnapshot(root.playlist_id, root.name, root.created_at, 2),),
             deck_entries=(replace(base.deck_entries[0], track_id=vetoed.track_id), *base.deck_entries[1:]),
         )
-        save_completed_game_history(engine, history)
+        save_legacy_history(engine, history)
         with engine.begin() as connection:
             # The healthy member is manually vetoed. The unhealthy member is
             # deliberately set true so downgrade must derive both values.
@@ -697,7 +739,6 @@ def test_track_enabled_migration_preserves_installation_and_rederives_flag_on_do
             assert "enabled" not in {column["name"] for column in inspect(engine).get_columns("tracks")}
             assert retained_data() == retained
             assert resolve_playlist(engine, root.playlist_id) == original_resolution
-            assert get_completed_game_history(engine, history.game_session_id) == history
             with engine.connect() as connection:
                 assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar_one() == 1
                 assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
@@ -785,7 +826,7 @@ def test_unstarted_history_migration_preserves_existing_archive(tmp_path: Path) 
     upgrade_to_revision(database_path, "0004_playback_preferences")
     old = create_sqlite_engine(database_path)
     existing = history_snapshot()
-    save_completed_game_history(old, existing)
+    save_legacy_history(old, existing)
     old.dispose()
 
     upgrade_database(database_path)
@@ -804,3 +845,37 @@ def test_unstarted_history_migration_preserves_existing_archive(tmp_path: Path) 
     assert get_completed_game_history(upgraded, unstarted.game_session_id) == unstarted
     assert len(list_completed_games(upgraded)) == 2
     upgraded.dispose()
+
+
+def test_scoring_snapshots_upgrade_keeps_legacy_archive_and_preferences(tmp_path: Path) -> None:
+    path = tmp_path / "from-0011.sqlite3"
+    upgrade_to_revision(path, "0011_catalog_problems")
+    database = create_sqlite_engine(path)
+    try:
+        legacy = history_snapshot()
+        save_legacy_history(database, legacy)
+        with database.begin() as connection:
+            connection.exec_driver_sql("""
+                UPDATE playback_preferences SET playback_offset_seconds = '7',
+                playback_duration_seconds = '23', speed_bonus_plateau_percent = '5.9'
+                WHERE kind = 'factory'
+            """)
+            connection.exec_driver_sql("""
+                UPDATE scoring_configuration SET title_base_score = '42' WHERE id = 1
+            """)
+        save_remembered_playback_preferences(database, GameSettings(41, 21, Decimal("22.5")))
+
+        upgrade_database(path)
+        assert get_completed_game_history(database, legacy.game_session_id) == legacy
+        assert not save_completed_game_history(database, legacy)
+        assert load_playback_preferences(database, "factory") == GameSettings(7, 23, Decimal("5.9"))
+        assert load_playback_preferences(database, "remembered") == GameSettings(41, 21, Decimal("22.5"))
+        assert load_scoring_configuration(database).title_base_score == 42
+        with database.connect() as connection:
+            assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
+            assert connection.exec_driver_sql("""
+                SELECT artist_base_score, title_base_score, both_base_score, maximum_score_multiplier
+                FROM completed_games
+            """).one() == (None, None, None, None)
+    finally:
+        database.dispose()

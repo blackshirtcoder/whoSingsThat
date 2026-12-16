@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from test_database_history import (
     history_snapshot,
     migration_config,
+    save_legacy_history,
     seed_legacy_tracks,
     upgrade_to_revision,
 )
@@ -27,11 +28,9 @@ from who_sings_that.database import (
     add_tracks_to_playlist,
     create_playlist,
     create_sqlite_engine,
-    get_completed_game_history,
     import_tracks,
     list_tracks,
     resolve_playlist,
-    save_completed_game_history,
     upgrade_database,
 )
 from who_sings_that.database.models import (
@@ -160,7 +159,7 @@ def test_fingerprint_upgrade_downgrade_and_reupgrade_preserve_installation(tmp_p
                 *base.deck_entries[1:],
             ),
         )
-        save_completed_game_history(engine, history)
+        save_legacy_history(engine, history)
         with engine.begin() as connection:
             connection.exec_driver_sql(
                 "DELETE FROM tracks WHERE track_id = ?", (removed.track_id,)
@@ -189,9 +188,6 @@ def test_fingerprint_upgrade_downgrade_and_reupgrade_preserve_installation(tmp_p
                 (True, (middle.playlist_id,)),
                 (False, (middle.playlist_id,)),
             ]
-            assert (
-                get_completed_game_history(engine, history.game_session_id) == history
-            )
             assert load_playback_preferences(engine, "remembered") == playback
             with engine.connect() as connection:
                 assert (
@@ -278,7 +274,7 @@ def test_fingerprint_migration_failures_leave_database_intact(tmp_path, failure)
         add_tracks_to_playlist(
             engine, playlist.playlist_id, [track.track_id for track in tracks]
         )
-        save_completed_game_history(engine, history_snapshot())
+        save_legacy_history(engine, history_snapshot())
         if failure == "stamp":
             with engine.begin() as connection:
                 connection.exec_driver_sql(

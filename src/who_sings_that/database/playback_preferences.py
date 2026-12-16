@@ -21,6 +21,38 @@ class PlaybackPreferencesError(RuntimeError):
     """An operational failure reading or writing playback preferences."""
 
 
+PLAYBACK_FIELDS = (
+    "playback_offset_seconds", "playback_duration_seconds", "speed_bonus_plateau_percent"
+)
+
+
+def parse_playback_preferences(values: dict[str, str]) -> GameSettings:
+    seconds = []
+    for field, label in zip(PLAYBACK_FIELDS[:2], ("Playback offset", "Playback duration"), strict=True):
+        value = values[field]
+        if isinstance(value, str) and re.fullmatch(r"[0-9]+", value.strip()):
+            try:
+                seconds.append(int(value.strip().lstrip("0") or "0"))
+                continue
+            except ValueError:
+                pass
+        raise InvalidGameSettingsError(f"{label} must be a whole number of seconds.", field=field)
+
+    field = PLAYBACK_FIELDS[2]
+    value = values[field]
+    if not isinstance(value, str) or not re.fullmatch(
+        r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", value.strip()
+    ):
+        raise InvalidGameSettingsError("Enter a number from 0 to 100 for the speed bonus plateau.", field=field)
+    try:
+        plateau = Decimal(value.strip())
+    except InvalidOperation as error:
+        raise InvalidGameSettingsError(
+            "Enter a number from 0 to 100 for the speed bonus plateau.", field=field
+        ) from error
+    return GameEngine.validate_game_settings(GameSettings(*seconds, plateau))
+
+
 def load_playback_preferences(
     engine: Engine, kind: Literal["remembered", "factory"]
 ) -> GameSettings:
@@ -28,14 +60,9 @@ def load_playback_preferences(
         with Session(engine) as session:
             row = session.get(PlaybackPreferenceRow, kind)
             if row is not None:
-                offset = row.playback_offset_seconds.strip()
-                duration = row.playback_duration_seconds.strip()
-                if re.fullmatch(r"[0-9]+", offset) and re.fullmatch(r"[0-9]+", duration):
-                    return GameEngine.validate_game_settings(
-                        GameSettings(
-                            int(offset), int(duration), Decimal(row.speed_bonus_plateau_percent)
-                        )
-                    )
+                return parse_playback_preferences(
+                    {field: getattr(row, field) for field in PLAYBACK_FIELDS}
+                )
     except (InvalidGameSettingsError, InvalidOperation, TypeError, ValueError):
         pass
     except SQLAlchemyError as error:
@@ -48,11 +75,7 @@ def load_playback_preferences(
 
 
 def save_remembered_playback_preferences(engine: Engine, settings: GameSettings) -> None:
-    values = {
-        "playback_offset_seconds": str(settings.playback_offset_seconds),
-        "playback_duration_seconds": str(settings.playback_duration_seconds),
-        "speed_bonus_plateau_percent": str(settings.speed_bonus_plateau_percent),
-    }
+    values = {field: str(getattr(settings, field)) for field in PLAYBACK_FIELDS}
     try:
         with Session(engine) as session, session.begin():
             session.execute(

@@ -29,6 +29,10 @@ from who_sings_that.database import (
     get_completed_game_history,
     upgrade_database,
 )
+from who_sings_that.database.playback_scoring import (
+    read_playback_scoring,
+    save_playback_scoring,
+)
 from who_sings_that.database.scoring_configuration import load_scoring_configuration
 from who_sings_that.domain import (
     GameEngine,
@@ -401,12 +405,15 @@ async def test_one_song_controller_cycle_corrects_then_explicitly_finalizes(
         assert artist_preview["initial_points"] == 22
         assert 22 - bisect_right(artist_preview["drop_times"], 8) == 19
 
-        # An out-of-band edit while playing must have no effect in this server run.
-        with database.begin() as connection:
-            connection.execute(text("""
-                UPDATE scoring_configuration SET artist_base_score = '7',
-                    title_base_score = '13', both_base_score = '65', maximum_score_multiplier = '4.25'
-            """))
+        # Save both sections while the round is playing.
+        original = read_playback_scoring(database)
+        assert save_playback_scoring(database, original.fingerprint, original.values | {
+            "playback_duration_seconds": "10", "artist_base_score": "7",
+            "title_base_score": "13", "both_base_score": "65",
+            "maximum_score_multiplier": "4.25",
+        }) == {}
+        assert game.settings.playback_duration_seconds == 30
+        assert game.scoring_configuration == rules
 
     monotonic_clock.value = active_round.playback_started_monotonic + 8
     await controller.submit_request(
@@ -501,12 +508,13 @@ async def test_one_song_controller_cycle_corrects_then_explicitly_finalizes(
         archive = get_completed_game_history(database, GAME_ID)
         assert archive.deck_entries[0].scoring_multiplier == Decimal(2) - Decimal(5) / 27
         assert archive.deck_entries[0].base_score == 43
+        assert archive.scoring_configuration == rules
         assert archive.deck_entries[0].awarded_points == 78
         await controller.submit_request(CloseGameRequest(GAME_ID, "songmaster-token"))
         later_game = await controller.submit_request(
             CreateGameRequest("later-token", "Later", "later-connection")
         )
-        assert later_game.scoring_configuration == rules
+        assert later_game.scoring_configuration == ScoringConfiguration(7, 13, 65, Decimal("4.25"))
     await controller.stop()
 
     if custom_scoring:

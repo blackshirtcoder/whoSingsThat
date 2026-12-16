@@ -28,6 +28,7 @@ from who_sings_that.domain import (
     SelectedPlaylistSnapshot,
     SongmasterEventReason,
 )
+from who_sings_that.domain.scoring import ScoringConfiguration
 
 from .models import (
     CompletedGameDeckEntryRow,
@@ -88,6 +89,7 @@ def save_completed_game_history(
                     f"completed game {game_id} already has different history"
                 )
 
+            scoring = history.scoring_configuration
             session.add(
                 CompletedGameRow(
                     game_id=game_id,
@@ -101,6 +103,12 @@ def save_completed_game_history(
                         history.speed_bonus_plateau_percent
                     ),
                     history_hash=history_hash,
+                    artist_base_score=None if scoring is None else scoring.artist_base_score,
+                    title_base_score=None if scoring is None else scoring.title_base_score,
+                    both_base_score=None if scoring is None else scoring.both_base_score,
+                    maximum_score_multiplier=(
+                        None if scoring is None else str(scoring.maximum_score_multiplier)
+                    ),
                 )
             )
             session.flush()
@@ -232,6 +240,14 @@ def get_completed_game_history(
             speed_bonus_plateau_percent=Decimal(
                 root.speed_bonus_plateau_percent
             ),
+            scoring_configuration=(
+                None if root.maximum_score_multiplier is None else ScoringConfiguration(
+                    root.artist_base_score,
+                    root.title_base_score,
+                    root.both_base_score,
+                    Decimal(root.maximum_score_multiplier),
+                )
+            ),
             participants=tuple(
                 HistoricalParticipant(
                     participant_id=row.participant_id,
@@ -360,8 +376,12 @@ def _history_deck_entry_from_row(
 
 
 def _history_hash(history: CompletedGameHistory) -> str:
+    values = _canonical_value(history)
+    if history.scoring_configuration is None:
+        # Preserve idempotency for archives written before scoring snapshots.
+        del values["scoring_configuration"]
     payload = json.dumps(
-        _canonical_value(history),
+        values,
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
