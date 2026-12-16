@@ -1,4 +1,4 @@
-import { adminRequest, AdminApiError } from "./admin-api.js?v=39";
+import { adminRequest, AdminApiError } from "./admin-api.js?v=41";
 
 export const byId = (id) => document.getElementById(id);
 export const count = (value) => Number.isInteger(value) && value >= 0;
@@ -72,7 +72,7 @@ export async function readPlaylists() {
 export function bindRowSelection(body, select) {
   body.addEventListener("click", (event) => {
     const row = event.target.closest("tr");
-    if (row?.parentElement === body) select(row);
+    if (row?.parentElement === body) select(row, event);
   });
   body.addEventListener("keydown", (event) => {
     const row = event.target;
@@ -87,7 +87,7 @@ export function bindRowSelection(body, select) {
       default: return;
     }
     event.preventDefault();
-    if (next) select(next);
+    if (next) select(next, event);
   });
 }
 

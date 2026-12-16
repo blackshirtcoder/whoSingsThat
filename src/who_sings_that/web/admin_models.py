@@ -267,6 +267,7 @@ class ErrorDetail(BaseModel):
             "unsaved_playlist_changes",
             "playback_scoring_conflict",
             "invalid_playback_scoring",
+            "archived_game_not_found",
             "internal_error",
         ]
         | MaintenanceRejection

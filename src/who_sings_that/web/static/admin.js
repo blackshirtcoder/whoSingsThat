@@ -1,18 +1,19 @@
-import { adminRequest } from "./admin-api.js?v=39";
-import { installCatalogProblems } from "./admin-catalog-problems.js?v=39";
-import { installCatalog, installDetails } from "./admin-catalog.js?v=39";
-import { installPlaybackScoring } from "./admin-playback-scoring.js?v=39";
-import { installMaintenance } from "./admin-maintenance.js?v=39";
-import { installMutations } from "./admin-mutations.js?v=39";
-import { installPortablePlaylists } from "./admin-portable-playlists.js?v=39";
-import { SongSelection } from "./admin-song-query.js?v=39";
-import { showMessage } from "./admin-messages.js?v=39";
+import { adminRequest } from "./admin-api.js?v=41";
+import { installCatalogProblems } from "./admin-catalog-problems.js?v=41";
+import { installCatalog, installDetails } from "./admin-catalog.js?v=41";
+import { installGameHistory } from "./admin-history.js?v=41";
+import { installPlaybackScoring } from "./admin-playback-scoring.js?v=41";
+import { installMaintenance } from "./admin-maintenance.js?v=41";
+import { installMutations } from "./admin-mutations.js?v=41";
+import { installPortablePlaylists } from "./admin-portable-playlists.js?v=41";
+import { SongSelection } from "./admin-song-query.js?v=41";
+import { showMessage } from "./admin-messages.js?v=41";
 
-import { installResolvedViewer } from "./admin-resolved.js?v=39";
-import { installPlaylistEditor } from "./admin-editor.js?v=39";
+import { installResolvedViewer } from "./admin-resolved.js?v=41";
+import { installPlaylistEditor } from "./admin-editor.js?v=41";
 import {
   bindMultiSelection, byId, cell, count, playlistPath, readCompositionResolution, readPlaylists, requireResponse, showAdminModal, validPlaylist,
-} from "./admin-ui.js?v=39";
+} from "./admin-ui.js?v=41";
 
 const listing = byId("listing");
 const playlistCount = byId("playlist-count");
@@ -331,10 +332,12 @@ portable = installPortablePlaylists({
   },
 });
 portable.updateActions();
+const history = installGameHistory();
 const workspaces = [
   { tab: byId("playlists-tab"), panel: byId("playlist-workspace") },
   { tab: byId("catalog-tab"), panel: byId("catalog-workspace"), workspace: catalog },
   { tab: byId("problems-tab"), panel: byId("problems-workspace"), workspace: problems },
+  { tab: byId("game-history-tab"), panel: byId("game-history-workspace"), workspace: history },
 ];
 let active = workspaces[0];
 
@@ -360,6 +363,7 @@ for (const entry of workspaces) {
 switchWorkspace(workspaces.find(({ panel }) => location.hash === `#${panel.id}`) ?? active);
 installPlaybackScoring();
 installMaintenance(catalog, problems, {
+  isHistoryVisible: () => active.workspace === history,
   openProblems() {
     switchWorkspace(workspaces[2], true);
     byId("problems-heading").focus();
@@ -398,6 +402,6 @@ installMaintenance(catalog, problems, {
     renderListing();
     if (active === workspaces[0]) void refreshPlaylists();
     else updateActions();
-    window.scrollTo(0, 0);
+    if (active.workspace !== history) window.scrollTo(0, 0);
   },
 });

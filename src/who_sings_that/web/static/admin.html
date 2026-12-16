@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Who Sings That? — Administration</title>
     <link rel="icon" href="/favicon.ico">
-    <link rel="stylesheet" href="/static/admin.css?v=39">
-    <script type="module" src="/static/admin.js?v=39"></script>
+    <link rel="stylesheet" href="/static/admin.css?v=41">
+    <script type="module" src="/static/admin.js?v=41"></script>
   </head>
   <body>
     <header class="admin-header">
@@ -15,6 +15,7 @@
         <a id="playlists-tab" href="/admin" aria-current="page">Playlists</a>
         <a id="catalog-tab" href="#catalog-workspace">Catalog Songs</a>
         <a id="problems-tab" href="#problems-workspace">Catalog Problems</a>
+        <a id="game-history-tab" href="#game-history-workspace">Game History</a>
         <button id="open-playback-scoring" type="button" aria-haspopup="dialog">Playback and Scoring</button>
       </nav>
     </header>
@@ -406,6 +407,35 @@
           </section>
         </div>
       </section>
+
+      <section id="game-history-workspace" aria-labelledby="game-history-heading" hidden>
+        <div class="toolbar">
+          <h2 id="game-history-heading">Game History</h2>
+          <div class="actions">
+            <button id="game-history-details" type="button" aria-haspopup="dialog" disabled>Game Details…</button>
+            <button id="game-history-refresh" type="button">Refresh</button>
+          </div>
+        </div>
+        <div class="history-filters">
+          <div>
+            <label for="game-history-playlist">Playlist</label>
+            <input id="game-history-playlist" type="search" autocomplete="off">
+          </div>
+          <div>
+            <label for="game-history-player">Player</label>
+            <input id="game-history-player" type="search" autocomplete="off">
+          </div>
+          <button id="game-history-clear" type="button">Clear Filters</button>
+        </div>
+        <p id="game-history-status" class="admin-message" role="status"></p>
+        <p id="game-history-count" class="history-count muted" role="status"></p>
+        <div id="game-history-table" class="history-table table-scroll" hidden>
+          <table class="selectable-table" role="grid" aria-labelledby="game-history-heading">
+            <thead><tr></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
     </main>
 
     <template id="shared-song-search-help">
@@ -516,6 +546,109 @@
           <div class="table-scroll member-scroll" id="resolved-songs"></div>
         </div>
       </div>
+    </dialog>
+
+
+    <dialog id="game-history-dialog" class="catalog-dialog history-facts-dialog" aria-labelledby="game-history-dialog-heading">
+      <header class="dialog-heading"><h2 id="game-history-dialog-heading">Game Details</h2></header>
+      <div class="dialog-body">
+        <p id="game-history-dialog-status" class="admin-message" role="status"></p>
+        <div id="game-history-dialog-content" hidden>
+          <section aria-labelledby="game-history-info-heading">
+            <h3 id="game-history-info-heading" class="catalog-section-heading panel-title">Game Information</h3>
+            <dl id="game-history-info" class="catalog-facts"></dl>
+          </section>
+          <section aria-labelledby="game-history-standings-heading">
+            <h3 id="game-history-standings-heading" class="catalog-section-heading panel-title">Final Standings</h3>
+            <div class="table-scroll">
+              <table aria-labelledby="game-history-standings-heading">
+                <thead><tr><th scope="col" class="number">Place</th><th scope="col">Player</th><th scope="col" class="number">Final score</th></tr></thead>
+                <tbody id="game-history-standings"></tbody>
+              </table>
+            </div>
+          </section>
+          <section aria-labelledby="game-history-scoring-heading">
+            <h3 id="game-history-scoring-heading" class="catalog-section-heading panel-title">Scoring Configuration</h3>
+            <dl id="game-history-scoring" class="catalog-facts"></dl>
+          </section>
+        </div>
+      </div>
+      <footer class="dialog-actions">
+        <button id="round-history-open" type="button" aria-haspopup="dialog" disabled>Round Details…</button>
+        <button type="button" data-history-close autofocus>Close</button>
+      </footer>
+    </dialog>
+
+    <dialog id="round-history-dialog" class="catalog-dialog" aria-labelledby="round-history-heading">
+      <header class="dialog-heading"><h2 id="round-history-heading">Round Details</h2></header>
+      <div class="dialog-body">
+        <div class="history-filters">
+          <div>
+            <label for="round-history-artist">Artist</label>
+            <input id="round-history-artist" type="search" autocomplete="off" aria-describedby="round-history-filter-errors" autofocus>
+          </div>
+          <div>
+            <label for="round-history-title">Title</label>
+            <input id="round-history-title" type="search" autocomplete="off" aria-describedby="round-history-filter-errors">
+          </div>
+          <div>
+            <label for="round-history-player">Player</label>
+            <input id="round-history-player" type="search" autocomplete="off">
+          </div>
+          <div>
+            <label for="round-history-result">Result</label>
+            <select id="round-history-result">
+              <option value="">All results</option>
+              <option value="both">Both</option>
+              <option value="artist">Artist</option>
+              <option value="title">Title</option>
+              <option value="incorrect">Incorrect</option>
+              <option value="no-buzz">No buzz</option>
+              <option value="skipped">Skipped</option>
+              <option value="voided">Voided</option>
+            </select>
+          </div>
+          <button id="round-history-clear" type="button">Clear Filters</button>
+        </div>
+        <details id="round-history-search-help">
+          <summary>Search help</summary>
+          <div class="search-help-content"></div>
+        </details>
+        <p id="round-history-filter-errors" class="admin-message" role="status"></p>
+        <p id="round-history-status" class="admin-message" role="status"></p>
+        <p id="round-history-count" class="history-count muted" role="status"></p>
+        <div id="round-history-table" class="history-table table-scroll" hidden>
+          <table class="selectable-table" role="grid" aria-labelledby="round-history-heading">
+            <thead><tr></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+      <footer class="dialog-actions">
+        <button id="round-history-information" type="button" aria-haspopup="dialog" disabled>Round Information…</button>
+        <button type="button" data-history-close>Close</button>
+      </footer>
+    </dialog>
+
+    <dialog id="round-information-dialog" class="catalog-dialog history-facts-dialog" aria-labelledby="round-information-heading">
+      <header class="dialog-heading"><h2 id="round-information-heading">Round Information</h2></header>
+      <div class="dialog-body">
+        <section aria-labelledby="round-song-heading">
+          <h3 id="round-song-heading" class="catalog-section-heading panel-title">Song Information</h3>
+          <dl id="round-song-facts" class="catalog-facts"></dl>
+        </section>
+        <section aria-labelledby="round-playback-heading">
+          <h3 id="round-playback-heading" class="catalog-section-heading panel-title">Playback Settings</h3>
+          <dl id="round-playback-facts" class="catalog-facts"></dl>
+        </section>
+        <section aria-labelledby="round-outcome-heading">
+          <h3 id="round-outcome-heading" class="catalog-section-heading panel-title">Round Outcome</h3>
+          <dl id="round-outcome-facts" class="catalog-facts"></dl>
+        </section>
+      </div>
+      <footer class="dialog-actions">
+        <button type="button" data-history-close autofocus>Close</button>
+      </footer>
     </dialog>
 
     <dialog id="playback-scoring-dialog" class="catalog-dialog" aria-labelledby="playback-scoring-heading">

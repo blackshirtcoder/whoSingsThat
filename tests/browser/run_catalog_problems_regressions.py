@@ -46,6 +46,7 @@ def exercise(page: Page, url: str, music: Path) -> None:
             "Playlists",
             "Catalog Songs",
             "Catalog Problems",
+            "Game History",
         ]
     )
     problems_tab.click()

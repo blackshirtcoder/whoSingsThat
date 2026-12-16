@@ -8885,3 +8885,211 @@ plain-language messages for zero and fractional durations.
 The acceptance server initially displayed the old zero-duration message.
 Restarting it loaded the updated Python validation code and resolved the
 discrepancy. Owner confirmation completes acceptance of Decisions 95–103.
+
+## 66. Game History Administration
+
+Game History Administration (Decisions 104–112) is complete and closed
+with administrative assets **v41** and Alembic revision
+`0012_scoring_snapshots`. Automated functional verification and owner
+visual acceptance are complete. No outstanding defects remain.
+
+### 66.1 Decisions 104–112
+
+| Decision | Implemented behavior |
+| --- | --- |
+| 104 · Navigation | Game History opens Game Details. Its Round Details action opens the selected game's encountered deck entries. Round Information opens from their listing. Both listings support single selection, a dedicated action, and double-click. |
+| 105 · Workspace | Date played is the local start time. Players is the archived participant count, and Rounds counts completed rounds. For started games, Winner(s) includes every participant tied for the highest final score. Unstarted games show an em dash for Winner(s) and Winning score. All six columns sort. The default is descending start time, with unstarted games at the end. Playlist and Player filters search archived names, including players who scored zero. |
+| 106 · Game Details | Game Information, Final Standings, and Scoring Configuration display archived timestamps, playlist names, counts, completion reason, competition ranks, final scores, and game-level scoring. |
+| 107 · Round Details | The table starts in original deck order. All six columns sort. Artist and Title support the shared Boolean search syntax. Player searches the accepted buzz participant, and Result filters the archived outcome. The summary counts completed rounds, skipped songs, and voided rounds separately. |
+| 108 · Encountered entries | Completed, skipped, and voided entries share one table. Skip reasons appear when recorded. Skipped and voided entries use muted text and an em dash for points. Completed no-buzz and incorrect rounds show the archived zero. Unused positions are excluded. The Deck Position heading is left-aligned on two lines, the other headings are vertically centered, and the deck position values are right-aligned. |
+| 109 · Round Information | Song metadata, playback settings, buzz details, final points, and skip or void reasons appear where applicable. Seconds, percent, and multipliers have explicit units. Dialogs use footer Close, Escape, and the existing modal focus handling. |
+| 110 · Archive integrity | The administration routes use GET and expose no editing, deletion, expiry, or reset actions. |
+| 111 · Refresh and availability | History loads on entry and on demand. Refresh keeps filters and sorting, clears selection, and returns the table to the top. Navigation within Administration keeps filter, sort, selection, and scroll state and loads any newly committed games. Rebuild leaves that state intact. History uses no polling and is available independently of gameplay and catalog maintenance. Empty history and a filtered list with no matches have distinct messages. |
+| 112 · Acceptance | The focused tests use isolated databases and a real Firefox server. Reproducible owner fixtures and the five visual acceptance views are documented below. |
+
+### 66.2 Archive retrieval and presentation
+
+`GET /api/admin/game-history` reads the list in one SQLite snapshot using
+three set-based queries. SQLite counts completed positions. The other
+queries return archived playlist names and participant names and scores.
+The listing response includes tied winner names, the winning score, and the
+participant names used for filtering. It carries no round metadata. Game
+Details requests `GET /api/admin/game-history/{game_id}` for the archived
+game metadata, standings, scoring fields, and counts by deck disposition.
+Round Details requests `GET /api/admin/game-history/{game_id}/rounds` for
+the encountered positions in that game. Round Information uses the fields
+already returned with those positions. Each endpoint reads the completed
+game tables exclusively. The schema and archive-writing behavior remain as
+of revision `0012_scoring_snapshots`.
+
+Accepted buzz names join on game-local participant IDs. Standings retain
+every archived member and the rank and score written at completion.
+Historical awards use the final archived adjudication and points, including
+corrections. Original deck size counts all archived positions, including
+unused positions. Dates display in the browser's local time zone and sort by
+the underlying UTC timestamp, including stored fractional seconds.
+Equal keys use the archive UUID or original deck position as a stable
+tie-breaker. The two listings sort and filter in the browser over their
+loaded records and reuse the administrative table and dialog conventions.
+
+A game that ended before Start Game displays **Not started** and
+**No playlist recorded** in Game Details when those values are absent.
+Older archives without a game scoring snapshot display **Unavailable**
+for the four scoring fields. Optional song or round values that are
+applicable but missing also display **Unavailable** in Round Information.
+The archive has final round adjudications and awards. The interface presents
+those values directly. Playback offset, duration, and plateau come from the
+individual deck entry. Archived decimal values for round information are
+displayed to up to three decimal places. The game-level maximum multiplier
+retains the archived precision.
+
+### 66.3 Automated verification
+
+The complete Python suite passed **1,185 tests**. The final focused Python
+run passed **4 tests** covering archive projections, a genuine game with
+retained and reconnected members, corrected awards, older archives,
+read-only route contracts, and cache-busting. It compared archive responses
+before and after live playlist changes, catalog deletion, reconciliation,
+rebuild, and settings edits, and read them during an active game and both
+maintenance operations. All **121 JavaScript tests** across 17 files passed.
+Ruff, Python compilation, administrative JavaScript syntax, Git whitespace,
+and the Alembic head check passed. Development database and backup checksums
+matched their starting values.
+
+All nine existing Firefox runners passed with Firefox 155.0 and
+Playwright 1.56.0. These cover Administration, Catalog Songs, Catalog
+Problems, Catalog Mutations, Portable Playlists, Rebuild Catalog, Playback
+and Scoring, production UI, and live lifecycle. The Administration runner
+logged its previously observed Playwright `Target closed` warning and
+exited successfully after its assertions, including the preview checks.
+
+Firefox Game History exercised both listings, the three nested dialogs,
+Boolean search, the archived outcome filters, sort and selection, local
+timestamps, focus and Escape, sticky headings, refresh, and presentation
+state through navigation and rebuild. It exercised a **605-game listing**
+and a **1,200-entry game**, including filtering, sorting, and scrolling at
+1280×800 and 640×480. The browser verified that opening a game fetches
+Game Details and that round retrieval waits until Round Details opens.
+In the final focused run, the 1,200-entry filter, clear, and sort took
+0.21 s, 0.35 s, and 1.14 s respectively, including browser input and
+two animation frames. The runner captured all five owner views.
+
+An initial Firefox 142 run failed the existing Catalog Songs assertion that
+search help expands at taller viewport heights. The same assertion failed
+with Firefox 142 against an isolated copy of the starting commit
+`18a0407`. The Catalog Songs runner passed on Firefox 155, the previously
+verified project version. The Administration and Catalog Problems
+navigation assertions were updated to require the new Game History link.
+The Administration suite exposed an extra navigation row at the compact
+viewport, reducing the space available for the playlist table. Compact
+navigation spacing restored the table's independent scrolling. The
+existing management scrolling assertions passed with the adjusted layout.
+
+```bash
+.venv/bin/python -m pytest -q
+node --test --experimental-test-isolation=none tests/js/*.test.mjs
+.venv/bin/ruff check .
+git diff --check
+.venv/bin/alembic heads
+PYTHONPATH=. .venv/bin/python tests/browser/run_game_history_regressions.py \
+  --screenshots /tmp/wst-game-history-v40/screenshots
+```
+
+The Firefox command uses the project's Python Playwright environment and
+Firefox installation. The automated checks use disposable servers and
+verified layout at the tested viewport sizes. Owner acceptance is a
+visual review of the five views below.
+
+### 66.4 Owner visual acceptance
+
+The prepared fixture directory is `/tmp/wst-game-history-v40/owner.O92GVP`.
+It contains `catalog.sqlite3` with five games, `empty.sqlite3`, and an empty
+`music` directory. The solo, multiplayer, and lobby archives use the game
+engine and standard history writer. The legacy fixture omits the scoring
+snapshot. The 1,200-round Listening Marathon expands a genuine no-buzz
+archive with unique round IDs, recordings, and playback timestamps.
+
+From the repository root, launch the populated fixture on loopback:
+
+```bash
+fixture=/tmp/wst-game-history-v40/owner.O92GVP
+WST_DATABASE_PATH="$fixture/catalog.sqlite3" WST_MUSIC_ROOT="$fixture/music" \
+  WST_HOST=127.0.0.1 WST_PORT=8766 .venv/bin/python -m who_sings_that.web
+```
+
+Open **http://127.0.0.1:8766/admin#game-history-workspace** in desktop Firefox.
+
+1. Review Game History, including the tied winners in **Friday Night Mix**
+   and the unstarted game. Try the Playlist or Player filter.
+2. Open **Friday Night Mix** and review the three Game Details sections.
+   Open **Round Details…** and review the headings, wrapping, and the
+   subdued skipped and voided entries.
+3. Open deck position **1** for Round Information, then compare it with
+   position **2** (too short) and position **9** (voided). Use the footer
+   Close buttons or Escape to return through the dialogs.
+4. Optionally open **Radio Mix 10** to review the missing scoring snapshot
+   or **Listening Marathon** to review the stationary controls and headings
+   while scrolling a long round listing.
+5. Stop the server with Ctrl+C. Repeat the launch command with
+   `WST_DATABASE_PATH="$fixture/empty.sqlite3"` and review the empty
+   workspace at the same address.
+
+Firefox screenshots:
+
+- `/tmp/wst-game-history-v40/screenshots/01-game-history.png`
+- `/tmp/wst-game-history-v40/screenshots/02-game-details.png`
+- `/tmp/wst-game-history-v40/screenshots/03-round-details.png`
+- `/tmp/wst-game-history-v40/screenshots/04-round-information.png`
+- `/tmp/wst-game-history-v40/screenshots/05-empty-game-history.png`
+
+To regenerate both databases, create a fresh fixture directory with
+`mkdir -p /tmp/wst-game-history-v40` and
+`fixture=$(mktemp -d /tmp/wst-game-history-v40/owner.XXXXXX)`, then run
+`.venv/bin/python -m tools.prepare_game_history_acceptance "$fixture"`.
+To clean up, stop the server, close the browser tab, and run the guarded
+removal with `fixture` set to the directory you launched:
+
+```bash
+if [[ "${fixture:-}" =~ ^/tmp/wst-game-history-v40/owner\.[A-Za-z0-9]{6}$ ]] &&
+   [[ -f "$fixture/.wst-game-history-fixture" ]]; then
+  rm -r -- "$fixture"
+fi
+```
+
+### 66.5 Final acceptance corrections in v41
+
+Architect review and owner visual acceptance of v40 identified two
+corrections. The Round Details heading now left-aligns **Deck** above
+**Position**, with the standard sort indicator beside **Position**.
+Numeric deck positions remain right-aligned.
+
+Unstarted games now show an em dash for both **Winner(s)** and **Winning
+score**. These unavailable values sort last in either direction. Game
+Details continues to show the archived participants and final scores.
+Started games tied at zero still display their tied winners and a winning
+score of zero. The correction only changes the history summary projection.
+It uses the archived start timestamp and requires no schema or recording
+change.
+
+All four focused Python tests passed. The focused Firefox 155.0 runner
+passed with the corrected heading geometry and right-aligned deck values.
+It verified that unstarted winner values sort last in both directions,
+started zero-point ties keep both winners, and refreshing after a lobby
+completion finds the new archive through the participant filter. Ruff,
+Python compilation, administrative JavaScript syntax, and Git whitespace
+checks passed. Alembic remains at `0012_scoring_snapshots`.
+
+The original owner fixture and protected development databases matched
+their original checksums. The two corrected views are available at
+`/tmp/wst-game-history-v41/screenshots/01-game-history.png` and
+`/tmp/wst-game-history-v41/screenshots/03-round-details.png`.
+The owner confirmed that unstarted games show em dashes for **Winner(s)**
+and **Winning score**. The owner also verified the left-aligned two-line
+**Deck Position** heading, the sort indicator beside **Position**, the
+right-aligned numeric values, and the vertical centering of the other
+headings.
+
+## 67. v0.3.0 development closeout
+
+All planned functional development for v0.3.0 is complete. Release
+preparation remains.

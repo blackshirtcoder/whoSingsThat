@@ -67,6 +67,14 @@ from who_sings_that.database.catalog_problems import (
     get_problem,
     list_problems,
 )
+from who_sings_that.database.history_administration import (
+    ArchivedGameDetails,
+    ArchivedGameSummary,
+    ArchivedRound,
+    list_archived_game_summaries,
+    list_archived_rounds,
+    read_archived_game_details,
+)
 from who_sings_that.database.models import PlaylistTrackRow
 from who_sings_that.database.playback_scoring import (
     PlaybackScoringConflictError,
@@ -247,6 +255,44 @@ router = APIRouter(
 )
 _NOT_FOUND = {404: {"model": ErrorResponse, "description": "Playlist does not exist"}}
 _CONFLICT = {409: {"model": ErrorResponse, "description": "State, name, or integrity conflict"}}
+_GAME_NOT_FOUND = {404: {"model": ErrorResponse, "description": "Archived game does not exist"}}
+
+
+class ArchivedGameListing(BaseModel):
+    games: tuple[ArchivedGameSummary, ...]
+
+
+class ArchivedRoundListing(BaseModel):
+    rounds: tuple[ArchivedRound, ...]
+
+
+@router.get("/game-history")
+def archived_games(request: Request) -> ArchivedGameListing:
+    return ArchivedGameListing(games=list_archived_game_summaries(request.app.state.database_engine))
+
+
+@router.get("/game-history/{game_id}", response_model=ArchivedGameDetails, responses=_GAME_NOT_FOUND)
+def archived_game(request: Request, game_id: UUID) -> ArchivedGameDetails | Response:
+    result = read_archived_game_details(request.app.state.database_engine, game_id)
+    if result is None:
+        return _archived_game_not_found()
+    return result
+
+
+@router.get(
+    "/game-history/{game_id}/rounds", response_model=ArchivedRoundListing, responses=_GAME_NOT_FOUND,
+)
+def archived_rounds(request: Request, game_id: UUID) -> ArchivedRoundListing | Response:
+    result = list_archived_rounds(request.app.state.database_engine, game_id)
+    if result is None:
+        return _archived_game_not_found()
+    return ArchivedRoundListing(rounds=result)
+
+
+def _archived_game_not_found() -> Response:
+    return _error_response(404, ErrorDetail(
+        code="archived_game_not_found", message="The archived game does not exist.",
+    ))
 
 
 class PlaybackScoringValues(BaseModel):
