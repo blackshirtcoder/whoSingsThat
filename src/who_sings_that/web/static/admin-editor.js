@@ -1,12 +1,12 @@
-import { DraftResolution, PlaylistDraft } from "./admin-draft.js?v=35";
-import { installSourcePlaylists, sourceCycleMessage, sourceItemCount } from "./admin-source-playlists.js?v=35";
-import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=35";
-import { installSongTable, trackCells } from "./admin-song-table.js?v=35";
-import { showMessage } from "./admin-messages.js?v=35";
+import { DraftResolution, PlaylistDraft } from "./admin-draft.js?v=37";
+import { installSourcePlaylists, sourceCycleMessage, sourceItemCount } from "./admin-source-playlists.js?v=37";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=37";
+import { installSongTable, trackCells } from "./admin-song-table.js?v=37";
+import { showMessage } from "./admin-messages.js?v=37";
 import {
   bindRowSelection, byId, cell, childId, compositionRequest, playlistPath, readCompositionResolution,
   readPlaylists, requireResponse, showAdminModal, validCatalogTrack, validateEditState,
-} from "./admin-ui.js?v=35";
+} from "./admin-ui.js?v=37";
 
 const format = new Intl.NumberFormat();
 
@@ -164,6 +164,7 @@ export function installPlaylistEditor(onReturn, resolvedViewer) {
   const asSubmit = byId("submit-save-as");
   const asCancel = byId("cancel-save-as");
   const overwriteDialog = byId("overwrite-dialog");
+  const overwriteSubmit = byId("confirm-overwrite");
   const inspection = byId("inspect-save-dialog");
 
   let current = null;
@@ -171,6 +172,7 @@ export function installPlaylistEditor(onReturn, resolvedViewer) {
   let playlistMode = false;
   let songScrollTop = 0;
   let catalogStale = false;
+  let writesAllowed = true;
 
   const source = installSongTable("source", trackCells, updateActions, (id) => addSongs([id]));
   const sourcePlaylists = installSourcePlaylists(trackCells, updateActions, (id) => {
@@ -193,11 +195,13 @@ export function installPlaylistEditor(onReturn, resolvedViewer) {
     const pending = current?.pending || current?.validating;
     const blocked = !draft || pending || current?.uncertain?.needsCheck;
     viewResolved.disabled = !draft || Boolean(pending);
-    save.disabled = blocked || current?.deleted;
-    saveAs.disabled = blocked || !draft?.id;
+    save.disabled = !writesAllowed || blocked || current?.deleted;
+    saveAs.disabled = !writesAllowed || blocked || !draft?.id;
     cancel.disabled = name.readOnly = description.readOnly = Boolean(pending);
     save.textContent = current?.pending && !asDialog.open ? "Saving…" : "Save";
-    asName.readOnly = asCancel.disabled = asSubmit.disabled = Boolean(pending);
+    asName.readOnly = asCancel.disabled = Boolean(pending);
+    overwriteSubmit.disabled = !writesAllowed;
+    asSubmit.disabled = !writesAllowed || Boolean(pending);
     inspect.hidden = !current?.uncertain;
     inspect.disabled = Boolean(pending);
     add.disabled = !draft || pending || ![...source.selected].some((id) => !draft.hasTrack(id));
@@ -490,7 +494,7 @@ export function installPlaylistEditor(onReturn, resolvedViewer) {
 
   async function persist({ copy = false, confirmed = null } = {}) {
     const workflow = current;
-    if (!workflow?.draft || workflow.pending || workflow.validating || workflow.uncertain?.needsCheck) return;
+    if (!writesAllowed || !workflow?.draft || workflow.pending || workflow.validating || workflow.uncertain?.needsCheck) return;
     const { draft } = workflow;
     const id = copy ? null : draft.id;
     if (id && workflow.deleted) return;
@@ -507,9 +511,11 @@ export function installPlaylistEditor(onReturn, resolvedViewer) {
         method: id ? "PUT" : "POST",
         json: id ? { ...json, expected_fingerprint: confirmed?.fingerprint ?? draft.expectedFingerprint } : json,
       }), id);
+      if (current !== workflow) return;
       if (copy) asDialog.close();
       finish(result);
     } catch (error) {
+      if (current !== workflow) return;
       if (id && error.code === "playlist_edit_conflict") {
         try {
           const saved = validateEditState(error.detail.current_edit_state, id);
@@ -673,7 +679,7 @@ export function installPlaylistEditor(onReturn, resolvedViewer) {
     event.preventDefault();
     cancelOverwrite();
   });
-  byId("confirm-overwrite").addEventListener("click", () => {
+  overwriteSubmit.addEventListener("click", () => {
     const confirmed = overwrite;
     overwrite = null;
     overwriteDialog.close();
@@ -684,6 +690,18 @@ export function installPlaylistEditor(onReturn, resolvedViewer) {
 
   return {
     open,
+    setWritesAllowed(allowed) {
+      writesAllowed = allowed;
+      updateActions();
+    },
+    reset() {
+      if (!current) return;
+      for (const dialog of [leaveDialog, asDialog, overwriteDialog, inspection]) {
+        if (dialog.open) dialog.close();
+      }
+      catalogStale = false;
+      finish();
+    },
     get hasUnsavedChanges() {
       return Boolean(current?.draft?.dirty || current?.pending || current?.validating || current?.uncertain);
     },

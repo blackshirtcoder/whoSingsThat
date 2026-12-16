@@ -27,6 +27,13 @@ class PlannedCatalogProblem:
 
 
 @dataclass(frozen=True, slots=True)
+class RebuildRemovals:
+    songs: int
+    playlists: int
+    problems: int
+
+
+@dataclass(frozen=True, slots=True)
 class ReconciliationSummary:
     unchanged: int
     updated: int
@@ -36,6 +43,7 @@ class ReconciliationSummary:
     physical_recordings_examined: int
     outstanding_problems: int
     problems_by_type: tuple[tuple[CatalogProblemType, int], ...]
+    removed: RebuildRemovals | None = None
 
 
 @dataclass(frozen=True, slots=True)

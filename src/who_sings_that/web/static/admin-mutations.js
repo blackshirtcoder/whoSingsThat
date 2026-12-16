@@ -1,10 +1,10 @@
-import { copyable, fact } from "./admin-catalog.js?v=35";
-import { showMessage } from "./admin-messages.js?v=35";
-import { bindPreviewAction } from "./admin-preview.js?v=35";
-import { groupedFingerprint, numberedConflictRecords } from "./admin-problem-details.js?v=35";
-import { naturalSongOrder, prepareSongSearch } from "./admin-song-query.js?v=35";
-import { installSongTable, trackCells } from "./admin-song-table.js?v=35";
-import { byId, cell, compositionRequest, count, requireResponse, showAdminModal, validCatalogTrack } from "./admin-ui.js?v=35";
+import { copyable, fact } from "./admin-catalog.js?v=37";
+import { showMessage } from "./admin-messages.js?v=37";
+import { bindPreviewAction } from "./admin-preview.js?v=37";
+import { groupedFingerprint, numberedConflictRecords } from "./admin-problem-details.js?v=37";
+import { naturalSongOrder, prepareSongSearch } from "./admin-song-query.js?v=37";
+import { installSongTable, trackCells } from "./admin-song-table.js?v=37";
+import { byId, cell, compositionRequest, count, requireResponse, showAdminModal, validCatalogTrack } from "./admin-ui.js?v=37";
 
 const actions = {
   delete: ["Delete Catalog Records", "Delete Songs", "Deleting…"],
@@ -379,12 +379,14 @@ export function installMutations({ hasUnsavedChanges, onSuccess }) {
         method: "POST",
         json: { selection, token, retained_id: retainedId, candidate_path: candidatePath, delete_original: deleteOriginal },
       });
+      if (workflow !== current) return;
       requireResponse(count(result.deleted_records) && count(result.removed_memberships) && count(result.affected_playlists));
       dialog.close();
       showMessage(workspaceNotice(selection.operation), successMessage(current, result), "success");
       onSuccess();
       byId(`${workspacePrefix(selection.operation)}-heading`).focus({ preventScroll: true });
     } catch (error) {
+      if (workflow !== current) return;
       current.stale = ["catalog_confirmation_stale", "catalog_resolution_stale"].includes(error.code);
       showMessage(notice, error.message, "error", current.stale ? "Cancel and review the operation again." : "");
       if (!current.stale && error.kind !== "http") onSuccess();
@@ -401,6 +403,14 @@ export function installMutations({ hasUnsavedChanges, onSuccess }) {
       allowed = value;
       if (selector.open) next.disabled = details.disabled || !allowed;
       update();
+    },
+    reset() {
+      workflow = replacement = undefined;
+      dialog.close();
+      selector.close();
+      table.reset();
+      showMessage(workspaceNotice("delete"));
+      showMessage(workspaceNotice("relocation"));
     },
     open,
     chooseReplacement,

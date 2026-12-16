@@ -12,7 +12,9 @@ from uuid import UUID, uuid4
 
 from anyio import to_thread
 from sqlalchemy import Engine
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
+from who_sings_that.catalog.rebuild_state import read_rebuild_confirmation
 from who_sings_that.catalog.reconciliation import (
     AnalysisProgress,
     DiscoveryProgress,
@@ -31,13 +33,16 @@ from who_sings_that.catalog.reconciliation_discovery import (
 from who_sings_that.catalog.reconciliation_update import StaleReconciliationPlanError
 from who_sings_that.domain import GameState
 
+type MaintenanceType = Literal["reconcile", "rebuild"]
+
 LOGGER = logging.getLogger(__name__)
 
 
 def _log_detached_mutation_failure(task: asyncio.Task) -> None:
     if not task.cancelled() and (error := task.exception()) is not None:
         LOGGER.error(
-            "Administrative mutation failed after the request was canceled", exc_info=error
+            "Administrative mutation failed after the request was canceled",
+            exc_info=error,
         )
 
 
@@ -51,6 +56,8 @@ class MaintenanceState(StrEnum):
 
 class MaintenanceRejection(StrEnum):
     ACTIVE = "maintenance_active"
+    STALE_REBUILD = "stale_rebuild_confirmation"
+    PLAYLIST_WRITE_ACTIVE = "playlist_write_active"
     MUTATION_ACTIVE = "catalog_mutation_active"
     PLAYLIST_IMPORT_ACTIVE = "playlist_import_active"
     GAME_EXISTS = "game_exists"
@@ -88,7 +95,8 @@ class MaintenanceProgress:
 class MaintenanceSnapshot:
     state: MaintenanceState = MaintenanceState.IDLE
     operation_id: UUID | None = None
-    operation_type: Literal["reconcile"] | None = None
+    operation_type: MaintenanceType | None = None
+    last_successful_rebuild_id: UUID | None = None
     progress: MaintenanceProgress | None = None
     cancellation_available: bool = False
     cancellation_pending: bool = False
@@ -103,8 +111,9 @@ class MaintenanceSnapshot:
 class MaintenanceOperationController:
     """Admit operations on the same event loop as synchronous game creation.
 
-    Admission and the game creation check never yield. The game controller
-    establishes the game in that same turn, so no lock spans game setup.
+    Admission reserves the operation before yielding. Rebuild holds its
+    reservation while checking the confirmation in a worker thread. The game
+    controller checks and establishes a game in the same event-loop turn.
     A separate lock protects snapshots and the cancellation gate shared with
     the worker. The worker never reads or changes game state.
     """
@@ -124,6 +133,8 @@ class MaintenanceOperationController:
         self._shutting_down = False
         self._mutation: asyncio.Task | None = None
         self._playlist_import: asyncio.Task | None = None
+        self._rebuild_admission = False
+        self._playlist_writes: set[asyncio.Task] = set()
         self._workers: set[Thread] = set()
 
     def _require_owner_loop(self) -> None:
@@ -142,7 +153,7 @@ class MaintenanceOperationController:
             raise CatalogMaintenanceActiveError(
                 "A catalog mutation is in progress. Please try creating a game again shortly."
             )
-        if self.status().active:
+        if self._rebuild_admission or self.status().active:
             raise CatalogMaintenanceActiveError(
                 "Catalog maintenance is in progress. Please try creating a game again shortly."
             )
@@ -154,6 +165,7 @@ class MaintenanceOperationController:
             not self._shutting_down
             and self._mutation is None
             and self._playlist_import is None
+            and not self._rebuild_admission
             and not self.status().active
             and self._game_state() is GameState.NO_GAME
         )
@@ -169,7 +181,7 @@ class MaintenanceOperationController:
                 MaintenanceRejection.MUTATION_ACTIVE,
                 "A catalog mutation is in progress. Please try again shortly.",
             )
-        if self.status().active:
+        if self._rebuild_admission or self.status().active:
             raise MaintenanceRequestError(
                 MaintenanceRejection.ACTIVE,
                 "Catalog maintenance is already in progress.",
@@ -215,31 +227,90 @@ class MaintenanceOperationController:
             task.add_done_callback(_log_detached_mutation_failure)
             raise
 
+    async def run_playlist_write[T](self, execute: Callable[[], T]) -> T:
+        self._require_owner_loop()
+        current = self.status()
+        if self._rebuild_admission or (
+            current.active and current.operation_type == "rebuild"
+        ):
+            raise MaintenanceRequestError(
+                MaintenanceRejection.ACTIVE, "Rebuild Catalog is in progress."
+            )
+        if self._shutting_down:
+            raise MaintenanceRequestError(
+                MaintenanceRejection.SHUTTING_DOWN, "The server is shutting down."
+            )
+
+        async def run() -> T:
+            try:
+                return await to_thread.run_sync(execute)
+            finally:
+                self._playlist_writes.discard(asyncio.current_task())
+
+        task = asyncio.create_task(run())
+        self._playlist_writes.add(task)
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            task.add_done_callback(_log_detached_mutation_failure)
+            raise
+
     def start_reconciliation(self) -> UUID:
         self._require_owner_loop()
         self._require_catalog_operation_available("Catalog maintenance")
+        return self._start("reconcile")
+
+    async def start_rebuild(self, fingerprint: str) -> UUID:
+        self._require_owner_loop()
+        self._require_catalog_operation_available("Rebuild Catalog")
+        if self._playlist_writes:
+            raise MaintenanceRequestError(
+                MaintenanceRejection.PLAYLIST_WRITE_ACTIVE,
+                "A playlist change is in progress. Please try again shortly.",
+            )
+        self._rebuild_admission = True
+        try:
+            current = await to_thread.run_sync(read_rebuild_confirmation, self._engine)
+            if current.fingerprint != fingerprint:
+                raise MaintenanceRequestError(
+                    MaintenanceRejection.STALE_REBUILD,
+                    "The catalog, playlists, or Catalog Problems changed. Review a fresh confirmation.",
+                )
+        finally:
+            self._rebuild_admission = False
+        self._require_catalog_operation_available("Rebuild Catalog")
+        return self._start("rebuild", fingerprint)
+
+    def _start(
+        self, operation_type: MaintenanceType, fingerprint: str | None = None
+    ) -> UUID:
         operation_id = uuid4()
         with self._lock:
             self._snapshot = MaintenanceSnapshot(
                 state=MaintenanceState.RUNNING,
                 operation_id=operation_id,
-                operation_type="reconcile",
+                operation_type=operation_type,
+                last_successful_rebuild_id=self._snapshot.last_successful_rebuild_id,
                 progress=MaintenanceProgress(),
                 cancellation_available=True,
             )
         self._workers = {worker for worker in self._workers if worker.is_alive()}
         try:
             worker = Thread(
-                target=self._run_reconciliation,
-                args=(operation_id,),
-                name=f"wst-reconcile-{operation_id}",
+                target=self._run_operation,
+                args=(operation_id, operation_type, fingerprint),
+                name=f"wst-{operation_type}-{operation_id}",
                 daemon=False,
             )
             worker.start()
         except Exception as error:
-            message = "Catalog reconciliation could not start."
+            message = (
+                "Rebuild Catalog"
+                if operation_type == "rebuild"
+                else "Catalog reconciliation"
+            ) + " could not start."
             self._finish(MaintenanceState.FAILED, failure=message)
-            LOGGER.exception("Could not start catalog reconciliation %s", operation_id)
+            LOGGER.exception("Could not start catalog maintenance %s", operation_id)
             raise MaintenanceRequestError(
                 MaintenanceRejection.START_FAILED, message
             ) from error
@@ -319,21 +390,39 @@ class MaintenanceOperationController:
                 )
             self._snapshot = replace(current, progress=progress)
 
-    def _run_reconciliation(self, operation_id: UUID) -> None:
+    def _run_operation(
+        self,
+        operation_id: UUID,
+        operation_type: MaintenanceType,
+        fingerprint: str | None,
+    ) -> None:
         try:
             result = reconcile_catalog(
                 self._engine,
                 self._music_root,
                 on_progress=self._publish_progress,
                 is_cancelled=self._is_cancelled,
+                **(
+                    {"rebuild_fingerprint": fingerprint}
+                    if fingerprint is not None
+                    else {}
+                ),
             )
         except ReconciliationCancelled:
             self._finish(MaintenanceState.CANCELED)
         except BaseException as error:
             # This is the worker's terminal boundary. Even an unexpected thread
             # exit must release the reservation and leave a usable status.
-            LOGGER.exception("Catalog reconciliation %s failed", operation_id)
-            if isinstance(error, StaleReconciliationPlanError):
+            LOGGER.exception("Catalog maintenance %s failed", operation_id)
+            if operation_type == "rebuild":
+                # SQL errors can contain entire statement parameters. Keep those in the log.
+                if isinstance(error, DBAPIError):
+                    failure = f"Database update error: {error.orig}"
+                elif isinstance(error, SQLAlchemyError):
+                    failure = f"Database update error ({type(error).__name__}). See the server log for details."
+                else:
+                    failure = str(error) or type(error).__name__
+            elif isinstance(error, StaleReconciliationPlanError):
                 failure = "The catalog changed during reconciliation. Start reconciliation again."
             elif isinstance(error, DiscoveryError):
                 failure = "Catalog discovery failed. Check catalog and music library availability."
@@ -359,6 +448,12 @@ class MaintenanceOperationController:
                 cancellation_available=False,
                 cancellation_pending=False,
                 result=result,
+                last_successful_rebuild_id=(
+                    self._snapshot.operation_id
+                    if state is MaintenanceState.SUCCEEDED
+                    and self._snapshot.operation_type == "rebuild"
+                    else self._snapshot.last_successful_rebuild_id
+                ),
                 failure=failure,
             )
 
@@ -369,7 +464,7 @@ class MaintenanceOperationController:
             if self._snapshot.cancellation_available:
                 self._request_cancellation()
 
-        for task in (self._mutation, self._playlist_import):
+        for task in (self._mutation, self._playlist_import, *self._playlist_writes):
             if task is not None:
                 await asyncio.gather(asyncio.shield(task), return_exceptions=True)
 

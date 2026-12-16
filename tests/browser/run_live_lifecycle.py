@@ -68,11 +68,11 @@ engine.dispose()
 
 
 @contextmanager
-def server(root: Path, port: int) -> Iterator[str]:
+def server(root: Path, port: int, *, arguments: list[str] | None = None) -> Iterator[str]:
     url = f"http://127.0.0.1:{port}/"
     with (root / "server.log").open("w+") as log:
         process = subprocess.Popen(
-            [str(APP_PYTHON), "-m", "who_sings_that.web"],
+            [str(APP_PYTHON), *(arguments or ["-m", "who_sings_that.web"])],
             cwd=ROOT,
             env={
                 **os.environ,

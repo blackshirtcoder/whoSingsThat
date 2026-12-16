@@ -126,6 +126,7 @@ def check_catalog_actions(page: Page) -> None:
             "Replace in Playlists",
             "Delete Songs",
             "Reconcile Catalog",
+            "Rebuild Catalog…",
             "Reconciliation Results",
             "Refresh Table",
         ]

@@ -2004,57 +2004,68 @@ def check_source_playlists(page: Page, url: str, database: Path) -> None:
     button(page, "Refresh Source").click()
     expect(copy).to_be_enabled()
 
+    def hold_source_responses(*paths):
+        # Buffer the HTTP responses while their requests are still current.
+        # Hold delivery to the application so Firefox can retire the network
+        # routes independently of the simulated late responses.
+        page.evaluate("""(paths) => {
+            const fetchResponse = window.fetch;
+            const delayed = new Set(paths.map((path) => new URL(path, document.baseURI).pathname));
+            let release;
+            const gate = new Promise((resolve) => { release = resolve; });
+            window.staleSourceReady = 0;
+            window.staleSourceReads = 0;
+            window.releaseStaleSource = () => {
+                window.fetch = fetchResponse;
+                release();
+            };
+            window.fetch = async (...args) => {
+                const hold = delayed.delete(new URL(args[0], document.baseURI).pathname);
+                const response = await fetchResponse(...args);
+                if (hold) {
+                    const body = await response.text();
+                    window.staleSourceReady += 1;
+                    await gate;
+                    response.text = async () => {
+                        setTimeout(() => { window.staleSourceReads += 1; }, 0);
+                        return body;
+                    };
+                }
+                return response;
+            };
+        }""", paths)
+
     go_root()
-    page.evaluate("""() => {
-        const fetchResponse = window.fetch;
-        window.staleSourceReads = 0;
-        window.fetch = async (...args) => {
-            const response = await fetchResponse(...args);
-            if (response.headers.has("X-WST-Test-Stale-Source")) {
-                const text = response.text.bind(response);
-                response.text = async () => {
-                    const body = await text();
-                    setTimeout(() => { window.staleSourceReads += 1; }, 0);
-                    return body;
-                };
-            }
-            return response;
-        };
-    }""")
     browse(leaf, ["Playlists", leaf_name], 1)
     go_root()
-    old_source = {path: read_state(page, path) for path in (ordinary, f"{ordinary}/resolved")}
-    for path in old_source:
-        page.route(path, lambda route: held.append(route), times=1)
+    hold_source_responses(ordinary, f"{ordinary}/resolved")
     source_row(ordinary).dblclick()
     expect(status).to_contain_text("Loading")
+    page.wait_for_function("window.staleSourceReady === 2")
     go_root()
     browse(leaf, ["Playlists", "6D Leaf With A Long Display Name"], 1)
     expect(resolved).to_have_text("1 resolved song")
-    assert len(held) == 2
-    for route in held:
-        route.fulfill(json=old_source[route.request.url], headers={"X-WST-Test-Stale-Source": "yes"})
+    page.evaluate("window.releaseStaleSource()")
     page.wait_for_function("window.staleSourceReads === 2")
     expect(resolved).to_have_text("1 resolved song")
     expect(song_row(a)).to_be_visible()
     expect(song_row(d)).to_have_count(0)
-    held.clear()
 
     go_root()
     browse(root, root_crumbs, 2)
     browse(middle, [*root_crumbs, middle_name], 2)
     browse(leaf, [*root_crumbs, middle_name, leaf_name], 1)
     go_root()
-    page.route(root, lambda route: held.append(route), times=1)
-    with page.expect_request(root):
-        breadcrumbs.get_by_role("link", name=leaf_name).click()
+    hold_source_responses(root)
+    breadcrumbs.get_by_role("link", name=leaf_name).click()
     expect(path_status).to_contain_text("Checking the saved playlist path")
+    page.wait_for_function("window.staleSourceReady === 1")
     songs_mode.press("Space")
     playlists_mode.press("Space")
     expect(current_crumb).to_have_text("Playlists")
     expect(crumb_labels).to_have_text(left_trail)
-    held.pop().fulfill(json=read_state(page, root), headers={"X-WST-Test-Stale-Source": "yes"})
-    page.wait_for_function("window.staleSourceReads === 3")
+    page.evaluate("window.releaseStaleSource()")
+    page.wait_for_function("window.staleSourceReads === 1")
     expect(current_crumb).to_have_text("Playlists")
     expect(path_status).to_be_hidden()
     expect(source_row(root)).to_be_visible()
@@ -3155,6 +3166,22 @@ def check_resolved_viewer(page: Page, url: str, database: Path) -> None:
     print("PASS saved, empty, new and modified resolved-song inspection, exact IDs, filters, selection and retries")
 
 
+def wheel_to_offset(page: Page, selector: str, delta: int, target: int, *, max_events: int) -> None:
+    """Drive the scrollport with real wheel input and require the expected distance."""
+    scroller = page.locator(selector)
+    # A single event can move less than its requested delta in a short scrollport.
+    for _ in range(max_events):
+        previous = scroller.evaluate("(el) => el.scrollTop")
+        page.mouse.wheel(0, delta)
+        page.wait_for_function(
+            "([selector, previous]) => document.querySelector(selector).scrollTop > previous",
+            arg=[selector, previous],
+        )
+        if scroller.evaluate("(el) => el.scrollTop") >= target:
+            break
+    assert scroller.evaluate("(el) => el.scrollTop") >= target
+
+
 def check_resolved_membership_overflow(page: Page, url: str) -> None:
     track_id = 2**60
     names = [f"Palette {index:02} " + "W" * 21 for index in range(32)]
@@ -3205,8 +3232,8 @@ def check_resolved_membership_overflow(page: Page, url: str) -> None:
         if width == 640:
             assert legend.evaluate("(el) => el.scrollHeight > el.clientHeight")
             legend.hover()
-            page.mouse.wheel(0, 1000)
-            page.wait_for_function("document.querySelector('#resolved-membership-legend').scrollTop > 0")
+            bottom = legend.evaluate("(el) => el.scrollHeight - el.clientHeight - 1")
+            wheel_to_offset(page, "#resolved-membership-legend", 1000, bottom, max_events=20)
             expect(legend.locator("li").last).to_be_in_viewport()
             expect(page.locator("#clear-resolved-filters")).to_be_in_viewport()
         expect(close).to_be_in_viewport()
@@ -3237,8 +3264,7 @@ def check_management_scrolling(page: Page, url: str) -> None:
         assert listing.evaluate("(el) => el.scrollHeight > el.clientHeight")
         stationary = [element.bounding_box()["y"] for element in (heading, refresh, status, table_heading)]
         listing.hover(position={"x": 40, "y": 110})
-        page.mouse.wheel(0, 420)
-        page.wait_for_function("document.getElementById('listing').scrollTop > 200")
+        wheel_to_offset(page, "#listing", 420, 201, max_events=3)
         assert [element.bounding_box()["y"] for element in (heading, refresh, status, table_heading)] == stationary
         assert page.evaluate("scrollY") == 0
     refresh.click()
@@ -3359,8 +3385,7 @@ def check_resolved_bulk(page: Page) -> None:
         assert collapsed_height > 80
         controls_top = summary.bounding_box()["y"]
         table.hover(position={"x": 50, "y": 50})
-        page.mouse.wheel(0, 350)
-        page.wait_for_function("document.getElementById('resolved-songs').scrollTop >= 200")
+        wheel_to_offset(page, "#resolved-songs", 350, 200, max_events=3)
         assert summary.bounding_box()["y"] == controls_top
         assert table.evaluate("""el => Math.abs(
           el.querySelector("thead").getBoundingClientRect().top - el.getBoundingClientRect().top

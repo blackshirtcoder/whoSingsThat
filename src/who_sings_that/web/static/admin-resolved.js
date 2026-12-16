@@ -1,7 +1,7 @@
-import { showMessage } from "./admin-messages.js?v=35";
-import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=35";
-import { installSongTable, trackCells } from "./admin-song-table.js?v=35";
-import { byId, cell, count, requireResponse, showAdminModal, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=35";
+import { showMessage } from "./admin-messages.js?v=37";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=37";
+import { installSongTable, trackCells } from "./admin-song-table.js?v=37";
+import { byId, cell, count, requireResponse, showAdminModal, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=37";
 
 const format = new Intl.NumberFormat();
 const labeledCount = (value, noun) => `${format.format(value)} ${noun}${value === 1 ? "" : "s"}`;
@@ -199,6 +199,7 @@ export function installResolvedViewer() {
   });
 
   return {
+    close,
     open(opener, name, resolve, { saved = false } = {}) {
       if (session) return;
       session = { opener, resolve, saved };

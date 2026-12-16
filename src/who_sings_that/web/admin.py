@@ -35,6 +35,10 @@ from who_sings_that.application.maintenance import (
 from who_sings_that.catalog.fingerprint import format_recording_fingerprint
 from who_sings_that.catalog.media_paths import resolve_readable_music_file
 from who_sings_that.catalog.problem_resolution import preview_paths
+from who_sings_that.catalog.rebuild_state import (
+    RebuildConfirmation,
+    read_rebuild_confirmation,
+)
 from who_sings_that.database import (
     DuplicatePlaylistNameError,
     InvalidPlaylistNameError,
@@ -124,6 +128,8 @@ def _domain_error(error: Exception) -> tuple[int, ErrorDetail] | None:
         case MaintenanceRequestError():
             status = {
                 MaintenanceRejection.ACTIVE: 409,
+                MaintenanceRejection.STALE_REBUILD: 409,
+                MaintenanceRejection.PLAYLIST_WRITE_ACTIVE: 409,
                 MaintenanceRejection.MUTATION_ACTIVE: 409,
                 MaintenanceRejection.PLAYLIST_IMPORT_ACTIVE: 409,
                 MaintenanceRejection.GAME_EXISTS: 409,
@@ -249,6 +255,20 @@ async def start_reconciliation(request: Request) -> MaintenanceAcceptedResponse:
         request.app.state.maintenance_controller
     )
     return MaintenanceAcceptedResponse(operation_id=controller.start_reconciliation())
+
+
+@router.get("/maintenance/rebuild-confirmation")
+def rebuild_confirmation(request: Request) -> RebuildConfirmation:
+    return read_rebuild_confirmation(request.app.state.database_engine)
+
+
+@router.post("/maintenance/rebuild", status_code=202, responses=_CONFLICT)
+async def start_rebuild(
+    request: Request, body: ConfirmDeletionRequest
+) -> MaintenanceAcceptedResponse:
+    controller = request.app.state.maintenance_controller
+    operation_id = await controller.start_rebuild(body.confirmed_fingerprint)
+    return MaintenanceAcceptedResponse(operation_id=operation_id)
 
 
 @router.get("/maintenance")
@@ -579,12 +599,13 @@ def playlists(request: Request) -> PlaylistListingResponse:
 
 
 @router.post("/playlists", status_code=201, responses=_CONFLICT)
-def create_playlist(request: Request, body: CreatePlaylistRequest) -> EditStateResponse:
+async def create_playlist(request: Request, body: CreatePlaylistRequest) -> EditStateResponse:
     """Create a playlist with its complete composition, including for Save As."""
-    state = create_playlist_with_composition(
+    state = await request.app.state.maintenance_controller.run_playlist_write(partial(
+        create_playlist_with_composition,
         request.app.state.database_engine, body.name, body.description,
         track_ids=body.direct_track_ids, child_playlist_ids=body.direct_child_playlist_ids,
-    )
+    ))
     return EditStateResponse.from_state(state)
 
 
@@ -607,16 +628,17 @@ def edit_state(request: Request, playlist_id: PlaylistId) -> EditStateResponse:
 
 
 @router.put("/playlists/{playlist_id}", responses={**_NOT_FOUND, **_CONFLICT})
-def save_playlist(
+async def save_playlist(
     request: Request, playlist_id: PlaylistId, body: SavePlaylistRequest,
 ) -> EditStateResponse:
     """Replace the full composition when the supplied saved-state fingerprint matches."""
-    state = save_playlist_composition(
+    state = await request.app.state.maintenance_controller.run_playlist_write(partial(
+        save_playlist_composition,
         request.app.state.database_engine, playlist_id,
         expected_fingerprint=body.expected_fingerprint, name=body.name,
         description=body.description, track_ids=body.direct_track_ids,
         child_playlist_ids=body.direct_child_playlist_ids,
-    )
+    ))
     return EditStateResponse.from_state(state)
 
 
@@ -650,15 +672,16 @@ def deletion_impact(request: Request, playlist_id: PlaylistId) -> DeletionImpact
 
 
 @router.post("/playlists/{playlist_id}/delete", responses={**_NOT_FOUND, **_CONFLICT})
-def confirm_deletion(
+async def confirm_deletion(
     request: Request, playlist_id: PlaylistId, body: ConfirmDeletionRequest,
 ) -> DeletionResponse:
     """Delete a playlist only when the operator-confirmed impact still matches."""
     try:
-        delete_playlist_if_confirmed(
+        await request.app.state.maintenance_controller.run_playlist_write(partial(
+            delete_playlist_if_confirmed,
             request.app.state.database_engine, playlist_id,
             confirmed_fingerprint=body.confirmed_fingerprint,
-        )
+        ))
     except PlaylistNotFoundError as error:
         raise _missing_deletion_destination(error) from error
     return DeletionResponse(playlist_id=playlist_id)

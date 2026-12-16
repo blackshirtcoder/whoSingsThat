@@ -1,7 +1,8 @@
-import { adminRequest } from "./admin-api.js?v=35";
-import { fact } from "./admin-catalog.js?v=35";
-import { showMessage } from "./admin-messages.js?v=35";
-import { byId, requireResponse, showAdminModal } from "./admin-ui.js?v=35";
+import { adminRequest } from "./admin-api.js?v=37";
+import { fact } from "./admin-catalog.js?v=37";
+import { showMessage } from "./admin-messages.js?v=37";
+import { downloadAllPlaylists, playlistExportWarnings, unsavedWarning } from "./admin-portable-playlists.js?v=37";
+import { byId, requireResponse, showAdminModal } from "./admin-ui.js?v=37";
 
 const idle = { state: "idle", operation_id: null, active: false };
 const number = new Intl.NumberFormat();
@@ -12,6 +13,16 @@ const resultCounts = [
   ["Unchanged recordings", "unchanged"], ["Updated recordings", "updated"],
   ["Relocated recordings", "relocated"], ["New recordings", "newly_cataloged"],
   ["Total catalog recordings", "final_total"],
+];
+const rebuildCounts = [
+  ["Previous catalog songs removed", "songs"],
+  ["Previous playlists removed", "playlists"],
+  ["Previous Catalog Problems removed", "problems"],
+];
+const rebuildResultCounts = [
+  ["Physical files inspected", "physical_recordings_examined"],
+  ["New catalog songs added", "newly_cataloged"],
+  ["New Catalog Problems identified", "outstanding_problems"],
 ];
 const problemTypes = {
   missing_recording: "Missing recording",
@@ -70,10 +81,10 @@ export function observeMaintenance(read, update, unavailable, {
   };
 }
 
-export function reconciliationProgress({ progress, cancellation_pending }) {
+export function reconciliationProgress({ progress, cancellation_pending, operation_type }) {
   const rows = [];
   let fraction = null;
-  let message = "Starting reconciliation…";
+  let message = operation_type === "rebuild" ? "Starting rebuild…" : "Starting reconciliation…";
   if (progress?.phase === "discovery") {
     const inspection = progress.discovery_stage === "inspection";
     message = inspection ? "Inspecting recordings…" : "Enumerating recordings…";
@@ -91,8 +102,26 @@ export function reconciliationProgress({ progress, cancellation_pending }) {
   return { message: cancellation_pending ? "Canceling…" : message, fraction, rows };
 }
 
-export function installMaintenance(catalog, catalogProblems, openProblems, updateMutationAvailability) {
+function terminalMessage(snapshot) {
+  const canceled = snapshot.state === "canceled";
+  if (snapshot.operation_type === "rebuild") {
+    const outcome = canceled ? "Rebuild canceled." : "Rebuild failed.";
+    const assurance = "The existing catalog, playlists, and Catalog Problems remain unchanged.";
+    return [outcome, assurance, !canceled && snapshot.failure].filter(Boolean).join(" ");
+  }
+  return canceled ? "Catalog reconciliation was canceled." : snapshot.failure || "Catalog reconciliation failed.";
+}
+
+export function installMaintenance(catalog, catalogProblems, {
+  openProblems, updateMutationAvailability, updatePlaylistAvailability, resetWorkspaces, hasUnsavedChanges,
+}) {
   const action = byId("catalog-maintenance");
+  const rebuild = byId("catalog-rebuild");
+  const confirmation = byId("rebuild-confirmation-dialog");
+  const confirmationNotice = byId("rebuild-confirmation-notice");
+  const rebuildCancel = byId("rebuild-cancel");
+  const rebuildSubmit = byId("rebuild-submit");
+  const rebuildExport = byId("rebuild-export");
   const viewResults = byId("catalog-results");
   const viewProblems = byId("results-view-problems");
   const notice = byId("maintenance-notice");
@@ -101,6 +130,9 @@ export function installMaintenance(catalog, catalogProblems, openProblems, updat
   const outcomeDialog = byId("maintenance-results-dialog");
   const cancel = byId("cancel-maintenance");
   let starting = false;
+  let reviewing;
+  let exporting = false;
+  let lastRebuild;
   let canceling;
   let progressId;
   let outcomeId;
@@ -139,6 +171,8 @@ export function installMaintenance(catalog, catalogProblems, openProblems, updat
 
   function openProgress(snapshot) {
     progressId = snapshot.operation_id;
+    byId("maintenance-progress-heading").textContent =
+      snapshot.operation_type === "rebuild" ? "Rebuild Catalog Progress" : "Reconciliation Progress";
     if (!progressDialog.open) showAdminModal(progressDialog);
     renderProgress(snapshot);
   }
@@ -146,19 +180,28 @@ export function installMaintenance(catalog, catalogProblems, openProblems, updat
   function openOutcome(snapshot) {
     outcomeId = snapshot.operation_id;
     const success = snapshot.state === "succeeded";
+    const rebuilt = snapshot.operation_type === "rebuild";
     const message = byId("maintenance-outcome");
     const summary = byId("maintenance-summary");
     const problems = byId("maintenance-problems");
-    byId("maintenance-results-heading").textContent = success ? "Reconciliation Results" : "Reconciliation Outcome";
+    const title = rebuilt ? "Rebuild Catalog" : "Reconciliation";
+    byId("maintenance-results-heading").textContent = `${title} ${success ? "Results" : "Outcome"}`;
+    byId("maintenance-summary-heading").textContent = `${title} Summary`;
+    byId("rebuild-results-guidance").hidden = !rebuilt;
+    viewProblems.textContent = rebuilt ? "View Catalog Problems" : "View Problems";
     summary.replaceChildren();
     problems.replaceChildren();
     byId("maintenance-success-content").hidden = !success;
     viewProblems.disabled = !success || !(snapshot.result.summary.outstanding_problems > 0);
+    viewProblems.hidden = rebuilt && viewProblems.disabled;
     if (success) {
       const { elapsed_seconds, summary: counts } = snapshot.result;
-      showMessage(message, "Catalog reconciliation completed successfully.", "success");
+      showMessage(message, rebuilt ? "Catalog rebuild completed successfully." : "Catalog reconciliation completed successfully.", "success");
       fact(summary, "Total elapsed time", `${elapsed.format(elapsed_seconds)} seconds`);
-      for (const [label, key] of resultCounts) fact(summary, label, number.format(counts[key]));
+      if (rebuilt) {
+        for (const [label, key] of rebuildCounts) fact(summary, label, number.format(counts.removed[key]));
+      }
+      for (const [label, key] of rebuilt ? rebuildResultCounts : resultCounts) fact(summary, label, number.format(counts[key]));
       if (counts.outstanding_problems) {
         const list = document.createElement("ul");
         for (const [type, count] of counts.problems_by_type) {
@@ -177,18 +220,24 @@ export function installMaintenance(catalog, catalogProblems, openProblems, updat
       total.className = "catalog-problem-total";
       total.textContent = `Total outstanding problems · ${number.format(counts.outstanding_problems)}`;
       problems.append(total);
-    } else if (snapshot.state === "canceled") {
-      showMessage(message, "Catalog reconciliation was canceled.", "warning");
     } else {
-      showMessage(message, snapshot.failure || "Catalog reconciliation failed.", "error");
+      showMessage(message, terminalMessage(snapshot), snapshot.state === "canceled" ? "warning" : "error");
     }
     if (!outcomeDialog.open) showAdminModal(outcomeDialog);
   }
 
   function renderActions(snapshot) {
-    action.textContent = snapshot.active ? "Reconciliation Progress" : "Reconcile Catalog";
-    action.disabled = starting;
+    const rebuilding = snapshot.active && snapshot.operation_type === "rebuild";
+    action.textContent = snapshot.active && !rebuilding ? "Reconciliation Progress" : "Reconcile Catalog";
+    action.disabled = starting || rebuilding;
+    rebuild.textContent = rebuilding ? "View Progress…" : "Rebuild Catalog…";
+    rebuild.disabled = starting || (snapshot.active && !rebuilding);
+    rebuildSubmit.disabled = starting || exporting || snapshot.active || !reviewing?.fingerprint;
+    rebuildCancel.disabled = starting;
+    rebuildExport.disabled = starting || exporting;
     viewResults.hidden = snapshot.state !== "succeeded";
+    viewResults.textContent = snapshot.operation_type === "rebuild" ? "Rebuild Catalog Results" : "Reconciliation Results";
+    updatePlaylistAvailability(!rebuilding);
   }
 
   function update(next, previous) {
@@ -207,16 +256,22 @@ export function installMaintenance(catalog, catalogProblems, openProblems, updat
     const terminal = !next.active && next.state !== "idle";
     const completed = terminal && (changed || previous.active);
     if (progressDialog.open && (!next.active || next.operation_id !== progressId)) progressDialog.close();
-    if (completed && next.state === "succeeded") {
+    if (next.last_successful_rebuild_id && next.last_successful_rebuild_id !== lastRebuild) {
+      lastRebuild = next.last_successful_rebuild_id;
+      if (confirmation.open && !starting) closeConfirmation();
+      resetWorkspaces();
+    }
+    if (completed && next.state === "succeeded" && next.operation_type !== "rebuild") {
       catalog.reconcileCompleted();
       catalogProblems.reconcileCompleted(next.operation_id);
     }
-    if (completed && !changed && previous.active) {
+    if (completed && next.operation_type === "rebuild" && (catalog.visible || previous.active)) {
+      openOutcome(next);
+    } else if (completed && !changed && previous.active) {
       if (catalog.visible) openOutcome(next);
       else if (next.state !== "succeeded") {
         outcomeNotice = true;
-        showMessage(notice, next.state === "canceled" ? "Catalog reconciliation was canceled."
-          : next.failure || "Catalog reconciliation failed.", next.state === "canceled" ? "warning" : "error");
+        showMessage(notice, terminalMessage(next), next.state === "canceled" ? "warning" : "error");
       }
     }
     renderProgress(next);
@@ -237,24 +292,21 @@ export function installMaintenance(catalog, catalogProblems, openProblems, updat
     renderProgress(monitor.current);
   });
 
-  action.addEventListener("click", async () => {
-    if (starting) return;
+  async function start(operationType, fingerprint) {
     const before = monitor.current;
-    if (before.active) {
-      openProgress(before);
-      return;
-    }
     starting = true;
     updateMutationAvailability(false);
     renderActions(before);
     showMessage(notice);
     outcomeNotice = false;
     try {
-      const { operation_id: id } = await adminRequest("/maintenance/reconcile", { method: "POST" });
+      const options = { method: "POST" };
+      if (fingerprint) options.json = { confirmed_fingerprint: fingerprint };
+      const { operation_id: id } = await adminRequest(`/maintenance/${operationType}`, options);
       requireResponse(typeof id === "string");
-      const latest = monitor.current;
-      if (latest.operation_id === before.operation_id) {
-        monitor.accept({ ...idle, operation_id: id, state: "running", active: true });
+      if (operationType === "rebuild") closeConfirmation();
+      if (monitor.current.operation_id === before.operation_id) {
+        monitor.accept({ ...idle, operation_id: id, operation_type: operationType, state: "running", active: true });
       } else monitor.refresh();
       const current = monitor.current;
       if (catalog.visible && current.operation_id === id) {
@@ -262,11 +314,92 @@ export function installMaintenance(catalog, catalogProblems, openProblems, updat
         else if (outcomeId !== id) openOutcome(current);
       }
     } catch (error) {
-      showMessage(notice, `Could not start reconciliation. ${error.message}`, "error");
+      if (operationType === "rebuild" && confirmation.open) {
+        if (error.code === "stale_rebuild_confirmation") await reviewConfirmation(error.message);
+        else showMessage(confirmationNotice, `Could not start rebuild. ${error.message}`, "error");
+      } else {
+        showMessage(notice, `Could not start reconciliation. ${error.message}`, "error");
+      }
       monitor.refresh();
     } finally {
       starting = false;
       updateMutationAvailability(monitor.current.catalog_mutations_allowed === true && !statusUnavailable);
+      renderActions(monitor.current);
+      if (confirmation.open) rebuildCancel.focus();
+    }
+  }
+
+  function closeConfirmation() {
+    reviewing = undefined;
+    confirmation.close();
+  }
+
+  async function reviewConfirmation(warning) {
+    const review = reviewing = {};
+    const counts = byId("rebuild-confirmation-counts");
+    counts.replaceChildren();
+    renderActions(monitor.current);
+    showMessage(confirmationNotice, "Loading rebuild confirmation…");
+    try {
+      const state = await adminRequest("/maintenance/rebuild-confirmation");
+      if (reviewing !== review) return;
+      requireResponse(typeof state.fingerprint === "string" && ["songs", "playlists", "problems"]
+        .every((key) => Number.isSafeInteger(state[key]) && state[key] >= 0));
+      for (const [label, key] of [["Catalog songs", "songs"], ["Playlists", "playlists"], ["Catalog Problems", "problems"]]) {
+        fact(counts, label, number.format(state[key]));
+      }
+      review.fingerprint = state.fingerprint;
+      showMessage(confirmationNotice, warning || "", "warning");
+    } catch (error) {
+      if (reviewing === review) showMessage(confirmationNotice, `Could not load rebuild confirmation. ${error.message}`, "error");
+    } finally {
+      renderActions(monitor.current);
+    }
+  }
+
+  action.addEventListener("click", () => {
+    if (starting) return;
+    if (monitor.current.active) openProgress(monitor.current);
+    else void start("reconcile");
+  });
+
+  rebuild.addEventListener("click", () => {
+    if (starting) return;
+    if (monitor.current.active) {
+      openProgress(monitor.current);
+      return;
+    }
+    if (hasUnsavedChanges()) {
+      showMessage(notice, unsavedWarning, "warning");
+      return;
+    }
+    showMessage(notice);
+    showMessage(byId("rebuild-export-notice"));
+    showAdminModal(confirmation);
+    confirmation.querySelector(".dialog-body").scrollTop = 0;
+    void reviewConfirmation();
+  });
+
+  rebuildCancel.addEventListener("click", closeConfirmation);
+  confirmation.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    if (!starting) closeConfirmation();
+  });
+  rebuildSubmit.addEventListener("click", () => {
+    if (!rebuildSubmit.disabled && !hasUnsavedChanges()) void start("rebuild", reviewing.fingerprint);
+  });
+  rebuildExport.addEventListener("click", async () => {
+    const notice = byId("rebuild-export-notice");
+    exporting = true;
+    renderActions(monitor.current);
+    showMessage(notice, "Exporting playlists…");
+    try {
+      const warnings = playlistExportWarnings(await downloadAllPlaylists());
+      showMessage(notice, warnings.join(" ") || "Playlist export sent to your browser for download.", warnings.length ? "warning" : "success");
+    } catch (error) {
+      showMessage(notice, error.message, "error");
+    } finally {
+      exporting = false;
       renderActions(monitor.current);
     }
   });

@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from sqlalchemy import Engine, bindparam
@@ -18,12 +19,14 @@ from who_sings_that.database.catalog_problems import (
     replace_problems,
     set_last_successful_reconciliation_at,
 )
-from who_sings_that.database.models import TrackRow
+from who_sings_that.database.models import CatalogProblemRow, PlaylistRow, TrackRow
 from who_sings_that.database.types import CatalogProblemType
 
+from .rebuild_state import read_rebuild_state
 from .reconciliation_discovery import RecordingObservation
 from .reconciliation_plan import (
     PlannedCatalogProblem,
+    RebuildRemovals,
     ReconciliationPlan,
     ReconciliationSummary,
 )
@@ -41,12 +44,28 @@ def apply_reconciliation_plan(
     engine: Engine, plan: ReconciliationPlan
 ) -> ReconciliationSummary:
     """Execute the plan without cancellation and return its summary after commit."""
+    return _apply_plan(engine, plan, None)
+
+
+def apply_rebuild_plan(
+    engine: Engine, plan: ReconciliationPlan, confirmed_fingerprint: str
+) -> ReconciliationSummary:
+    """Replace the explicitly reviewed database state with a fresh catalog."""
+    return _apply_plan(engine, plan, confirmed_fingerprint)
+
+
+def _apply_plan(
+    engine: Engine, plan: ReconciliationPlan, rebuild_fingerprint: str | None
+) -> ReconciliationSummary:
     connection = engine.connect()
     session = Session(bind=connection, join_transaction_mode="rollback_only")
     try:
         # SQLAlchemy autobegins its root transaction here. With the project's
         # pysqlite configuration this first statement starts SQLite's transaction.
         connection.exec_driver_sql("BEGIN IMMEDIATE")
+        removed = None
+        if rebuild_fingerprint is not None:
+            removed = _remove_previous_catalog(session, rebuild_fingerprint)
         _apply(session, plan)
         session.close()
         connection.commit()
@@ -68,7 +87,22 @@ def apply_reconciliation_plan(
             _LOG.exception(
                 "Could not close the connection after reconciliation committed"
             )
-        return plan.summary
+        return (
+            plan.summary if removed is None else replace(plan.summary, removed=removed)
+        )
+
+
+def _remove_previous_catalog(session: Session, fingerprint: str) -> RebuildRemovals:
+    current = read_rebuild_state(session)
+    if current.fingerprint != fingerprint:
+        raise StaleReconciliationPlanError(
+            "The catalog, playlists, or Catalog Problems changed during rebuild."
+        )
+    # Foreign-key cascades remove playlist and problem relationships.
+    session.execute(PlaylistRow.__table__.delete())
+    session.execute(CatalogProblemRow.__table__.delete())
+    session.execute(_tracks.delete())
+    return RebuildRemovals(current.songs, current.playlists, current.problems)
 
 
 def _cleanup_after_failure(

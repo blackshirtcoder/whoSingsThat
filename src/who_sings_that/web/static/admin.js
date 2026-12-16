@@ -1,17 +1,17 @@
-import { adminRequest } from "./admin-api.js?v=35";
-import { installCatalogProblems } from "./admin-catalog-problems.js?v=35";
-import { installCatalog, installDetails } from "./admin-catalog.js?v=35";
-import { installMaintenance } from "./admin-maintenance.js?v=35";
-import { installMutations } from "./admin-mutations.js?v=35";
-import { installPortablePlaylists } from "./admin-portable-playlists.js?v=35";
-import { SongSelection } from "./admin-song-query.js?v=35";
-import { showMessage } from "./admin-messages.js?v=35";
+import { adminRequest } from "./admin-api.js?v=37";
+import { installCatalogProblems } from "./admin-catalog-problems.js?v=37";
+import { installCatalog, installDetails } from "./admin-catalog.js?v=37";
+import { installMaintenance } from "./admin-maintenance.js?v=37";
+import { installMutations } from "./admin-mutations.js?v=37";
+import { installPortablePlaylists } from "./admin-portable-playlists.js?v=37";
+import { SongSelection } from "./admin-song-query.js?v=37";
+import { showMessage } from "./admin-messages.js?v=37";
 
-import { installResolvedViewer } from "./admin-resolved.js?v=35";
-import { installPlaylistEditor } from "./admin-editor.js?v=35";
+import { installResolvedViewer } from "./admin-resolved.js?v=37";
+import { installPlaylistEditor } from "./admin-editor.js?v=37";
 import {
   bindMultiSelection, byId, cell, count, playlistPath, readCompositionResolution, readPlaylists, requireResponse, showAdminModal, validPlaylist,
-} from "./admin-ui.js?v=35";
+} from "./admin-ui.js?v=37";
 
 const listing = byId("listing");
 const playlistCount = byId("playlist-count");
@@ -32,11 +32,13 @@ let portable;
 let listingReady = false;
 let listingRequest = 0;
 let listingDirty = false;
+let playlistWritesAllowed = true;
 
 function updateActions() {
   editPlaylist.disabled = !listingReady || !playlists.has(selectedId());
   viewResolved.disabled = editPlaylist.disabled;
-  deletePlaylist.disabled = !listingReady || playlists.get(selectedId())?.integrity_status !== "ok";
+  newPlaylist.disabled = !playlistWritesAllowed;
+  deletePlaylist.disabled = !playlistWritesAllowed || !listingReady || playlists.get(selectedId())?.integrity_status !== "ok";
   portable?.updateActions();
 }
 
@@ -228,7 +230,7 @@ deletePlaylist.addEventListener("click", async () => {
     if (deletion !== workflow) return;
     showImpact(workflow, impact);
     showMessage(deleteStatus);
-    confirmDelete.disabled = false;
+    confirmDelete.disabled = !playlistWritesAllowed;
   } catch (error) {
     if (deletion !== workflow) return;
     if (error.code === missingDestination) {
@@ -249,7 +251,7 @@ deleteDialog.addEventListener("cancel", (event) => {
 
 confirmDelete.addEventListener("click", async () => {
   const workflow = deletion;
-  if (!workflow?.impact || workflow.pending) return;
+  if (!playlistWritesAllowed || !workflow?.impact || workflow.pending) return;
   const confirmed = workflow.impact;
   workflow.impact = null;
   workflow.pending = true;
@@ -260,9 +262,11 @@ confirmDelete.addEventListener("click", async () => {
       method: "POST",
       json: { confirmed_fingerprint: confirmed.fingerprint },
     });
+    if (deletion !== workflow) return;
     requireResponse(result.playlist_id === workflow.id && result.deleted === true);
     finishDeletion(`Deleted “${confirmed.name}”.`, "success");
   } catch (error) {
+    if (deletion !== workflow) return;
     if (error.code === "playlist_deletion_conflict") {
       try {
         showImpact(workflow, error.detail.current_impact);
@@ -287,7 +291,7 @@ confirmDelete.addEventListener("click", async () => {
     workflow.pending = false;
     cancelDelete.disabled = false;
     if (deletion === workflow) {
-      confirmDelete.disabled = !workflow.impact;
+      confirmDelete.disabled = !playlistWritesAllowed || !workflow.impact;
       byId("delete-body").scrollTop = 0;
       cancelDelete.focus();
     }
@@ -353,11 +357,45 @@ for (const entry of workspaces) {
   });
 }
 switchWorkspace(workspaces.find(({ panel }) => location.hash === `#${panel.id}`) ?? active);
-installMaintenance(catalog, problems, () => {
-  switchWorkspace(workspaces[2], true);
-  byId("problems-heading").focus();
-}, (allowed) => {
-  mutations.setAllowed(allowed);
-  catalog.updateActions();
-  problems.updateActions();
+installMaintenance(catalog, problems, {
+  openProblems() {
+    switchWorkspace(workspaces[2], true);
+    byId("problems-heading").focus();
+  },
+  hasUnsavedChanges: () => editor.hasUnsavedChanges,
+  updateMutationAvailability(allowed) {
+    mutations.setAllowed(allowed);
+    catalog.updateActions();
+    problems.updateActions();
+  },
+  updatePlaylistAvailability(allowed) {
+    if (allowed === playlistWritesAllowed) return;
+    playlistWritesAllowed = allowed;
+    editor.setWritesAllowed(allowed);
+    portable.setImportAllowed(allowed);
+    if (deletion) confirmDelete.disabled = !allowed || deletion.pending || !deletion.impact;
+    updateActions();
+  },
+  resetWorkspaces() {
+    if (deletion) closeDeletion();
+    resolvedViewer.close();
+    mutations.reset();
+    portable.reset();
+    if (byId("song-details-dialog").open) byId("song-details-dialog").close();
+    editor.reset();
+    catalog.rebuildCompleted();
+    problems.rebuildCompleted();
+    listingRequest += 1;
+    listingDirty = true;
+    listingReady = false;
+    playlists.clear();
+    selection.clear();
+    listing.scrollTo(0, 0);
+    showMessage(feedback);
+    showMessage(listingStatus);
+    renderListing();
+    if (active === workspaces[0]) void refreshPlaylists();
+    else updateActions();
+    window.scrollTo(0, 0);
+  },
 });

@@ -1,12 +1,12 @@
-import { adminRequest } from "./admin-api.js?v=35";
-import { copyText, fileSize } from "./admin-catalog.js?v=35";
-import { showMessage } from "./admin-messages.js?v=35";
-import { bindPreviewAction } from "./admin-preview.js?v=35";
-import { resolvedSongStatus } from "./admin-resolved.js?v=35";
-import { songLength } from "./admin-song-table.js?v=35";
-import { byId, cell, compositionRequest, requireResponse, showAdminModal } from "./admin-ui.js?v=35";
+import { adminRequest } from "./admin-api.js?v=37";
+import { copyText, fileSize } from "./admin-catalog.js?v=37";
+import { showMessage } from "./admin-messages.js?v=37";
+import { bindPreviewAction } from "./admin-preview.js?v=37";
+import { resolvedSongStatus } from "./admin-resolved.js?v=37";
+import { songLength } from "./admin-song-table.js?v=37";
+import { byId, cell, compositionRequest, requireResponse, showAdminModal } from "./admin-ui.js?v=37";
 
-const unsavedWarning = "You have unsaved playlist changes. Please save or discard those changes before performing this operation.";
+export const unsavedWarning = "You have unsaved playlist changes. Please save or discard those changes before performing this operation.";
 const number = new Intl.NumberFormat();
 const playlistLabels = {
   new: ["new playlist without conflicts", "new playlists without conflicts"],
@@ -54,6 +54,21 @@ async function downloadPlaylists(path, options) {
 
 export function downloadAllPlaylists() {
   return downloadPlaylists("/playlists/export-all");
+}
+
+export function playlistExportWarnings({ collapsed, unidentifiable }) {
+  const warnings = [];
+  if (collapsed === 1) {
+    warnings.push("Export completed, but 1 distinct song membership could not be individually represented because its artist and title are identical to another song in the same playlist.");
+  } else if (collapsed) {
+    warnings.push(`Export completed, but ${number.format(collapsed)} distinct song memberships could not be individually represented because their artist and title values are identical to other songs in the same playlist.`);
+  }
+  if (unidentifiable === 1) {
+    warnings.push("1 direct song membership was omitted because the catalog record lacks a usable artist and title.");
+  } else if (unidentifiable) {
+    warnings.push(`${counted(unidentifiable, "direct song membership")} were omitted because the catalog records lack a usable artist and title.`);
+  }
+  return warnings;
 }
 
 function table(container, labels) {
@@ -132,6 +147,8 @@ export function installPortablePlaylists({ listing, hasUnsavedChanges, openDetai
   const preview = bindPreviewAction(byId("portable-preview"), byId("portable-preview-notice"));
 
   let busy = false;
+  let importAllowed = true;
+  let resetGeneration = 0;
   let file;
   let review;
   let results;
@@ -146,14 +163,14 @@ export function installPortablePlaylists({ listing, hasUnsavedChanges, openDetai
     const { size, selected } = listing();
     exportSelected.disabled = busy || !selected.size;
     exportAll.disabled = busy || !size;
-    chooseFile.disabled = busy;
+    chooseFile.disabled = busy || !importAllowed;
     cancel.disabled = busy;
-    confirm.disabled = busy || needsReview || !review?.can_import;
+    confirm.disabled = !importAllowed || busy || needsReview || !review?.can_import;
     reanalyze.hidden = !needsReview;
-    reanalyze.disabled = busy;
+    reanalyze.disabled = !importAllowed || busy;
     missingButton.disabled = busy || !review?.missing.length;
-    matchButton.disabled = busy || !review?.ambiguous.length;
-    conflictButton.disabled = busy || !review?.playlists.some((entry) => entry.existing);
+    matchButton.disabled = !importAllowed || busy || !review?.ambiguous.length;
+    conflictButton.disabled = !importAllowed || busy || !review?.playlists.some((entry) => entry.existing);
   }
 
   function setBusy(status = "", inReview = false) {
@@ -167,18 +184,7 @@ export function installPortablePlaylists({ listing, hasUnsavedChanges, openDetai
     setBusy("Exporting Playlists…");
     showMessage(notice);
     try {
-      const { collapsed, unidentifiable } = await operation();
-      const warnings = [];
-      if (collapsed === 1) {
-        warnings.push("Export completed, but 1 distinct song membership could not be individually represented because its artist and title are identical to another song in the same playlist.");
-      } else if (collapsed) {
-        warnings.push(`Export completed, but ${number.format(collapsed)} distinct song memberships could not be individually represented because their artist and title values are identical to other songs in the same playlist.`);
-      }
-      if (unidentifiable === 1) {
-        warnings.push("1 direct song membership was omitted because the catalog record lacks a usable artist and title.");
-      } else if (unidentifiable) {
-        warnings.push(`${counted(unidentifiable, "direct song membership")} were omitted because the catalog records lack a usable artist and title.`);
-      }
+      const warnings = playlistExportWarnings(await operation());
       showMessage(notice, warnings.join(" ") || "Playlist export sent to your browser for download.", warnings.length ? "warning" : "success");
     } catch (error) {
       showMessage(notice, error.message, "error");
@@ -237,6 +243,7 @@ export function installPortablePlaylists({ listing, hasUnsavedChanges, openDetai
 
   async function analyze({ fresh = false, focus = cancel } = {}) {
     if (busy || !file) return;
+    const generation = resetGeneration;
     const inReview = reviewDialog.open;
     showMessage(inReview ? reviewNotice : notice);
     setBusy("Analyzing Import…", inReview);
@@ -249,6 +256,7 @@ export function installPortablePlaylists({ listing, hasUnsavedChanges, openDetai
         conflicts = new Map();
         matches = new Map();
         updated = await importRequest();
+        if (generation !== resetGeneration) return;
         // Preserve a replacement choice only when its saved contents still
         // match the earlier review. Every refreshed proposal requires confirmation.
         for (const entry of updated.playlists) {
@@ -259,6 +267,7 @@ export function installPortablePlaylists({ listing, hasUnsavedChanges, openDetai
           }
         }
         if (conflicts.size) updated = await importRequest();
+        if (generation !== resetGeneration) return;
         for (const issue of updated.ambiguous) {
           const selected = priorMatches.get(issue.key);
           if (issue.candidates.some((candidate) => candidate.track_id === selected)) {
@@ -269,6 +278,7 @@ export function installPortablePlaylists({ listing, hasUnsavedChanges, openDetai
       } else {
         updated = await importRequest();
       }
+      if (generation !== resetGeneration) return;
       requireResponse(typeof updated.token === "string" && Array.isArray(updated.playlists)
         && Array.isArray(updated.missing) && Array.isArray(updated.ambiguous));
       review = updated;
@@ -281,6 +291,7 @@ export function installPortablePlaylists({ listing, hasUnsavedChanges, openDetai
         reviewDialog.querySelector(".dialog-body").scrollTop = 0;
       }
     } catch (error) {
+      if (generation !== resetGeneration) return;
       conflicts = priorConflicts;
       matches = priorMatches;
       needsReview = inReview;
@@ -302,7 +313,7 @@ export function installPortablePlaylists({ listing, hasUnsavedChanges, openDetai
   });
   input.addEventListener("change", () => {
     const selected = input.files[0];
-    if (!selected || busy) return;
+    if (!selected || busy || !importAllowed) return;
     file = selected;
     review = null;
     conflicts = new Map();
@@ -494,10 +505,13 @@ export function installPortablePlaylists({ listing, hasUnsavedChanges, openDetai
       showMessage(reviewNotice, unsavedWarning, "warning");
       return;
     }
+    const generation = resetGeneration;
     showMessage(reviewNotice);
     setBusy("Importing Playlists…", true);
     try {
-      results = await importRequest(true);
+      const committed = await importRequest(true);
+      if (generation !== resetGeneration) return;
+      results = committed;
       requireResponse(results.playlist_counts && results.song_counts && Array.isArray(results.missing)
         && Array.isArray(results.ambiguous) && Number.isFinite(results.elapsed_seconds));
       summary(byId("portable-results-summary"), results, true);
@@ -514,6 +528,7 @@ export function installPortablePlaylists({ listing, hasUnsavedChanges, openDetai
       showAdminModal(resultsDialog);
       resultsDialog.querySelector(".dialog-body").scrollTop = 0;
     } catch (error) {
+      if (generation !== resetGeneration) return;
       needsReview = error.code === "playlist_import_stale";
       showMessage(reviewNotice, error.message, "error");
     } finally {
@@ -528,5 +543,23 @@ export function installPortablePlaylists({ listing, hasUnsavedChanges, openDetai
   resultsDialog.addEventListener("close", () => {
     if (!chooseFile.checkVisibility()) byId("editor-portable").focus();
   });
-  return { updateActions };
+  return {
+    updateActions,
+    setImportAllowed(allowed) {
+      importAllowed = allowed;
+      updateActions();
+    },
+    reset() {
+      resetGeneration += 1;
+      for (const dialog of [matchDialog, conflictDialog, issuesDialog, reviewDialog, resultsDialog]) {
+        if (dialog.open) dialog.close();
+      }
+      file = review = results = undefined;
+      input.value = "";
+      needsReview = false;
+      preview.update(null);
+      showMessage(notice);
+      updateActions();
+    },
+  };
 }

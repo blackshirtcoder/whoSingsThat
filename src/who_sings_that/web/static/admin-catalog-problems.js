@@ -1,8 +1,8 @@
-import { adminRequest } from "./admin-api.js?v=35";
-import { showMessage } from "./admin-messages.js?v=35";
-import { renderProblemDetails } from "./admin-problem-details.js?v=35";
-import { naturalSongOrder } from "./admin-song-query.js?v=35";
-import { bindRowSelection, byId, cell, requireResponse, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=35";
+import { adminRequest } from "./admin-api.js?v=37";
+import { showMessage } from "./admin-messages.js?v=37";
+import { renderProblemDetails } from "./admin-problem-details.js?v=37";
+import { naturalSongOrder } from "./admin-song-query.js?v=37";
+import { bindRowSelection, byId, cell, requireResponse, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=37";
 
 const labels = new Map([
   ["missing_recording", "Missing file"],
@@ -64,6 +64,7 @@ function installDivider(panels, divider) {
     event.preventDefault();
     resize(values[event.key]);
   });
+  return () => resize(50);
 }
 
 export function installCatalogProblems(mutations) {
@@ -95,7 +96,7 @@ export function installCatalogProblems(mutations) {
   let detailScroll = [0, 0];
 
   for (const [type, label] of labels) filter.add(new Option(label, type));
-  installDivider(byId("problems-panels"), byId("problems-divider"));
+  const resetDivider = installDivider(byId("problems-panels"), byId("problems-divider"));
   const headers = sortableHeadings(table.tHead.rows[0], columns, (key) => {
     direction = field === key ? -direction : 1;
     field = key;
@@ -253,6 +254,18 @@ export function installCatalogProblems(mutations) {
     leave() {
       tableScroll = [viewport.scrollLeft, viewport.scrollTop];
       detailScroll = [detail.scrollLeft, detail.scrollTop];
+    },
+    rebuildCompleted() {
+      problems = [];
+      loaded = false;
+      filter.value = "";
+      field = "problem_type";
+      direction = 1;
+      resetDivider();
+      viewport.scrollTo(0, 0);
+      byId("problems-timestamp").textContent = "";
+      showMessage(notice);
+      invalidate();
     },
     reconcileCompleted(operationId) {
       if (lastCompletion === operationId) return;

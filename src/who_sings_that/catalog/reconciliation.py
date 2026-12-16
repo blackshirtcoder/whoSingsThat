@@ -18,7 +18,7 @@ from .reconciliation_discovery import (
     discover_catalog,
 )
 from .reconciliation_plan import ReconciliationSummary
-from .reconciliation_update import apply_reconciliation_plan
+from .reconciliation_update import apply_rebuild_plan, apply_reconciliation_plan
 
 
 class ReconciliationCancelled(Exception):
@@ -69,6 +69,7 @@ def reconcile_catalog(
     engine: Engine,
     music_root: str | PathLike[str],
     *,
+    rebuild_fingerprint: str | None = None,
     on_progress: Callable[[ReconciliationProgress], None] | None = None,
     is_cancelled: Callable[[ReconciliationPhase], bool] | None = None,
 ) -> ReconciliationResult:
@@ -89,6 +90,7 @@ def reconcile_catalog(
         snapshot = discover_catalog(
             engine,
             music_root,
+            include_existing=rebuild_fingerprint is None,
             on_progress=(
                 None
                 if on_progress is None
@@ -122,5 +124,9 @@ def reconcile_catalog(
         )
     if on_progress is not None:
         on_progress(DatabaseUpdateProgress())
-    summary = apply_reconciliation_plan(engine, plan)
+    summary = (
+        apply_reconciliation_plan(engine, plan)
+        if rebuild_fingerprint is None
+        else apply_rebuild_plan(engine, plan, rebuild_fingerprint)
+    )
     return ReconciliationResult(summary, monotonic() - started)

@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Who Sings That? — Administration</title>
     <link rel="icon" href="/favicon.ico">
-    <link rel="stylesheet" href="/static/admin.css?v=35">
-    <script type="module" src="/static/admin.js?v=35"></script>
+    <link rel="stylesheet" href="/static/admin.css?v=37">
+    <script type="module" src="/static/admin.js?v=37"></script>
   </head>
   <body>
     <header class="admin-header">
@@ -309,6 +309,7 @@
             <button id="catalog-replace-song" type="button" aria-haspopup="dialog" disabled>Replace in Playlists</button>
             <button id="catalog-delete-songs" type="button" aria-haspopup="dialog" disabled>Delete Songs</button>
             <button id="catalog-maintenance" type="button">Reconcile Catalog</button>
+            <button id="catalog-rebuild" type="button" aria-haspopup="dialog">Rebuild Catalog…</button>
             <button id="catalog-results" type="button" aria-haspopup="dialog" hidden>Reconciliation Results</button>
             <button id="catalog-refresh" type="button">Refresh Table</button>
           </div>
@@ -770,6 +771,23 @@
       </footer>
     </dialog>
 
+    <dialog id="rebuild-confirmation-dialog" class="catalog-dialog" aria-labelledby="rebuild-confirmation-heading">
+      <header class="dialog-heading"><h2 id="rebuild-confirmation-heading">Rebuild Catalog</h2></header>
+      <div class="dialog-body">
+        <p class="admin-message" data-severity="warning"><strong>WARNING:</strong> Rebuilding permanently removes the existing catalog records, playlists, and Catalog Problems.</p>
+        <dl id="rebuild-confirmation-counts" class="catalog-facts"></dl>
+        <p>Physical music files, completed game history, playback preferences, and scoring configuration are preserved.</p>
+        <p>You can optionally export all playlists before rebuilding and import them afterward from the Playlists workspace.</p>
+        <p id="rebuild-confirmation-notice" class="admin-message" role="status"></p>
+        <p id="rebuild-export-notice" class="admin-message" role="status"></p>
+      </div>
+      <footer class="dialog-actions">
+        <button id="rebuild-export" type="button">Export All Playlists…</button>
+        <button id="rebuild-cancel" type="button" autofocus>Cancel</button>
+        <button id="rebuild-submit" type="button" class="danger" disabled>Rebuild Catalog</button>
+      </footer>
+    </dialog>
+
     <dialog id="maintenance-progress-dialog" class="catalog-dialog" aria-labelledby="maintenance-progress-heading">
       <header class="dialog-heading"><h2 id="maintenance-progress-heading">Reconciliation Progress</h2></header>
       <div class="dialog-body">
@@ -798,6 +816,10 @@
             <h3 id="maintenance-problems-heading" class="panel-title catalog-section-heading">Catalog Problems</h3>
             <div id="maintenance-problems"></div>
           </section>
+          <div id="rebuild-results-guidance" hidden>
+            <p>Physical music files, completed game history, playback preferences, and scoring configuration remain unchanged.</p>
+            <p>Previously exported playlists can now be imported from the Playlists workspace.</p>
+          </div>
         </div>
       </div>
       <footer class="dialog-actions">

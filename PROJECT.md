@@ -6628,7 +6628,7 @@ Python operator helpers with no server route or service caller. When
 using them against the server's catalog, run them offline with the server
 stopped. Future catalog deletion, replacement, assisted resolution, and
 competing maintenance must use the same server-side admission boundary.
-Rebuild-specific playlist coordination is deferred to Rebuild Catalog.
+Rebuild-specific playlist coordination is specified in Section 64.
 
 **Decision 45 — Administrative HTTP interface.** All three operations use
 the existing trusted-LAN administrative router and access policy in Section
@@ -6965,8 +6965,8 @@ preferences, and scoring configuration are preserved.
 Include an ordinary gold **Export All Playlists…** action using the same
 export implementation available elsewhere. The browser handles the download
 and destination as usual. Export is optional, leaves the dialog open, and
-does not initiate rebuild. The maintainer can still proceed or cancel. Wiring this action to the shared
-export implementation remains pending in Assignment F.
+does not initiate rebuild. The maintainer can still proceed or cancel. The
+confirmation uses the shared portable export implementation.
 Provide an ordinary **Cancel** action and a prominent red final
 **Rebuild Catalog** action. Bind confirmation to the data presented so it
 cannot silently authorize destruction of materially different data.
@@ -6998,8 +6998,8 @@ as specified above. Both procedures leave all physical music files intact.
 | 7 | Catalog Problems workspace. Complete and accepted. |
 | 8 | Catalog deletion, song replacement, and assisted problem resolution. Complete and accepted. |
 | 9 | Portable playlist export/import. Complete and accepted. |
-| 10 | Rebuild Catalog, including convenient playlist export |
-| 11 | Integrated catalog administration acceptance |
+| 10 | Rebuild Catalog, including optional playlist export. Complete and accepted. See Section 64. |
+| 11 | Integrated catalog administration verification. Complete and accepted. See Section 64. |
 
 | Assignment | Delivery sequence |
 | --- | --- |
@@ -7008,7 +7008,7 @@ as specified above. Both procedures leave all physical music files intact.
 | C | Increment 7 — Catalog Problems workspace. Complete and accepted. |
 | D | Increment 8 — Catalog deletion, replacement, and assisted resolution. Complete and accepted. |
 | E | Increment 9 — Portable playlist export/import. Complete and accepted. |
-| F | Increments 10 and 11 — Rebuild Catalog and integrated catalog maintenance verification. Unstarted. |
+| F | Increments 10 and 11 — Rebuild Catalog and integrated catalog maintenance verification. See Section 64. Complete and accepted on administrative assets v37. |
 
 Group work into cohesive implementation assignments. Close implementation,
 automated verification, and documentation together. Use risk-proportionate
@@ -7024,29 +7024,12 @@ Preserve accepted playlist editor behavior apart from removal of manual
 song enable/disable presentation. Avoid unrelated refactoring and UI
 redesign.
 
-**Structured physical acceptance for Assignment F / Increment 11.** Prepare
-isolated fixtures with synthetic recordings, catalog problems, and playlist
-compositions. Give the operator explicit scenarios and expected observable
-behavior across the complete catalog maintenance interface.
-
-- Browse, filter, and open Details. The operator can inspect a recording
-  and continue listening in the standalone window while changing workspaces.
-- Start reconciliation, dismiss and reopen progress, and review results.
-  The visible outcome explains completion and any remaining problems.
-- Review Catalog Problems and exercise assisted resolution, replacement,
-  and deletion on fixture recordings. The operator can identify the
-  affected recording, understand the requested change, and find its
-  resulting state in the appropriate workspace.
-- Export and import a fixture playlist composition. The operator can
-  recognize the portable artifact and inspect the restored composition.
-- Review Rebuild confirmation and run Rebuild against the isolated
-  fixture. The operator can understand the scope before confirming and
-  follow the outcome back to the refreshed catalog.
-
-Review real desktop interaction, playback, visual hierarchy, and continuity
-across workflows. Complement automated regression coverage with these
-human-facing exercises. Use focused physical acceptance for the
-intervening UI assignments.
+**Acceptance responsibilities from Assignment F onward.** Codex owns
+functional acceptance, including isolated end-to-end verification of the
+maintenance workflow and investigation of regression failures. The owner
+primarily evaluates appearance, wording, readability, layout, and
+interaction ergonomics. Section 64 provides the isolated visual fixture
+and results for Assignment F.
 
 Playback Defaults, Scoring, and Game History follow catalog administration
 for v0.3.0. The developer scoring parameters remain maintainer settings
@@ -8575,3 +8558,181 @@ if [[ "${wst_portable_fixture:-}" =~ ^/tmp/wst-portable-acceptance\.[A-Za-z0-9]{
 fi
 unset wst_portable_fixture
 ```
+
+## 64. Assignment F — Rebuild Catalog and integrated acceptance
+
+Assignment F and Increments 10 and 11 are complete and accepted.
+Automated functional verification, integrated workflow testing,
+regression testing, and owner visual acceptance are complete.
+Administrative assets are v37 and Alembic remains at
+`0011_catalog_problems`.
+
+This closes the overall catalog administration development effort
+encompassing Assignments A–F. No outstanding defects remain.
+
+### 64.1 Decisions 86–94
+
+| Decision | Implementation |
+| --- | --- |
+| 86 — Fresh catalog | Rebuild removes existing songs, playlists, memberships, inclusion relationships, and Catalog Problems. It stages a fresh catalog, assigns fresh IDs and Date Added values, and updates Last Successful Reconciliation. It retains completed history, settings, and physical files. Portable playlist export and import are explicit actions. |
+| 87 — Admission | The shared maintenance controller reserves rebuild in NO_GAME. During confirmation validation and active rebuild it gates game creation, playlist writes and imports, catalog mutations, assisted resolution, and other maintenance. Catalog, playlist and Song Details reads, standalone preview, and portable export remain available. The initiating page uses the established save-or-discard warning. Obsolete saves are rejected by the existing playlist ID and composition validation. |
+| 88 — Confirmation | Catalog Songs opens one dialog with an explicit warning, three current counts, preservation and optional export guidance, and initial focus on Cancel. Export All Playlists uses the portable download path and leaves the dialog open. The destructive action checks the reviewed fingerprint and presents a refreshed review if the underlying state changed. |
+| 89 — Progress and cancellation | Rebuild uses the existing retained server status, polling, progress and cancellation gate. Enumeration, analysis, and database update are indeterminate. Inspection reports determinate progress and healthy and unhealthy counts. Closing or leaving the dialog preserves server ownership. Cancellation and failure state that the original catalog, playlists, and Catalog Problems remain unchanged. Failure includes a diagnostic. |
+| 90 — Results | The existing results interface reports committed removal, inspection, insertion and problem counts, including zeros, along with elapsed time. New problems link to Catalog Problems. The results explain what was preserved and where to import an earlier export. |
+| 91 — Presentation reset | A successful rebuild invalidates catalog and playlist data and restores affected workspaces to their initial state in place, including inactive workspaces. Navigation and the standalone preview window retain their context. Obsolete media URLs use the existing error response. Canceled and failed rebuilds preserve workspace state. Songmaster playlist discovery continues to fetch current availability when opened. |
+| 92 — Analysis reuse | The existing discovery and analysis pipeline uses an empty catalog snapshot for rebuild. Deterministic fingerprint ownership, media and metadata checks, and problem construction are shared. A readable empty library is valid. An unavailable library fails before database replacement. |
+| 93 — Atomic replacement | A single SQLite `BEGIN IMMEDIATE` transaction rechecks confirmation state, deletes affected records and relationships, inserts the new catalog and problem references, and updates Last Successful Reconciliation. Any pre-commit exception rolls back all changes, including sequence changes. SQLite's existing sequences and migrations remain in use. Backup management remains outside rebuild. |
+| 94 — Acceptance | Codex owns functional acceptance for this and future assignments. The owner evaluates appearance, wording, readability, layout, and interaction ergonomics using the isolated visual fixture. |
+
+### 64.2 Architecture
+
+A SHA-256 fingerprint covers the ordered stored rows of songs, playlists,
+playlist relationships, Catalog Problems and their references, and the
+maintenance timestamp. Confirmation reads those rows in one consistent
+snapshot. The controller reserves admission during the off-loop verification
+read and rejects rebuild while an admitted playlist write is outstanding.
+The worker verifies the fingerprint again after acquiring SQLite's write
+reservation. Existing foreign-key cascades remove dependent playlist
+memberships and problem references. The shared writer resolves planned
+problem references using the newly allocated track IDs.
+
+The controller retains the most recent successful rebuild ID independently
+of the latest operation status. A page that misses a terminal poll can
+still reset when another maintenance operation supersedes the results.
+Status and its retention follow the existing server-process lifetime.
+Administration resets its workspaces in the same document so the
+separate preview window and audio source remain independent.
+
+### 64.3 Automated verification
+
+The focused Python coverage exercises same-count stale confirmation,
+export without rebuild, both directions of playlist-write admission,
+game and maintenance restrictions, read-only access, stale saves,
+cancellation in enumeration, inspection, and analysis, and the closed
+cancellation gate once database update begins. It compares complete
+database dumps for cancellation and failure, including an injected
+failure at the last database write and an out-of-band edit after admission.
+Fresh, previously unused track IDs, current Date Added, duplicate
+ownership, problem references, cascades, and an empty rebuild are checked.
+
+The Firefox workflow drives portable export, physical rename, removal and
+addition, a real rebuild, missing and ambiguous import review, restored
+inclusion membership, and browser gameplay. It also exercises the
+confirmation and cancellation dialogs, stale confirmation, browser refresh
+and navigation during progress, simultaneous browser sessions, inactive
+workspace reset, and independent preview.
+
+The complete Python suite passed **1,161 tests**, including 10 focused
+rebuild cases. All **121 JavaScript tests** passed across 17 files. Ruff,
+Python compilation, administrative JavaScript syntax checks, and Git
+whitespace checks passed. The Alembic head check returned
+`0011_catalog_problems`.
+
+The existing Catalog Songs, Catalog Problems, Catalog Mutations, Portable
+Playlists, production UI, and live lifecycle Firefox suites passed.
+Firefox 142.0.1 reproduced baseline layout assertions in the Catalog
+Songs and Administration suites. Firefox 155.0 passed the Catalog Songs
+suite and the Administration editor layout checks. The Administration
+stale-source fixture now buffers actual responses before simulating their
+late delivery. The previous fixture reproduced a Playwright route error
+on the original commit.
+
+A separate baseline probe traced native Firefox wheel input in the
+4,100-song Resolved Songs check. At 640×480, the 131-pixel-high grid
+received an unprevented, pixel-mode wheel event with a delta of 350.
+The event moved the grid from 0 to 118 pixels. The surrounding dialog
+stayed at 0. At 600×640, the 282-pixel-high grid moved 254 pixels for
+the same requested delta. The measurements are consistent with Firefox
+limiting the distance of an individual wheel event at small viewport
+heights. The timeout was caused by the test expecting at least 200 pixels
+from one event, even when the correct scroll container was moving.
+
+The test now sends up to three real wheel events and waits for forward
+movement after each one. The 200-pixel threshold, sticky table header,
+stationary controls, keyboard scroll, and five viewports remain part of
+the check. The complete rerun reached a second single-event assumption
+in the compact membership legend. Its wheel event also moved the list,
+but the final item remained outside the viewport. The same bounded
+real-wheel helper now drives the legend to its lower boundary and the
+playlist listing past its existing 200-pixel threshold. The legend's
+visibility assertion, stationary listing controls, and scroll-isolation
+checks are retained. These corrections change only browser test code.
+
+The corrected Resolved Songs check passed all five viewports against the
+baseline application. A separate focused run on the Assignment F build
+passed the previously unreached saved and draft viewer, membership
+overflow, management scrolling, scroll isolation, and standalone
+preview checks. The complete legacy Administration rerun passed on
+Firefox 155.0 with Playwright 1.56.0, including all of those checks.
+Playwright logged an asynchronous `Target closed` warning during
+preview teardown. The preview assertions passed and the runner exited
+with status 0.
+
+The integrated Firefox run passed. It inspected seven physical files
+and committed four catalog records and three problems, one each for a
+duplicate recording, invalid media, and invalid metadata. Import
+restored three playlist definitions and both inclusion relationships.
+The removed song was reported and omitted, and the ambiguous song was
+resolved to the original recording. A scored game using the restored
+playlist produced one new history archive. The original archive,
+historical song data, playback preferences, and scoring configuration
+were verified against the pre-rebuild values. Use the runner below
+to repeat the workflow with Playwright Firefox and FFmpeg.
+
+```bash
+.venv/bin/python tests/browser/run_catalog_rebuild_regressions.py \
+  --screenshots /tmp/wst-assignment-f-acceptance/screenshots
+```
+
+### 64.4 Owner visual acceptance
+
+The owner accepted all five v36 visual scenarios covering rebuild confirmation,
+optional playlist export, active progress, the cancellation outcome,
+and successful results with navigation to Catalog Problems. The sole
+cosmetic correction in v37 adds the colon to **WARNING:** in the
+confirmation dialog, matching the administrative message convention.
+The owner verified the corrected **WARNING:** message and completed
+visual acceptance on v37.
+
+The prepared fixture for this review is
+`/tmp/wst-assignment-f-acceptance/owner.P4o9U0`. To use it, set
+`fixture=/tmp/wst-assignment-f-acceptance/owner.P4o9U0` and run the
+`serve` command below. The following commands reproduce the fixture
+from scratch. A loopback smoke test verified the visual launch and the
+starting counts of three songs, three playlists, and one Catalog Problem.
+
+Run these commands from the repository root with FFmpeg and the
+existing application environment.
+
+```bash
+fixture=$(mktemp -d /tmp/wst-rebuild-owner.XXXXXX)
+.venv/bin/python -m tools.prepare_rebuild_acceptance prepare "$fixture"
+.venv/bin/python -m tools.prepare_rebuild_acceptance serve "$fixture" --visual --port 8765
+```
+
+1. Open <http://127.0.0.1:8765/admin#catalog-workspace>. Choose **Rebuild Catalog…**
+   and inspect the warning, counts, button colors, and initial focus on Cancel.
+2. Choose **Export All Playlists…**. Review the browser download behavior and
+   the in-dialog feedback. The confirmation stays open.
+3. Choose the red **Rebuild Catalog** button. The fixture holds inspection
+   for about 15 seconds so the progress dialog can be reviewed. Close and
+   reopen it using **View Progress…** if desired.
+4. Use **Cancel** during inspection and review the cancellation outcome.
+5. Run rebuild again and let it complete. Review the results and the
+   **View Catalog Problems** navigation.
+
+Stop the fixture server with Ctrl+C. Remove the directory created by
+`mktemp` with `rm -r -- "$fixture"` and remove the downloaded export from
+the browser's download folder if desired. For a fresh retry, create a new
+directory and repeat the preparation command.
+
+Screenshots captured by the integrated Firefox runner are in
+`/tmp/wst-assignment-f-acceptance/screenshots/`.
+
+| View | File |
+| --- | --- |
+| Confirmation | `01-confirmation.png` |
+| Optional export | `02-optional-export.png` |
+| Active progress | `03-active-progress.png` |
+| Cancellation | `04-cancellation.png` |
+| Successful results | `05-results.png` |

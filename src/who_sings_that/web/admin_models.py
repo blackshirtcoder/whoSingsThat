@@ -10,6 +10,7 @@ from who_sings_that.application.maintenance import (
     MaintenanceProgress,
     MaintenanceRejection,
     MaintenanceState,
+    MaintenanceType,
 )
 from who_sings_that.catalog import (
     CatalogProblemCode,
@@ -44,7 +45,8 @@ class MaintenanceStatusResponse(BaseModel):
     active: bool
     catalog_mutations_allowed: bool = False
     operation_id: UUID | None
-    operation_type: Literal["reconcile"] | None
+    operation_type: MaintenanceType | None
+    last_successful_rebuild_id: UUID | None
     progress: MaintenanceProgress | None
     cancellation_available: bool
     cancellation_pending: bool

@@ -21,6 +21,8 @@ def test_admin_page_and_assets_work_without_game_membership(tmp_path: Path) -> N
         assert page.headers["cache-control"] == "no-store"
         assert "<h1>Who Sings That? Administration</h1>" in page.text
         assert 'aria-current="page">Playlists</a>' in page.text
+        confirmation = page.text.split('<dialog id="rebuild-confirmation-dialog"', 1)[1].split("</dialog>", 1)[0]
+        assert '<strong>WARNING:</strong> Rebuilding permanently removes' in confirmation
         assert not client.cookies
 
         style = re.search(r'<link rel="stylesheet" href="([^"]+)"', page.text)
@@ -28,7 +30,7 @@ def test_admin_page_and_assets_work_without_game_membership(tmp_path: Path) -> N
         assert style and script
         stylesheet, entrypoint = style[1], script[1]
         version = urlsplit(stylesheet).query
-        assert version == "v=35" and urlsplit(entrypoint).query == version
+        assert version == "v=37" and urlsplit(entrypoint).query == version
         css = client.get(stylesheet)
         assert css.status_code == 200 and css.headers["content-type"].startswith("text/css")
         module = client.get(entrypoint)

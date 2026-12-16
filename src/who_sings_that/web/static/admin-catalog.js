@@ -1,9 +1,9 @@
-import { showMessage } from "./admin-messages.js?v=35";
-import { bindPreviewAction } from "./admin-preview.js?v=35";
-import { matchesResolvedStatus, resolvedSongStatus } from "./admin-resolved.js?v=35";
-import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=35";
-import { installSongTable, songLength, trackCells } from "./admin-song-table.js?v=35";
-import { byId, cell, compositionRequest, requireResponse, showAdminModal, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=35";
+import { showMessage } from "./admin-messages.js?v=37";
+import { bindPreviewAction } from "./admin-preview.js?v=37";
+import { matchesResolvedStatus, resolvedSongStatus } from "./admin-resolved.js?v=37";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=37";
+import { installSongTable, songLength, trackCells } from "./admin-song-table.js?v=37";
+import { byId, cell, compositionRequest, requireResponse, showAdminModal, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=37";
 
 const number = new Intl.NumberFormat();
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -143,6 +143,7 @@ export function installCatalog(mutations, openDetails) {
   const notice = byId("catalog-notice");
   const refreshButton = byId("catalog-refresh");
   const content = byId("catalog-content");
+  const scroller = byId("catalog-songs");
   const deleteSongs = byId("catalog-delete-songs");
   const replaceSong = byId("catalog-replace-song");
   let records = new Map();
@@ -150,6 +151,7 @@ export function installCatalog(mutations, openDetails) {
   let stale = true;
   let loading = false;
   let request = 0;
+  let resetViewport = false;
 
   function updateActions() {
     details.disabled = loading || table.selected.size !== 1;
@@ -196,6 +198,10 @@ export function installCatalog(mutations, openDetails) {
       }));
       table.replaceCatalog(records, prepareSongSearch(records.values()), songDirectories(records.values()));
       content.hidden = false;
+      if (resetViewport && !workspace.hidden) {
+        scroller.scrollTo(0, 0);
+        resetViewport = false;
+      }
       stale = false;
       showMessage(notice);
     } catch (error) {
@@ -232,11 +238,26 @@ export function installCatalog(mutations, openDetails) {
   return {
     updateActions,
     invalidateMemberships,
-    enter() { if (stale && !loading) void refresh(); },
+    enter() {
+      if (stale && !loading) void refresh();
+      else if (resetViewport) {
+        scroller.scrollTo(0, 0);
+        resetViewport = false;
+      }
+    },
     get visible() { return !workspace.hidden; },
+    rebuildCompleted() {
+      resetViewport = true;
+      records.clear();
+      directCounts = {};
+      table.reset();
+      content.hidden = true;
+      showMessage(notice);
+      invalidateMemberships();
+    },
     reconcileCompleted() {
       if (!content.hidden) table.clearSelection();
-      byId("catalog-songs").scrollTop = 0;
+      scroller.scrollTop = 0;
       invalidateMemberships();
     },
   };

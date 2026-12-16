@@ -1,10 +1,10 @@
-import { showMessage } from "./admin-messages.js?v=35";
-import { bindPreviewAction } from "./admin-preview.js?v=35";
+import { showMessage } from "./admin-messages.js?v=37";
+import { bindPreviewAction } from "./admin-preview.js?v=37";
 import {
   compileSongExpression, matchingSongs, songDirectoryFilter, songInheritance, songMembershipFilter,
   naturalSongOrder, SongSelection, sortSongs,
-} from "./admin-song-query.js?v=35";
-import { bindMultiSelection, bindRowSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=35";
+} from "./admin-song-query.js?v=37";
+import { bindMultiSelection, bindRowSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=37";
 
 const unrestricted = compileSongExpression("");
 const format = new Intl.NumberFormat();
@@ -300,6 +300,14 @@ export function installSongTable(panel, renderCells, updateActions, openRow, {
       sortRecords();
       render(true);
       container.scrollTop = 0;
+    },
+    reset() {
+      focusedRow = null;
+      loadRecords(new Map(), new Map(), [], true);
+      records = [];
+      sortRecords();
+      render(true);
+      container.scrollTo(0, 0);
     },
     clearSelection() {
       selection.clear();

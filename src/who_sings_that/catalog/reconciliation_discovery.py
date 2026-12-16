@@ -112,6 +112,7 @@ def discover_catalog(
     engine: Engine,
     music_root: str | os.PathLike[str],
     *,
+    include_existing: bool = True,
     on_progress: ProgressCallback | None = None,
     is_cancelled: CancellationCheck | None = None,
 ) -> DiscoverySnapshot:
@@ -123,7 +124,7 @@ def discover_catalog(
     """
     _check_cancelled(is_cancelled)
     try:
-        existing_tracks = list_tracks(engine)
+        existing_tracks = list_tracks(engine) if include_existing else ()
     except (SQLAlchemyError, ValueError, KeyError, TypeError) as error:
         raise DiscoveryError(f"could not read the existing catalog: {error}") from error
 

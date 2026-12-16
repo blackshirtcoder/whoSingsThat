@@ -627,6 +627,7 @@ body:has(#catalog-workspace:not([hidden])) > main,
 
 .catalog-dialog[open] { display: flex; flex-direction: column; }
 .catalog-dialog :is(.dialog-heading, .dialog-actions) { flex: none; }
+#rebuild-confirmation-dialog { width: min(36rem, calc(100% - 1.5rem)); }
 #song-details-dialog { width: min(50rem, calc(100% - 1.5rem)); }
 .catalog-section-heading {
   margin: 0 0 .5rem;
