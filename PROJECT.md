@@ -2,7 +2,7 @@
 
 ## Status
 
-**v0.3.0 release preparation and implementation reference.**
+**v0.3.0 released on December 16, 2026. The v1.0.0 development roadmap is approved.**
 
 This document describes the current web game and its architectural invariants.
 Sections labeled by implementation phase describe facilities that now work
@@ -20,8 +20,8 @@ administrative song preview.
 |---|---|---|
 | v0.1.0 | Feature-complete core gameplay | Released 2026-12-08 |
 | v0.2.0 | Complete playlist administration | Released and accepted 2026-12-11 |
-| v0.3.0 | Complete remaining administrative functionality | Functionally complete and owner-accepted. Release pending review and tagging. |
-| v1.0.0 | Production readiness and final acceptance | Planned |
+| v0.3.0 | Complete remaining administrative functionality | Released and physically accepted 2026-12-16. See Section 67. |
+| v1.0.0 | Production readiness and final acceptance | Roadmap approved. See Section 68. |
 
 The annotated `v0.2.0` tag points to release commit
 `af0856824689d86878bcdc5836221d742dc5d769`. The release completes playlist
@@ -36,7 +36,7 @@ No outstanding defects were identified.
 Sections 61–66 record the delivered catalog, playlist portability, playback
 and scoring, and Game History workflows and their acceptance. The
 [v0.3.0 release notes](docs/release-notes-v0.3.0.md) describe the changes and
-upgrade requirements. Section 68 consolidates the proposed v1.0.0 roadmap.
+upgrade requirements. Section 68 records the approved v1.0.0 roadmap.
 
 ## 1. Product Summary
 
@@ -6935,11 +6935,10 @@ in Section 61.9.
 
 #### Initializing the v1.0.0 production installation
 
-The maintainer plans to discard the entire development database, create an
-empty database with the final Alembic migration chain, and populate its
-catalog using Rebuild Catalog. This installation procedure discards all
-development data, including playlists, completed-game history, playback
-preferences, scoring settings, and identity sequences. Initial settings
+Production starts with a fresh database created by the standalone initializer
+in Assignment E. Assignment G populates its catalog using Rebuild Catalog.
+Development playlists, completed-game history, playback preferences, scoring
+settings, and identity sequences are excluded. Initial settings
 come from the fresh installation defaults. Ordinary Rebuild Catalog on an
 existing installation keeps its history, settings, and catalog ID sequence
 as specified above. Both procedures leave all physical music files intact.
@@ -9081,85 +9080,147 @@ and **Winning score**. The owner also verified the left-aligned two-line
 right-aligned numeric values, and the vertical centering of the other
 headings.
 
-## 67. v0.3.0 development closeout
+## 67. v0.3.0 release closeout
 
-All planned functional development and owner visual acceptance for v0.3.0
-are complete. Package metadata and the OpenAPI application version report
-0.3.0. Administrative assets are v41 and the Alembic head is
-`0012_scoring_snapshots`. The architect and owner will review the release
-preparation before committing and creating the annotated tag.
+v0.3.0 was released on December 16, 2026, at commit
+`634cc8dc9c29da834ab7b007ae887f78184542c8`. The annotated `v0.3.0` tag
+was pushed and verified on origin. All planned functionality and owner
+physical acceptance were completed. Package metadata and the OpenAPI
+application version report 0.3.0. Administrative assets are v41 and the
+Alembic head is
+`0012_scoring_snapshots`.
 
-Release verification passed 1,185 Python tests, 121 JavaScript cases across
-17 files, and all ten Firefox runners using Firefox 155.0 with Playwright
-1.56.0. Ruff lint, Python compilation, JavaScript syntax, and Git whitespace
+Final release verification passed 1,185 Python tests, 121 JavaScript tests
+across 17 files, and all 10 Firefox regression suites using Firefox 155.0
+with Playwright 1.56.0. Ruff lint, Python compilation, JavaScript syntax, and Git whitespace
 checks passed. The Ruff formatter flagged the same 65 files as the starting
 commit. The known Playwright `Target closed` warning during Administration
 preview teardown did not affect assertions. Disposable SQLite databases
 verified both a fresh migration and an upgrade from `0008_playlist_inclusions`.
 
-## 68. Proposed v1.0.0 roadmap
+## 68. Approved v1.0.0 development roadmap
 
-For architect and owner review. The sequence puts stabilization before
-production initialization and final acceptance. The approved design and
-acceptance decisions in the preceding sections continue to apply.
+### Decision 113 — v1.0.0 scope
 
-### Stabilization
+Complete Assignments A through H in order. The approved design and
+acceptance decisions in the preceding sections continue to apply. Add
+functionality only when demonstrably necessary for production readiness.
+Existing Ruff formatting discrepancies do not independently justify a mass
+reformat.
 
-1. **Audit natural sorting across the application.** Apply the Section 60.10
-   rules to administrative and player-facing lists. Include Playlist editor
-   Source and Destination songs, the Songmaster playlist selector, and
-   interactive sorting on all five main Playlists columns. Preserve selection,
-   missing-values-last behavior, and explicitly ranked or chronological order.
-2. **Harmonize player-facing and administrative UI.** Review both surfaces
-   for consistent control states. Apply the approved administrative gold
-   button convention to player actions, including hover, pressed, disabled,
-   and focus states. Review destructive player actions individually with the
-   owner. Preserve gameplay behavior and accepted administrative interactions.
-3. **Audit terminology and messages.** Apply Section 61.12's song, file, and
-   catalog record terminology to progress, results, and other user-facing
-   text. Align player-facing severity and message treatment with the
-   approved administrative presentation where appropriate.
-4. **Complete final sound asset replacement and acceptance.** Review the
-   interface sounds and playback behavior with the owner. Preserve the
-   accepted notification and winner-celebration behavior.
-5. **Review code and documentation.** Confirm invariants and operator
-   instructions against the installed application, resolve defects found
-   during stabilization, and rerun full verification on isolated fixtures
-   before initializing production.
+#### A — Application-wide natural sorting audit
 
-### Production setup and acceptance
+Apply the Section 60.10 rules to administrative and player-facing lists.
+Include Playlist editor Source and Destination songs, the Songmaster playlist
+selector, and interactive sorting on all five main Playlists columns. Preserve
+selection, missing-values-last behavior, and explicitly ranked or
+chronological order.
 
-6. **Consolidate Alembic for the first production installation.** Establish
-   the agreed `0001` initial production schema, verify schema and defaults
-   against the developmental head with isolated databases, and verify
-   initialization and restart from the consolidated baseline.
-7. **Verify production music access and configure systemd.** Confirm the
-   service account can read the configured MP3 collection, including any
-   required mount, and can write the SQLite database directory. Document
-   the configured database path, music root, LAN bind and invite URL,
-   startup dependencies, logging, and shutdown behavior. Use one server
-   process and account for cooperative maintenance shutdown when a
-   filesystem stalls (Section 61.9).
-8. **Initialize and populate a fresh production database.** Apply the
-   consolidated migration to an empty SQLite database, then populate the
-   catalog with Rebuild Catalog. Start with fresh installation defaults
-   and an empty history. Keep development data out of production.
-9. **Convert legacy Android playlists once.** Convert the owner's playlist
-   directory to portable v1 JSON and import through WST against the rebuilt
-   catalog. Review unmatched or ambiguous songs and name conflicts with the
-   owner. A permanent converter is outside the agreed scope (Section 61.14).
-10. **Deploy and complete production acceptance.** Verify service startup,
-    graceful shutdown and restart, LAN connectivity, playback and preview,
-    playlist import and gameplay, maintenance, scoring, and archived history.
-    Complete automated functional verification and owner review of visual
-    presentation and real-device use before approving v1.0.0.
+#### B — GUI harmonization, terminology, and message consistency
 
-### Candidates for after v1.0.0
+Review player-facing and administrative interfaces for consistent control states. Apply the approved
+administrative gold button convention to player actions, including hover,
+pressed, disabled, and focus states. Review destructive player actions
+individually with the owner. Preserve gameplay behavior and accepted
+administrative interactions.
 
-- Playlist definition merging is already deferred beyond v1.0.0 (Section 61.17).
-- Interactive membership legend filtering can follow the sorting audit
-  as a separate enhancement (Section 60). An administrative music-root
-  configuration workflow can also wait. The launch configuration provides
-  the current deployment mechanism (Section 61.17).
-- Section 49's future directions, including long-term statistics, remote
-  play, and active-game restart recovery, remain outside the v1.0.0 proposal.
+Apply Section 61.12's song, file, and catalog record terminology to progress,
+results, and other user-facing text. Align player-facing severity and message
+treatment with the approved administrative presentation where appropriate.
+
+#### C — Final sound assets and acceptance
+
+Complete the final sound asset replacement. Review the interface sounds and
+playback behavior with the owner. Preserve the accepted notification and
+winner-celebration behavior.
+
+#### D — Final code and documentation audits
+
+Conduct the independent audits in Decision 114 and resolve approved findings.
+Confirm invariants and operator instructions against the installed
+application, resolve defects found during stabilization, and rerun full
+verification on isolated fixtures before initializing production.
+
+#### E — Alembic consolidation and standalone database initializer
+
+Establish the agreed `0001` initial production schema, verify schema and
+defaults against the developmental head with isolated databases, and verify
+initialization and restart from the consolidated baseline.
+
+Provide a standalone command that creates a fully initialized, empty WST
+database at an explicitly specified path. Use the same Alembic initialization
+machinery as server startup and include all required initial configuration
+records. Refuse to overwrite an existing database. Verify successful
+initialization and report the database path and schema revision. Run the
+command without starting the web server. Retain automatic database
+initialization at server startup.
+
+#### F — Production configuration and systemd service
+
+Track example environment configuration and systemd service definition files
+in the repository. Store installation-specific configuration and the
+production database outside the Git repository, provisionally at
+`/etc/wst/wst.conf` and `/var/lib/wst/wst.sqlite3`, respectively. Both paths
+are provisional until the deployment design is finalized. Install the systemd
+service definition. Document installation, configuration, service management,
+and update procedures. Preserve persistent configuration, database, and music
+files when replacing or updating the application checkout.
+
+Confirm the service account can read the configured MP3 collection, including
+any required mount, and can write the SQLite database directory. Document the
+configured database path, music root, LAN bind and invite URL, startup
+dependencies, logging, and shutdown behavior. Use one server process and
+account for cooperative maintenance shutdown when a filesystem stalls
+(Section 61.9).
+
+#### G — Production catalog initialization and legacy Android playlist conversion/import
+
+Create a fresh production database with the standalone initializer, then
+populate the catalog with Rebuild Catalog. Start with fresh installation
+defaults and an empty history. Keep development data out of production.
+
+Perform the one-time conversion of the owner's legacy Android playlist
+directory to portable v1 JSON and import through WST against the rebuilt
+catalog. Review unmatched or ambiguous songs and name conflicts with the
+owner. A permanent converter is outside the agreed scope (Section 61.14).
+
+#### H — Production acceptance and v1.0.0 release
+
+Verify service startup, graceful shutdown and restart, LAN connectivity,
+playback and preview, playlist import and gameplay, maintenance, scoring, and
+archived history. Complete automated functional verification and owner review
+of visual presentation and real-device use before approving and releasing
+v1.0.0.
+
+#### Deferred beyond v1.0.0
+
+- Playlist merging (Section 61.17).
+- Interactive membership legend filtering (Section 60).
+- Administrative music-root configuration (Section 61.17). Production uses
+  the launch configuration for the music root.
+- Long-term statistics and charts (Section 49).
+- Persistent player profiles (Section 49).
+- Active-game crash/restart recovery (Section 49).
+- Multiple concurrent games (Section 49).
+- Internet-based remote gameplay (Section 49).
+- Windows packaging (Section 49).
+
+### Decision 114 — Model selection and independent code review
+
+GPT-6.2-Sol remains the primary implementation and functional acceptance
+model. GPT-6.3-Astra is reserved for independent code audits, subject to
+available work units. Run independent audits in NEW sessions with HIGH
+reasoning. Auditors report findings without modifying application code.
+The owner and project architect evaluate findings before authorizing
+remediation. Sol implements approved corrections. Astra independently
+verifies significant corrections where warranted.
+
+The planned independent audit areas are:
+
+- Gameplay engine.
+- Persistence and catalog administration.
+- Web application.
+- Architecture and maintainability.
+
+Consider a subsequent focused audit of production database initialization
+and deployment machinery after Assignments E and F.
