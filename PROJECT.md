@@ -502,6 +502,7 @@ Manual Songmaster transfer is legal only when no round is active:
 - `ROUND_COMPLETE`
 
 The current Songmaster selects another **connected** player and confirms the transfer.
+Decision 116 governs the voluntary recipient list order and selection retention.
 
 The recipient need not accept.
 
@@ -4029,14 +4030,10 @@ sort changes. Explicitly ranked or chronological displays retain their
 intended primary order.
 
 Before v1.0.0, audit existing administrative and player-facing lists and
-tables for this standard. Include the Playlist editor's Source and
-Destination song tables, which currently use alphabetical text ordering,
-and the Songmaster Controls playlist selector, whose sort remains
-unverified. For v1.0.0 production preparation, add interactive sorting
-to the main Playlists table as part of this deferred audit. Include all
-five columns (Playlist, Description, Direct songs, Direct child playlists,
-and Unique resolved songs). Review other user-facing lists and tables
-where applicable.
+tables for this standard. Increment A2a applies it to the Playlist editor
+song grids and adds interactive sorting on all five main Playlists columns.
+The Songmaster Controls playlist selector and other lists remain in the
+scope of Assignment A.
 
 Operational messages use the shared `admin-messages.js` renderer and
 `admin.css` styles. Each begins with a bold uppercase severity and a colon.
@@ -4059,8 +4056,10 @@ dialogs support keyboard operation. The deletion impact scrolls within
 the dialog so the operator can always reach the controls.
 
 The listing loads on open and refreshes on demand and after a successful
-mutation. It keeps server order and displays direct songs, direct child
-playlists, and unique resolved stored songs. Corrupt entries remain visible
+mutation. It defaults to natural Playlist order ascending and also sorts
+by Description, Direct songs, Direct child playlists, or Unique resolved
+songs. Sort state persists through refresh, editor return, save, and
+portable playlist import. Corrupt entries remain visible
 with an integrity error and an unavailable resolved count. Delete is
 available for a selected healthy entry in a current listing. Refresh retains
 selection by playlist ID when present and ignores obsolete responses. A failed
@@ -9108,6 +9107,11 @@ functionality only when demonstrably necessary for production readiness.
 Existing Ruff formatting discrepancies do not independently justify a mass
 reformat.
 
+Every browser acceptance report must record the actual browser product and
+version used for each run. For automated runs, also record the automation
+tool version. Verify the launched browser version when using an executable
+override.
+
 #### A — Application-wide natural sorting audit
 
 Apply the Section 60.10 rules to administrative and player-facing lists.
@@ -9224,3 +9228,109 @@ The planned independent audit areas are:
 
 Consider a subsequent focused audit of production database initialization
 and deployment machinery after Assignments E and F.
+
+### Decision 115 — Playlist Membership legend ordering
+
+Naturally sort child playlist names and assign child colors in that order.
+Keep the gray direct-membership indicator first and synchronize all row
+indicators with the legend. Color assignments need not persist.
+
+### Decision 116 — Voluntary Songmaster transfer ordering
+
+Naturally sort eligible recipients by player display name, with exact public
+participant ID as the final tie-breaker. Preserve the selected recipient
+while eligible. Voluntary transfer is a social decision. This decision
+supersedes any earlier join-order rationale for listing voluntary recipients.
+Automatic Songmaster recovery, failover, standings, membership ordering,
+and transfer eligibility retain their existing rules.
+
+### Decision 117 — Round Details sorting
+
+For alternate column sorts, use original deck position ascending as the
+tie-breaker. This preserves historical order within ties. Empty archived
+Artist and Title values are missing and sort last in either direction.
+
+Implementation of Decisions 115–117 is reserved for subsequent increments.
+
+### Assignment A, Increment A2a
+
+Administrative asset version 42 applies the shared case- and
+accent-insensitive natural comparison to Source Songs, Source Playlists
+song rows, and Destination Direct Songs. All three retain their existing
+columns, numeric Length order, ascending secondary song keys, and exact
+track ID ties. Catalog Songs and Resolved Songs use the same song ordering
+as before.
+
+The main Playlists table defaults to Playlist ascending. Its five sortable
+headings use native buttons with visible keyboard focus and a single
+active direction indicator. Description uses natural text order. The
+three count columns use numeric order and right-aligned values. Missing
+descriptions and unavailable resolved counts sort last. Ties use ascending
+natural playlist name where applicable, followed by exact playlist ID.
+Shift-range selection follows displayed order. The active sort survives
+refresh, editor return, save, and portable import. Import still clears
+selection and resets the table scroll position.
+
+Verification used temporary SQLite fixtures and isolated music roots.
+All 119 focused Python tests passed, including the v42 asset graph check.
+The 123 JavaScript tests passed, including numeric runs with leading zeroes,
+Unicode equivalence, missing values, numeric zero, and exact wide IDs.
+The focused Firefox sorting runner passed for the main table, all three
+editor song grids, Catalog Songs, and Resolved Songs. The portable Firefox
+suite passed, including sort retention and selection and scroll reset
+after import. The existing Source Songs, Destination Direct Songs, Source
+Playlists, and Resolved Songs Firefox scenarios also passed when run
+directly. Playwright logged a `Target closed` warning during teardown.
+Both broad Firefox suites reproduced pre-existing layout assertion failures
+on baseline `95cb5d4` and on A2a, in the Administration Source search help
+and Catalog search help checks. The full Python invocation terminated before
+completion. Its asset-version failure was corrected and retested in the
+focused run. Ruff, administrative JavaScript syntax checks, and
+`git diff --check` passed.
+
+Owner visual acceptance uses the isolated fixture at
+`/tmp/wst-a2a-visual.tOivcu`. It includes long descriptions, zero counts,
+and two deliberately corrupt playlists with unavailable resolved counts.
+Review `01-description-ascending.png` and
+`02-resolved-songs-descending.png` in that directory. Start the server
+with the fixture's `catalog.sqlite3` and `music` paths explicitly set,
+open `/admin`, and try both directions on all five headings. Check triangle
+placement, keyboard focus, description wrapping, numeric alignment, and
+Shift-selection in a reordered list.
+
+#### A2a owner acceptance and verification follow-up
+
+The owner completed visual acceptance in Firefox 161 and approved the main
+Playlists appearance, sortable headings, direction indicators, description
+wrapping, numeric alignment, and natural ordering.
+
+The main Playlists table always displays the fixed message **ERROR:
+Integrity error** for an affected row. The listing response carries a
+status and a null resolved count. The row also shows **Unavailable** in
+Unique resolved songs. Stored inclusion cycles, missing included playlists,
+and unresolved stored track membership can produce that status. The list
+renderer receives only the status and uses the same short message for
+each case.
+
+The original automated A2a browser verification used Playwright 1.56.0
+with its default Firefox 142.0.1 executable. The invocation records show
+no executable override, and replaying that launch reported both versions.
+The Administration and Catalog search-help layout failures reproduced on
+unchanged baseline `95cb5d4` under the same Firefox/Playwright versions
+and suite viewport settings.
+
+The prior Codex transcript records an initial batched Python request
+without a launch result. A subsequent standalone full-suite command did
+launch, reached 91% progress, and returned exit status 143. The available
+records do not identify the command associated with the truncated
+review-timeout notice or establish the cause of the later termination.
+The missing batch result is consistent with the notice.
+
+Follow-up verification completed with isolated fixtures. The full Python
+suite passed all 1,185 tests in 242.99 seconds. The administrative v42
+asset graph assertion also passed in a standalone run. The complete
+Administration and Catalog suites both exited successfully on Firefox
+155.0 with Playwright 1.56.0, using the browser build from v0.3.0 release
+verification. Both runs used their existing layout assertions. The
+Administration run emitted the known Playwright `Target closed`
+teardown warning and passed its assertions. `git diff --check` passed.

@@ -105,6 +105,17 @@ def exercise(page: Page, url: str, fixture: Path) -> None:
     page.locator("#cancel-editor").click()
     page.locator("#discard-draft").click()
 
+    # A completed import refreshes the active order and resets selection and scroll.
+    viewport = page.viewport_size
+    page.set_viewport_size({"width": 1280, "height": 420})
+    listing = page.locator("#listing")
+    order = listing.get_by_role("columnheader", name="Direct songs")
+    order.get_by_role("button").click(click_count=2)
+    expect(order).to_have_attribute("aria-sort", "descending")
+    left.click()
+    listing.evaluate("(el) => el.scrollTop = el.scrollHeight")
+    assert listing.evaluate("(el) => el.scrollTop") > 0
+
     held_review = []
     page.route(REVIEW, lambda route: held_review.append(route), times=1)
     with page.expect_request(REVIEW):
@@ -133,6 +144,12 @@ def exercise(page: Page, url: str, fixture: Path) -> None:
     close_results()
     expect(rows.filter(has_text="Clean Mix")).to_be_visible()
     expect(rows.locator("xpath=self::tr[@aria-selected='true']")).to_have_count(0)
+    expect(order).to_have_attribute("aria-sort", "descending")
+    expect(rows.locator("td:nth-child(3)")).to_have_text(["3", *["1"] * 7, *["0"] * 7])
+    expect(rows.locator("th").nth(1)).to_have_text("Clean Branch")
+    expect(rows.locator("th").nth(2)).to_have_text("Clean Leaf")
+    assert listing.evaluate("(el) => el.scrollTop") == 0
+    page.set_viewport_size(viewport)
 
     upload("missing.json")
     expect(review).to_contain_text("2 missing and 0 unresolved")

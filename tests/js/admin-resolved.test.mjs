@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { matchesResolvedStatus, resolvedMembership, resolvedSongStatus } from "../../src/who_sings_that/web/static/admin-resolved.js";
-import { naturalSongOrder, sortSongs } from "../../src/who_sings_that/web/static/admin-song-query.js";
+import { sortSongs } from "../../src/who_sings_that/web/static/admin-song-query.js";
 
 function status(fields = {}) {
   return resolvedSongStatus({ media_status: "valid", problems: [], ...fields });
@@ -47,7 +47,7 @@ test("resolved sorting uses natural metadata, numeric status and exact ID tie-br
     { track_id: 4, artist: null, title: "Song", status_order: 2 },
   ];
   const sortIds = (key, direction) =>
-    sortSongs(songs, key, direction, naturalSongOrder).map(({ track_id }) => track_id);
+    sortSongs(songs, key, direction).map(({ track_id }) => track_id);
   assert.deepEqual(sortIds("artist", 1), [first, second, 3, 4]);
   assert.deepEqual(sortIds("artist", -1), [3, first, second, 4]);
   assert.deepEqual(sortIds("status_order", 1), [3, 4, first, second]);

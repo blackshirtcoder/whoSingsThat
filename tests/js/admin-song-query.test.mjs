@@ -208,7 +208,7 @@ test("sort order is case insensitive, numeric for Length, with fixed secondary o
   assert.deepEqual(trackIds(sortSongs(tracks)), [2, 1, 3, id, 4]);
 });
 
-test("English alphabetical sorting groups accents and case, then uses secondary metadata and exact IDs", () => {
+test("English natural sorting groups accents and case, then uses secondary metadata and exact IDs", () => {
   const accented = [
     { track_id: id, artist: "Älva", title: "Écho" },
     { track_id: id - 1n, artist: "ALVA", title: "Echo" },
@@ -248,4 +248,20 @@ test("selection uses exact IDs and visible ranges, retaining only visible identi
   assert.deepEqual([...selection.selected], [5, 4, 6]);
   selection.reconcile([5, 4, 6, id]);
   assert.equal(selection.selected.has(id), false);
+});
+
+test("song sorting treats embedded 2 and 02 as equal and preserves display text", () => {
+  const songs = [
+    { track_id: id, artist: "CAFÉ 02", title: "Take 2", duration_seconds: 0 },
+    { track_id: id - 1n, artist: "Cafe\u0301 2", title: "Take 02", duration_seconds: 0 },
+    { track_id: 1, artist: "Cafe 2", title: "Take 10", duration_seconds: 10 },
+    { track_id: 2, artist: "Café 10", title: "Take 1", duration_seconds: 2 },
+    { track_id: 3, artist: "", title: null, duration_seconds: null },
+  ];
+  const sorted = sortSongs(songs, "artist");
+  assert.deepEqual(trackIds(sorted), [id - 1n, id, 1, 2, 3]);
+  assert.equal(sorted[0].artist, "Cafe\u0301 2");
+  assert.deepEqual(trackIds(sortSongs(songs, "artist", -1)), [2, id - 1n, id, 1, 3]);
+  assert.deepEqual(trackIds(sortSongs(songs, "title", -1)), [1, id - 1n, id, 2, 3]);
+  assert.deepEqual(trackIds(sortSongs(songs, "duration_seconds")), [id - 1n, id, 2, 1, 3]);
 });

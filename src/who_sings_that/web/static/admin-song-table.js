@@ -1,10 +1,10 @@
-import { showMessage } from "./admin-messages.js?v=41";
-import { bindPreviewAction } from "./admin-preview.js?v=41";
+import { showMessage } from "./admin-messages.js?v=42";
+import { bindPreviewAction } from "./admin-preview.js?v=42";
 import {
   compileSongExpression, matchingSongs, songDirectoryFilter, songInheritance, songMembershipFilter,
-  naturalSongOrder, SongSelection, sortSongs,
-} from "./admin-song-query.js?v=41";
-import { bindMultiSelection, bindRowSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=41";
+  SongSelection, sortSongs,
+} from "./admin-song-query.js?v=42";
+import { bindMultiSelection, bindRowSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=42";
 
 const unrestricted = compileSongExpression("");
 const format = new Intl.NumberFormat();
@@ -95,7 +95,7 @@ export function installSongTable(panel, renderCells, updateActions, openRow, {
   let directIds = [];
 
   function sortRecords() {
-    ordered = sortSongs(records, sortField, sortDirection, isResolved || isCatalog || isReplacement ? naturalSongOrder : undefined);
+    ordered = sortSongs(records, sortField, sortDirection);
     updateSortHeadings(headers, sortField, sortDirection);
   }
 

@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Who Sings That? — Administration</title>
     <link rel="icon" href="/favicon.ico">
-    <link rel="stylesheet" href="/static/admin.css?v=41">
-    <script type="module" src="/static/admin.js?v=41"></script>
+    <link rel="stylesheet" href="/static/admin.css?v=42">
+    <script type="module" src="/static/admin.js?v=42"></script>
   </head>
   <body>
     <header class="admin-header">
@@ -52,13 +52,7 @@
         <div id="listing" class="table-scroll" hidden>
           <table class="playlist-table selectable-table" role="grid" aria-label="Saved playlists" aria-multiselectable="true">
             <thead>
-              <tr>
-                <th scope="col">Playlist</th>
-                <th scope="col">Description</th>
-                <th scope="col" class="number">Direct songs</th>
-                <th scope="col" class="number">Direct child playlists</th>
-                <th scope="col" class="number">Unique resolved songs</th>
-              </tr>
+              <tr id="playlist-sort-headings"></tr>
             </thead>
             <tbody id="playlist-rows"></tbody>
           </table>

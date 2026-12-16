@@ -359,7 +359,7 @@ body:has(#playlist-workspace:not([hidden]) #playlist-editor:not([hidden])) main 
 #source-add-feedback, #destination-removal-feedback, .song-filters .admin-message { font-size: .9rem; }
 #source-songs tbody, #direct-songs tbody { user-select: none; }
 #direct-songs .direct-membership { width: 1%; white-space: nowrap; font-size: .85rem; }
-.member-scroll th.sortable-heading { padding: 0; }
+.member-scroll th.sortable-heading, .playlist-table th.sortable-heading { padding: 0; }
 .sortable-heading > button {
   display: block;
   width: 100%;

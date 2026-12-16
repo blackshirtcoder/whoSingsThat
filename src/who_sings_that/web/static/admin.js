@@ -1,19 +1,21 @@
-import { adminRequest } from "./admin-api.js?v=41";
-import { installCatalogProblems } from "./admin-catalog-problems.js?v=41";
-import { installCatalog, installDetails } from "./admin-catalog.js?v=41";
-import { installGameHistory } from "./admin-history.js?v=41";
-import { installPlaybackScoring } from "./admin-playback-scoring.js?v=41";
-import { installMaintenance } from "./admin-maintenance.js?v=41";
-import { installMutations } from "./admin-mutations.js?v=41";
-import { installPortablePlaylists } from "./admin-portable-playlists.js?v=41";
-import { SongSelection } from "./admin-song-query.js?v=41";
-import { showMessage } from "./admin-messages.js?v=41";
+import { adminRequest } from "./admin-api.js?v=42";
+import { installCatalogProblems } from "./admin-catalog-problems.js?v=42";
+import { installCatalog, installDetails } from "./admin-catalog.js?v=42";
+import { installGameHistory } from "./admin-history.js?v=42";
+import { installPlaybackScoring } from "./admin-playback-scoring.js?v=42";
+import { installMaintenance } from "./admin-maintenance.js?v=42";
+import { installMutations } from "./admin-mutations.js?v=42";
+import { installPortablePlaylists } from "./admin-portable-playlists.js?v=42";
+import { sortPlaylists } from "./admin-playlist-order.js?v=42";
+import { SongSelection } from "./admin-song-query.js?v=42";
+import { showMessage } from "./admin-messages.js?v=42";
 
-import { installResolvedViewer } from "./admin-resolved.js?v=41";
-import { installPlaylistEditor } from "./admin-editor.js?v=41";
+import { installResolvedViewer } from "./admin-resolved.js?v=42";
+import { installPlaylistEditor } from "./admin-editor.js?v=42";
 import {
-  bindMultiSelection, byId, cell, count, playlistPath, readCompositionResolution, readPlaylists, requireResponse, showAdminModal, validPlaylist,
-} from "./admin-ui.js?v=41";
+  bindMultiSelection, byId, cell, count, playlistPath, readCompositionResolution, readPlaylists, requireResponse,
+  showAdminModal, sortableHeadings, updateSortHeadings, validPlaylist,
+} from "./admin-ui.js?v=42";
 
 const listing = byId("listing");
 const playlistCount = byId("playlist-count");
@@ -35,6 +37,19 @@ let listingReady = false;
 let listingRequest = 0;
 let listingDirty = false;
 let playlistWritesAllowed = true;
+let sortField = "name";
+let sortDirection = 1;
+const headers = sortableHeadings(byId("playlist-sort-headings"), [
+  ["name", "Playlist"],
+  ["description", "Description"],
+  ["direct_track_count", "Direct songs", true],
+  ["direct_child_playlist_count", "Direct child playlists", true],
+  ["resolved_track_count", "Unique resolved songs", true],
+], (key) => {
+  sortDirection = sortField === key ? -sortDirection : 1;
+  sortField = key;
+  renderListing();
+});
 
 function updateActions() {
   editPlaylist.disabled = !listingReady || !playlists.has(selectedId());
@@ -44,12 +59,16 @@ function updateActions() {
   portable?.updateActions();
 }
 
-function renderListing() {
+function renderListing(savedId = null) {
+  const ordered = sortPlaylists(playlists.values(), sortField, sortDirection);
+  selection.reconcile(ordered.map(({ playlist }) => playlist.playlist_id));
+  if (savedId) selection.select(savedId);
+  updateSortHeadings(headers, sortField, sortDirection);
   const focusedId = document.activeElement.closest("#playlist-rows > tr")?.dataset.playlistId;
-  const tabStopId = playlists.has(focusedId) ? focusedId : selectedId() ?? playlists.keys().next().value;
+  const tabStopId = playlists.has(focusedId) ? focusedId : selectedId() ?? selection.ids[0];
   const fragment = document.createDocumentFragment();
   let restoreFocus;
-  for (const entry of playlists.values()) {
+  for (const entry of ordered) {
     const { playlist, integrity_status: integrity } = entry;
     const row = document.createElement("tr");
     row.dataset.playlistId = row.selectionId = playlist.playlist_id;
@@ -106,10 +125,8 @@ async function refreshPlaylists(savedId = null) {
     const result = await readPlaylists();
     if (request !== listingRequest) return;
     playlists = result;
-    selection.reconcile([...playlists.keys()]);
-    if (savedId) selection.select(savedId);
     listingReady = true;
-    renderListing();
+    renderListing(savedId);
     showMessage(listingStatus, playlists.size ? "" : "No playlists yet.");
   } catch (error) {
     if (request !== listingRequest) return;

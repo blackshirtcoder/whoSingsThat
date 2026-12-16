@@ -1,4 +1,4 @@
-import { adminRequest, AdminApiError } from "./admin-api.js?v=41";
+import { adminRequest, AdminApiError } from "./admin-api.js?v=42";
 
 export const byId = (id) => document.getElementById(id);
 export const count = (value) => Number.isInteger(value) && value >= 0;
@@ -94,9 +94,9 @@ export function bindRowSelection(body, select) {
 export const songColumns = [["artist", "Artist"], ["title", "Title"], ["duration_seconds", "Length"]];
 
 export function sortableHeadings(row, columns, onSort) {
-  return columns.map(([key, label]) => {
+  return columns.map(([key, label, numeric]) => {
     const length = key === "duration_seconds";
-    const header = cell(row, "", { heading: true, numeric: length });
+    const header = cell(row, "", { heading: true, numeric: numeric || length });
     header.scope = "col";
     if (length) header.classList.add("song-length");
     header.classList.add("sortable-heading");

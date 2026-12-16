@@ -172,6 +172,9 @@ def check_listing(page: Page, url: str, database: Path) -> tuple[dict[str, str],
     page.mouse.up()
 
     reload_listing.focus()
+    for label in ("Playlist", "Description", "Direct songs", "Direct child playlists", "Unique resolved songs"):
+        page.keyboard.press("Tab")
+        expect(page.locator("#listing").get_by_role("button", name=label, exact=True)).to_be_focused()
     page.keyboard.press("Tab")
     backing = row(page, "Backing")
     expect(backing).to_be_focused()
@@ -180,11 +183,13 @@ def check_listing(page: Page, url: str, database: Path) -> tuple[dict[str, str],
     expect(backing).to_have_attribute("aria-selected", "true")
     expect(backing).to_have_css("outline-style", "solid")
     expect(backing).to_have_css("outline-color", "rgb(36, 77, 136)")
-    page.keyboard.press("Shift+Tab")
+    for _ in range(6):
+        page.keyboard.press("Shift+Tab")
     expect(reload_listing).to_be_focused()
     expect(reload_listing).to_have_css("outline-style", "solid")
     expect(reload_listing).to_have_css("outline-color", "rgb(36, 77, 136)")
-    page.keyboard.press("Tab")
+    for _ in range(6):
+        page.keyboard.press("Tab")
     page.keyboard.press("ArrowDown")
     expect(row(page, "Composite")).to_be_focused()
     expect(row(page, "Composite")).to_have_attribute("aria-selected", "true")

@@ -179,7 +179,7 @@ export const alphabetical = new Intl.Collator("en-US", { sensitivity: "base" });
 
 export const naturalSongOrder = new Intl.Collator("en-US", { sensitivity: "base", numeric: true });
 
-export function sortSongs(tracks, field = "artist", direction = 1, textOrder = alphabetical) {
+export function sortSongs(tracks, field = "artist", direction = 1) {
   const columns = [field, ...["artist", "title"].filter((key) => key !== field)];
   const entries = tracks.map((track) => ({
     track,
@@ -193,7 +193,7 @@ export function sortSongs(tracks, field = "artist", direction = 1, textOrder = a
       if (left == null) return 1;
       if (right == null) return -1;
       const difference = typeof left === "number" && typeof right === "number"
-        ? compare(left, right) : textOrder.compare(left, right);
+        ? compare(left, right) : naturalSongOrder.compare(left, right);
       if (difference) return index === 0 ? direction * difference : difference;
     }
     return compare(a.track.track_id, b.track.track_id);
