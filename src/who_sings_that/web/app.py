@@ -4,6 +4,7 @@ import logging
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from html import escape
+from importlib.metadata import version
 from pathlib import Path
 
 import segno
@@ -93,7 +94,9 @@ def create_app(
         finally:
             database_engine.dispose()
 
-    application = FastAPI(title="Who Sings That?", lifespan=lifespan)
+    application = FastAPI(
+        title="Who Sings That?", version=version("whosingsthat"), lifespan=lifespan
+    )
     application.include_router(admin_router)
 
     @application.get("/", include_in_schema=False)
