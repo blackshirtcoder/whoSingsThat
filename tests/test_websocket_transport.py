@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from copy import deepcopy
 from dataclasses import dataclass
 from decimal import Decimal
+from os import name as os_name
 from pathlib import Path
 from sqlite3 import connect as sqlite_connect
 from threading import Event
@@ -283,11 +284,12 @@ def _add_secret_playlist(
     *,
     include_second_track: bool = False,
     composite: bool = False,
+    relative_path: str = "private/Secret Artist - Secret Title.mp3",
 ) -> str:
     engine = server.app.state.database_engine
     metadata = [
         TrackMetadata(
-            relative_path=Path("private/Secret Artist - Secret Title.mp3"),
+            relative_path=Path(relative_path),
             artist="Secret Artist",
             title="Secret Title",
             duration_seconds=120.0,
@@ -1158,19 +1160,28 @@ async def test_real_concurrent_buzz_has_one_winner_and_leaks_no_answer(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "relative_path",
+    [
+        "private/Secret Artist - Secret Title.mp3",
+        pytest.param(
+            "S:Secret Artist - Secret Title.mp3",
+            marks=pytest.mark.skipif(os_name != "posix", reason="colon requires POSIX"),
+        ),
+    ],
+)
 async def test_authorized_media_range_and_audio_control_lifecycle(
     running_server: RunningServer,
+    relative_path: str,
 ) -> None:
-    media_path = (
-        running_server.app.state.settings.music_root
-        / "private/Secret Artist - Secret Title.mp3"
-    )
-    media_path.parent.mkdir()
+    root = running_server.app.state.settings.music_root
+    media_path = root / relative_path
+    media_path.parent.mkdir(exist_ok=True)
     media_bytes = bytes(range(256)) * 40
     media_path.write_bytes(media_bytes)
     songmaster, contestant, _, _, _ = await _create_two_player_game(running_server)
     try:
-        playlist_id = _add_secret_playlist(running_server)
+        playlist_id = _add_secret_playlist(running_server, relative_path=relative_path)
         assert (
             await _command(
                 songmaster,
@@ -1256,7 +1267,7 @@ async def test_authorized_media_range_and_audio_control_lifecycle(
             assert unknown.status_code == 404
 
             media_path.unlink()
-            outside = media_path.parents[2] / "outside.mp3"
+            outside = root.parent / "outside.mp3"
             outside.write_bytes(b"outside content")
             media_path.symlink_to(outside)
             forbidden = await client.get(payload["media_url"])

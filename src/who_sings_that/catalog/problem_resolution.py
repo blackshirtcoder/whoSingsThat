@@ -1,5 +1,7 @@
 """Shared persisted-fact eligibility and physical paths for assisted resolution."""
 
+from collections.abc import Collection
+
 from who_sings_that.database.catalog_problems import JSONValue, StoredCatalogProblem
 from who_sings_that.database.types import CatalogProblemType
 
@@ -14,6 +16,43 @@ def _array(value: JSONValue) -> list[JSONValue]:
 
 def _text(value: JSONValue) -> str | None:
     return value if isinstance(value, str) and value else None
+
+
+def conflict_diagnostic(missing_owner: bool, admission_reasons: Collection[str]) -> str:
+    message = "incompatible fingerprint claims caused established recording updates to be rejected"
+    if missing_owner:
+        message += ". A retained fingerprint owner is missing"
+    if "disputed_unowned" in admission_reasons:
+        message += ". Additional recordings carry a disputed fingerprint"
+    if "stale_retained_owner" in admission_reasons:
+        message += ". Retained stale catalog fingerprints prevent additional admissions"
+    return message
+
+
+def conflict_observation(entry: dict) -> dict:
+    path = _text(_object(entry.get("final")).get("relative_path"))
+    return next(
+        (
+            observation
+            for observation in map(
+                _object,
+                [
+                    entry.get("exact_observation"),
+                    *_array(entry.get("relocation_candidates")),
+                ],
+            )
+            if path and observation.get("relative_path") == path
+        ),
+        {},
+    )
+
+
+def healthy_conflict_observation(observation: dict) -> bool:
+    return (
+        observation.get("media_status") == "valid"
+        and observation.get("metadata_status") == "complete"
+        and observation.get("metadata_unexamined") is False
+    )
 
 
 def assisted_conflict(problem: StoredCatalogProblem) -> bool:
@@ -63,18 +102,7 @@ def assisted_conflict(problem: StoredCatalogProblem) -> bool:
         if type(track_id) is not int or final.get("track_id") != track_id:
             return False
         recorded_ids.add(track_id)
-        path = _text(final.get("relative_path"))
-        observations = [
-            track.get("exact_observation"),
-            *_array(track.get("relocation_candidates")),
-        ]
-        if not path or not any(
-            obs.get("relative_path") == path
-            and obs.get("media_status") == "valid"
-            and obs.get("metadata_status") == "complete"
-            and obs.get("metadata_unexamined") is False
-            for obs in map(_object, observations)
-        ):
+        if not healthy_conflict_observation(conflict_observation(track)):
             return False
     return recorded_ids == problem.track_ids
 
@@ -113,24 +141,6 @@ def relocation_candidates(problem: StoredCatalogProblem) -> tuple[dict, ...]:
     ):
         return ()
     return candidates
-
-
-def conflict_observation(entry: dict) -> dict:
-    path = entry["final"]["relative_path"]
-    return next(
-        obs
-        for obs in map(
-            _object,
-            [
-                entry.get("exact_observation"),
-                *_array(entry.get("relocation_candidates")),
-            ],
-        )
-        if obs.get("relative_path") == path
-        and obs.get("media_status") == "valid"
-        and obs.get("metadata_status") == "complete"
-        and obs.get("metadata_unexamined") is False
-    )
 
 
 def preview_paths(problem: StoredCatalogProblem) -> set[str]:

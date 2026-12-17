@@ -12,6 +12,7 @@ from who_sings_that.database.catalog_problems import JSONObject
 from who_sings_that.database.types import CatalogProblemType
 
 from .models import CatalogProblem, CatalogProblemCode, MediaStatus, MetadataStatus
+from .problem_resolution import conflict_diagnostic
 from .reconciliation_discovery import (
     DiscoverySnapshot,
     RecordingObservation,
@@ -803,14 +804,6 @@ def _conflict_problem(
             }
         )
 
-    message = "incompatible fingerprint claims caused established recording updates to be rejected"
-    if missing_owner:
-        message += ". A retained fingerprint owner is missing"
-    if "disputed_unowned" in admission_reasons:
-        message += ". Additional recordings carry a disputed fingerprint"
-    if "stale_retained_owner" in admission_reasons:
-        message += ". Retained stale catalog fingerprints prevent additional admissions"
-
     assistance_candidate = (
         len(component.track_ids) == 2
         and len(component.conflicts) == 1
@@ -819,7 +812,9 @@ def _conflict_problem(
     )
     return _planned_problem(
         ProvisionalProblem(
-            CatalogProblemType.FINGERPRINT_CONFLICT, tuple(paths), message
+            CatalogProblemType.FINGERPRINT_CONFLICT,
+            tuple(paths),
+            conflict_diagnostic(missing_owner, admission_reasons),
         ),
         {
             "tracks": track_facts,

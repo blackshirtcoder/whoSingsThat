@@ -4,7 +4,6 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from os import PathLike
-from pathlib import Path
 
 from sqlalchemy import Engine, select
 from sqlalchemy.exc import IntegrityError
@@ -22,6 +21,7 @@ from who_sings_that.catalog.fingerprint import (
     format_recording_fingerprint,
     recording_fingerprint,
 )
+from who_sings_that.catalog.media_paths import catalog_relative_path
 
 from .models import TrackRow
 
@@ -228,10 +228,7 @@ def _track_problems_payload(
 
 
 def _portable_relative_path(relative_path: str | PathLike[str]) -> str:
-    path = Path(relative_path)
-    if path.is_absolute() or ".." in path.parts or path == Path("."):
-        raise ValueError("relative_path must identify a file beneath the music root")
-    return path.as_posix()
+    return catalog_relative_path(relative_path).as_posix()
 
 
 def _stored_track_from_row(row: TrackRow) -> StoredTrack:

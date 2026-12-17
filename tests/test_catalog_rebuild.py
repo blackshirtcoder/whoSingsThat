@@ -1,5 +1,6 @@
 """Rebuild admission, cancellation, and atomic replacement through the admin API."""
 
+import os
 from shutil import copyfile
 from sqlite3 import connect
 from threading import Thread
@@ -9,11 +10,17 @@ import pytest
 from fastapi.testclient import TestClient
 from test_admin_api import PLAYLISTS, error, read
 from test_catalog_metadata import write_test_mp3
+from test_database_history import history_snapshot
 from test_maintenance_operations import PausedWorker, cancel_path, command, status
 
 from who_sings_that.application.maintenance import MaintenanceOperationController
 from who_sings_that.catalog.reconciliation import ReconciliationPhase, reconcile_catalog
-from who_sings_that.database import create_playlist_with_composition, list_tracks
+from who_sings_that.database import (
+    create_playlist_with_composition,
+    get_completed_game_history,
+    list_tracks,
+    save_completed_game_history,
+)
 from who_sings_that.web import ServerSettings, create_app
 from who_sings_that.web import admin as admin_routes
 
@@ -319,6 +326,56 @@ def test_failure_leaves_full_database_consistent(prior, monkeypatch, failure):
     }
     assert diagnostic[failure] in result["failure"]
     assert contents(engine) == before
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires byte-oriented filenames")
+@pytest.mark.parametrize("rebuild", [False, True], ids=["reconcile", "rebuild"])
+def test_unrepresentable_filename_aborts_before_database_update(prior, monkeypatch, rebuild):
+    client, root, engine, original, _ = prior
+    history = history_snapshot()
+    save_completed_game_history(engine, history)
+    write_test_mp3(root / "Another - Valid.mp3")
+    raw_name = os.fsencode(root) + b"/Artist - Broken\xff.mp3"
+    with open(raw_name, "wb") as file:
+        file.write((root / original.relative_path).read_bytes())
+    before = contents(engine)
+
+    phases = []
+    publish = MaintenanceOperationController._publish_progress
+
+    def record_phase(self, progress):
+        phases.append(progress.phase)
+        publish(self, progress)
+
+    monkeypatch.setattr(
+        MaintenanceOperationController, "_publish_progress", record_phase
+    )
+
+    def begin():
+        return (
+            start(client) if rebuild else client.post(f"{ADMIN}/maintenance/reconcile")
+        )
+
+    read(begin(), 202)
+    result = wait_finished(client)
+    assert result["state"] == "failed"
+    assert "Artist - Broken\\udcff.mp3" in result["failure"]
+    assert "UTF-8" in result["failure"] and "Rename" in result["failure"]
+    assert result["progress"]["phase"] == "discovery"
+    assert set(phases) == {ReconciliationPhase.DISCOVERY}
+    # The dump includes settings, history, problem associations, and sequences.
+    assert contents(engine) == before
+
+    os.rename(raw_name, os.fsencode(root / "Artist - Renamed.mp3"))
+    read(begin(), 202)
+    assert wait_finished(client)["state"] == "succeeded"
+    assert ReconciliationPhase.DATABASE_UPDATE in phases
+    assert {track.relative_path for track in list_tracks(engine)} == {
+        "Another - Valid.mp3",
+        "Artist - Renamed.mp3",
+        original.relative_path,
+    }
+    assert get_completed_game_history(engine, history.game_session_id) == history
 
 
 def test_fresh_catalog_and_empty_directory(prior):

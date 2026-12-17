@@ -17,6 +17,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from who_sings_that.database.catalog import StoredTrack, list_tracks
 
 from .fingerprint import recording_fingerprint
+from .media_paths import catalog_relative_path
 from .metadata import _inspect_track_metadata, _unavailable_file_result
 from .models import (
     CatalogProblem,
@@ -30,6 +31,10 @@ from .models import (
 
 class DiscoveryError(RuntimeError):
     """An operational failure prevented a complete Discovery snapshot."""
+
+
+class RecordingPathError(DiscoveryError):
+    """An enumerated recording path cannot be represented in the catalog."""
 
 
 class DiscoveryCancelled(Exception):
@@ -220,6 +225,19 @@ def _enumerate_recordings(
                 elif (
                     S_ISREG(attributes.st_mode) and relative.suffix.casefold() == ".mp3"
                 ):
+                    path = relative.as_posix()
+                    try:
+                        catalog_relative_path(path)
+                    except UnicodeEncodeError as error:
+                        raise RecordingPathError(
+                            f"The recording path {path!a} cannot be represented as UTF-8. "
+                            "Rename the file or the containing directory before retrying."
+                        ) from error
+                    except ValueError as error:
+                        raise RecordingPathError(
+                            f"The recording path {path!a} is invalid for catalog media. "
+                            "Rename the file or the containing directory before retrying."
+                        ) from error
                     paths.append(relative)
                     if on_progress is not None:
                         on_progress(

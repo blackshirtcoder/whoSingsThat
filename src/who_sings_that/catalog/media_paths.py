@@ -5,6 +5,29 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from stat import S_ISREG
 
 
+def catalog_relative_path(relative_path: str | os.PathLike[str]) -> Path:
+    """Validate a UTF-8 catalog path using native filesystem semantics."""
+    text = os.fspath(relative_path)
+    if not isinstance(text, str) or not text:
+        raise ValueError("relative_path must identify a file beneath the music root")
+    if "\x00" in text:
+        raise ValueError("relative paths must not contain NUL")
+    text.encode("utf-8")
+    posix = PurePosixPath(text)
+    windows = PureWindowsPath(text)
+    native = Path(text)
+    if (
+        posix.is_absolute()
+        or windows.is_absolute()
+        or native.anchor
+        or ".." in posix.parts
+        or ".." in windows.parts
+        or native == Path(".")
+    ):
+        raise ValueError("relative_path must identify a file beneath the music root")
+    return native
+
+
 def resolve_music_path(
     music_root: str | os.PathLike[str],
     relative_path: str,
@@ -13,26 +36,11 @@ def resolve_music_path(
 ) -> Path:
     """Resolve a catalog path without permitting traversal or symlink escape."""
 
-    if (
-        not isinstance(relative_path, str)
-        or not relative_path
-        or "\x00" in relative_path
-    ):
-        raise ValueError("invalid catalog media path")
-    posix = PurePosixPath(relative_path)
-    windows = PureWindowsPath(relative_path)
-    if (
-        posix.is_absolute()
-        or windows.is_absolute()
-        or windows.drive
-        or ".." in posix.parts
-        or ".." in windows.parts
-        or posix == PurePosixPath(".")
-    ):
-        raise ValueError("invalid catalog media path")
-
+    if not isinstance(relative_path, str):
+        raise ValueError("invalid catalog media path")  # noqa: TRY004
+    relative = catalog_relative_path(relative_path)
     root = Path(music_root).resolve(strict=strict)
-    candidate = (root / Path(*posix.parts)).resolve(strict=strict)
+    candidate = (root / relative).resolve(strict=strict)
     try:
         candidate.relative_to(root)
     except ValueError as error:

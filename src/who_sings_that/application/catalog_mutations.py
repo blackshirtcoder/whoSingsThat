@@ -1,7 +1,7 @@
 """Prepare targeted catalog confirmations and apply them transactionally."""
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from itertools import batched
 from pathlib import Path
@@ -14,7 +14,9 @@ from who_sings_that.catalog.media_paths import resolve_music_path
 from who_sings_that.catalog.models import MediaStatus
 from who_sings_that.catalog.problem_resolution import (
     assisted_conflict,
+    conflict_diagnostic,
     conflict_observation,
+    healthy_conflict_observation,
     relocation_candidates,
 )
 from who_sings_that.catalog.reconciliation_discovery import (
@@ -31,6 +33,7 @@ from who_sings_that.database.catalog_problems import (
     delete_problems,
     find_problems_by_tracks,
     get_problem,
+    update_problem_details,
 )
 from who_sings_that.database.models import PlaylistRow, PlaylistTrackRow, TrackRow
 from who_sings_that.database.types import CatalogProblemType
@@ -76,6 +79,7 @@ class Confirmation:
     playlists: tuple[Membership, ...]
     problem: StoredCatalogProblem | None
     related_duplicates: tuple[StoredCatalogProblem, ...]
+    overlapping_conflicts: tuple[StoredCatalogProblem, ...]
     tokens: dict[str, str]
 
 
@@ -165,6 +169,7 @@ def _confirmation(
         raise MutationError("The original song has no direct playlist memberships.")
 
     related_duplicates = ()
+    overlapping_conflicts = ()
     if kind == "conflict":
         fingerprint = problem.resolution_data["conflicts"][0]["fingerprint"]
         related_duplicates = tuple(
@@ -172,6 +177,12 @@ def _confirmation(
             for item in find_problems_by_tracks(session, ids)
             if item.problem_type is CatalogProblemType.DUPLICATE_RECORDING
             and (item.resolution_data or {}).get("fingerprint") == fingerprint
+        )
+    elif kind == "relocation":
+        overlapping_conflicts = tuple(
+            item
+            for item in find_problems_by_tracks(session, ids)
+            if item.problem_type is CatalogProblemType.FINGERPRINT_CONFLICT
         )
 
     # Each choice covers only the records, memberships and problems it can affect.
@@ -190,6 +201,8 @@ def _confirmation(
         _problem_facts(problem) if problem else None,
         list(map(_problem_facts, related_duplicates)),
     )
+    if kind == "relocation":
+        base += (list(map(_problem_facts, overlapping_conflicts)),)
     tokens = {}
     for key, removed in consequences.items():
         if choice is not None and key != choice:
@@ -208,7 +221,15 @@ def _confirmation(
             ensure_ascii=True,
         )
         tokens[key] = sha256(encoded.encode()).hexdigest()
-    return Confirmation(kind, tracks, playlists, problem, related_duplicates, tokens)
+    return Confirmation(
+        kind,
+        tracks,
+        playlists,
+        problem,
+        related_duplicates,
+        overlapping_conflicts,
+        tokens,
+    )
 
 
 def prepare_mutation(engine: Engine, mutation: Mutation) -> Confirmation:
@@ -466,6 +487,8 @@ def _apply_resolution(
         setattr(row, key, value)
     session.flush()
     final = _stored_track_from_row(row)
+    for conflict in current.overlapping_conflicts:
+        _refresh_relocated_conflict(session, conflict, final, selected)
     add_problem(
         session,
         NewCatalogProblem(
@@ -486,3 +509,55 @@ def _apply_resolution(
         ),
     )
     return result
+
+
+def _refresh_relocated_conflict(
+    session: Session,
+    conflict: StoredCatalogProblem,
+    final: StoredTrack,
+    selected: RecordingObservation,
+) -> None:
+    data = conflict.resolution_data or {}
+    tracks = data.get("tracks", [])
+    entry = next(
+        (item for item in tracks if item["final"]["track_id"] == final.track_id), None
+    )
+    if entry is None:
+        raise _physical_stale()
+
+    # The continuing owner keeps its fingerprint. The rejected claims still
+    # apply, but the owner now has one selected path and a healthy observation.
+    record = recording_facts(final)
+    entry.update(
+        final=record,
+        proposed=record,
+        relocation_candidates=[recording_facts(selected)],
+    )
+    blocked = data["blocked_admissions"]
+    observations = [conflict_observation(item) for item in tracks]
+    data["assistance_candidate"] = (
+        len(tracks) == 2
+        and len(data["conflicts"]) == 1
+        and all(map(healthy_conflict_observation, observations))
+        and not blocked
+    )
+    missing = any(
+        not item or item["media_status"] == "missing" for item in observations
+    )
+    paths = {
+        fact["relative_path"]
+        for item in tracks
+        for fact in (item["original"], item["final"], *item["relocation_candidates"])
+    }
+    paths.update(item["observation"]["relative_path"] for item in blocked)
+    update_problem_details(
+        session,
+        replace(
+            conflict,
+            diagnostic_message=conflict_diagnostic(
+                missing, {item["reason"] for item in blocked}
+            ),
+            relative_paths=frozenset(paths),
+            resolution_data=data,
+        ),
+    )

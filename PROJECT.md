@@ -10432,3 +10432,93 @@ is required. The accepted verification totals are 1,237 Python tests and
 | Audio Test entry point | v3 |
 | Sound assets | v2 |
 | Alembic head | `0012_scoring_snapshots` |
+
+### Assignment D2 audit disposition and remediation sequence
+
+The architect and owner reviewed the independent persistence and catalog
+administration audit at baseline `43e9572e3f3af7226cc517da3f93f7069f68bcc9`.
+The [original D2 audit report](docs/assignment-d2-independent-audit.md) is
+preserved verbatim. The [original D1 audit report](docs/assignment-d1-independent-audit.md)
+remains the record of D1.
+
+| Finding | Approved disposition |
+| --- | --- |
+| D2-01 — Interrupted developmental migrations | Transfer to roadmap Assignment E. Retire the developmental migrations as planned and carry transactional initialization, recovery from a failed initialization, and safe retry into the consolidated baseline and standalone initializer. |
+| D2-02 — Overlapping Catalog Problems after assisted relocation | D2a |
+| D2-04 — Valid POSIX filenames rejected by media delivery | D2a |
+| D2-05 — Non-UTF-8 filesystem names | D2a |
+| D2-03 — Export All can exceed the import limit | D2b |
+| D2-06 — Legacy direct playlist concurrency | D2b |
+| D2-07 — Completed-game commit marker retention | D2c, followed by formal D2 closeout |
+
+The current developmental upgrade limitation remains documented. A failure
+while stamping revisions 0004, 0005, or 0007 can leave schema objects behind
+and prevent automatic retry. The existing migration files remain in place
+until Assignment E. Assignment E must verify the consolidated schema and
+seed data against the developmental head, verify transactional initialization
+with an injected failure before completion, and prove a clean retry at the
+requested path. The standalone initializer must refuse to overwrite an
+existing database.
+
+For D2b, the owner approved retaining the 32 MiB import limit and applying
+the same limit to exports. Both directions will use a shared limit constant.
+Export will measure the actual serialized UTF-8 byte count, keep the
+existing JSON format, and reject an oversized result without truncating
+data or omitting dependencies.
+
+#### Assignment D2a implementation
+
+- **D2-02.** An absent fingerprint owner had two relocation candidates
+  while another established track claimed the owner's fingerprint. Choosing
+  one candidate previously left the persisted conflict describing a missing
+  owner. Relocation confirmation now covers associated fingerprint conflicts.
+  In the same write transaction, relocation refreshes the affected conflict
+  record in place, retains the unresolved claims, and recalculates its
+  diagnostic, path associations, and eligibility for assistance. The
+  selected file and remaining duplicate are recorded through the existing
+  duplicate reporting path. Regression coverage exercises a stale overlapping
+  conflict, rollback after updating the track and conflict, and a successful
+  follow-up assisted resolution. It verifies the original track ID, Date
+  Added, direct and inherited membership, unrelated problem identity, and
+  last comprehensive maintenance time.
+- **D2-04.** A synthetic `C:Artist - Song.mp3` on Linux was stored as
+  healthy but its catalog preview returned HTTP 404. Discovery, persistence,
+  and delivery now share relative-path validation with native filesystem
+  interpretation. POSIX filenames retain their exact spelling. Existing
+  traversal, absolute-path, root containment, and symlink-escape protections
+  still apply. Regression coverage verifies the catalog and administrative
+  preview, stable track identity during a second reconciliation, assisted
+  relocation with problem preview, and protected gameplay media delivery.
+- **D2-05.** A POSIX MP3 name containing byte `FF` previously reached
+  SQLite text binding and failed during Database Update. Discovery now
+  aborts before Analysis and Database Update with the safely escaped relative
+  path and a rename instruction. Reconciliation and rebuild API regressions
+  compare the complete SQLite dump before and after failure, including
+  catalog, playlists, problems, history, maintenance state, and sequence
+  values. Renaming the file allows a successful retry.
+
+#### D2a verification
+
+The full Python suite passed 1,244 tests in 258.81 seconds using
+Python 3.14.10 and SQLite 3.53.1. Seven cases were added to the accepted
+1,237-test baseline. Ruff lint and Git whitespace checks passed.
+
+The full JavaScript suite passed 130 tests across 18 files using
+Node.js 22.23.3. With Playwright 1.56.0, Firefox 142.0.1 passed Catalog
+Problems, Catalog Mutations, and Rebuild Catalog with integrated export,
+import, gameplay, and history. Firefox 155.0 passed Catalog Songs and
+the live lifecycle, including restart and Audio Test. Catalog Songs
+hit the same responsive search-help height assertion on both D2a
+and a temporary checkout of the starting baseline in Firefox 142.0.1.
+The complete Catalog Songs suite passed with the Firefox 155.0 executable.
+
+An isolated wheel build reported application and OpenAPI version 0.3.0.
+Starting that build with a fresh SQLite database reached
+`0012_scoring_snapshots`, passed the integrity check, and reported no
+foreign-key violations. Asset references remain at Administration v46,
+Production v31, Audio Test entry point v3, and sound assets v2.
+
+All verification used disposable databases and synthetic media. SHA-256
+checks matched the development database, both retained backups, and the
+original D1 audit. Existing music collections were outside the fixtures.
+D2b, D2c, and roadmap Assignment E retain their approved assignments.

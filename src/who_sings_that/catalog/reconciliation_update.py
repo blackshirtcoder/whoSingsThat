@@ -165,7 +165,7 @@ def _apply(session: Session, plan: ReconciliationPlan) -> None:
 
 def _mutable_track_values(record: StoredTrack | RecordingObservation) -> dict:
     path = record.relative_path
-    if _portable_relative_path(path) != path or "\0" in path:
+    if _portable_relative_path(path) != path:
         raise ValueError(f"invalid reconciliation relative path: {path!r}")
     return {
         "relative_path": path,

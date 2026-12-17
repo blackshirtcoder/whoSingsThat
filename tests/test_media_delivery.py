@@ -137,8 +137,11 @@ def test_media_path_rejects_traversal_absolute_and_symlink_escape(
     (root / "escape.mp3").symlink_to(outside)
     for path in (
         "../outside.mp3",
+        "..\\outside.mp3",
         str(outside),
         "C:\\Music\\song.mp3",
+        "C:/Music/song.mp3",
+        "\\\\server\\share\\song.mp3",
         "escape.mp3",
     ):
         with pytest.raises((OSError, ValueError)):

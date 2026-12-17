@@ -2,20 +2,26 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from os import name as os_name
 from threading import Event
 
 import pytest
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 from test_admin_api import ADMIN, error, read
 from test_admin_catalog_problems import library, synthetic_song  # noqa: F401
+from test_catalog_metadata import write_test_mp3
+from test_catalog_rebuild import contents
 from test_database_history import history_snapshot
 from test_maintenance_operations import command
 
 from tools.prepare_catalog_mutations_acceptance import stage
 from who_sings_that.application import catalog_mutations
+from who_sings_that.catalog.reconciliation import reconcile_catalog
 from who_sings_that.database import (
     add_tracks_to_playlist,
     create_playlist,
+    create_playlist_with_composition,
     get_completed_game_history,
     get_playlist_tracks,
     list_playlists,
@@ -23,11 +29,14 @@ from who_sings_that.database import (
     resolve_playlist,
     save_completed_game_history,
 )
+from who_sings_that.database.catalog import read_stored_track
 from who_sings_that.database.catalog_problems import (
     NewCatalogProblem,
     add_problem,
+    get_problem,
     list_problems,
 )
+from who_sings_that.database.models import CatalogProblemRow
 from who_sings_that.database.types import CatalogProblemType as Kind
 from who_sings_that.web import admin
 
@@ -337,6 +346,167 @@ def test_relocation_updates_existing_record_and_problem_media(seeded, tmp_path):
     assert physical_files(music) == files
 
 
+@pytest.fixture
+def overlapping_conflict(library):  # noqa: F811
+    client, engine, music = library
+    original = music / "Owner.mp3"
+    claimant = music / "Claimant.mp3"
+    write_test_mp3(original, artist="Alice", title="Song")
+    write_test_mp3(claimant, artist="Bobby", title="Song")
+    reconcile_catalog(engine, music)
+    owner = next(track for track in list_tracks(engine) if track.artist == "Alice")
+    leaf = create_playlist_with_composition(engine, "Leaf", track_ids=[owner.track_id])
+    parent = create_playlist_with_composition(
+        engine, "Parent", child_playlist_ids=[leaf.playlist.playlist_id]
+    )
+    data = original.read_bytes()
+    original.unlink()
+    claimant.write_bytes(data)
+    for name in ("Copy 1.mp3", "Copy 2.mp3"):
+        (music / name).write_bytes(data)
+    (music / "Bad - Media.mp3").write_bytes(b"damaged")
+    reconcile_catalog(engine, music)
+    return client, engine, owner, leaf.playlist.playlist_id, parent.playlist.playlist_id
+
+
+def test_relocation_refreshes_overlapping_conflict(overlapping_conflict):
+    client, engine, owner, leaf, parent = overlapping_conflict
+    relocation = problem_selection(client, "relocation")
+    conflict = problem_selection(client, "conflict")
+    endpoint = f"{PROBLEMS}/{conflict['problem_id']}"
+    previous = read(client.get(endpoint))
+    assert previous["resolution"] == "External"
+    assert "owner is missing" in previous["diagnostic_message"]
+    before = problems(client)
+    unrelated = next(
+        item for item in before["problems"] if item["problem_type"] == "invalid_media"
+    )
+
+    selected = "Copy 1.mp3"
+    read(
+        apply(client, relocation, confirm(client, relocation), candidate_path=selected)
+    )
+    retained = next(
+        item for item in list_tracks(engine) if item.track_id == owner.track_id
+    )
+    assert (retained.relative_path, retained.created_at, retained.fingerprint) == (
+        selected,
+        owner.created_at,
+        owner.fingerprint,
+    )
+    assert song_ids(engine, leaf) == {owner.track_id}
+    assert resolve_playlist(engine, parent).resolved_track_ids == (owner.track_id,)
+    after = problems(client)
+    assert unrelated in after["problems"]
+    assert (
+        after["last_successful_reconciliation_at"]
+        == before["last_successful_reconciliation_at"]
+    )
+
+    refreshed = read(client.get(endpoint))
+    assert refreshed["resolution"] == "Assisted"
+    assert "owner is missing" not in refreshed["diagnostic_message"]
+    assert refreshed["facts"]["conflicts"] == previous["facts"]["conflicts"]
+    assert refreshed["relative_paths"] == ["Claimant.mp3", selected, "Owner.mp3"]
+    assert client.get(f"{endpoint}/media", params={"path": selected}).status_code == 200
+
+    # The refreshed conflict is actionable, including the remaining validated copy.
+    read(
+        apply(
+            client,
+            conflict,
+            confirm(client, conflict),
+            str(owner.track_id),
+            retained_id=owner.track_id,
+        )
+    )
+    assert (
+        next(item for item in list_tracks(engine) if item.track_id == owner.track_id)
+        == retained
+    )
+    assert unrelated in problems(client)["problems"]
+
+
+def test_relocation_rejects_changed_overlapping_conflict(overlapping_conflict):
+    client, engine, _, _, _ = overlapping_conflict
+    relocation = problem_selection(client, "relocation")
+    impact = confirm(client, relocation)
+    conflict = problem_selection(client, "conflict")
+    with Session(engine) as session, session.begin():
+        session.execute(
+            update(CatalogProblemRow)
+            .where(CatalogProblemRow.problem_id == int(conflict["problem_id"]))
+            .values(diagnostic_message="Revised conflict diagnostic")
+        )
+    before = list_tracks(engine), problems(client)
+    error(
+        apply(client, relocation, impact, candidate_path="Copy 1.mp3"),
+        409,
+        "catalog_confirmation_stale",
+    )
+    assert (list_tracks(engine), problems(client)) == before
+
+
+def test_relocation_rolls_back_refreshed_conflict(overlapping_conflict, monkeypatch):
+    client, engine, owner, _, _ = overlapping_conflict
+    relocation = problem_selection(client, "relocation")
+    impact = confirm(client, relocation)
+    conflict = problem_selection(client, "conflict")
+    before = contents(engine)
+    observed = []
+
+    def fail(session, _problem):
+        updated = get_problem(session, int(conflict["problem_id"]))
+        track = read_stored_track(session, owner.track_id)
+        observed.append(
+            (updated.resolution_data["assistance_candidate"], track.relative_path)
+        )
+        raise RuntimeError("injected duplicate insertion failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(catalog_mutations, "add_problem", fail)
+        error(
+            apply(client, relocation, impact, candidate_path="Copy 1.mp3"),
+            500,
+            "internal_error",
+        )
+    assert observed == [(True, "Copy 1.mp3")]
+    assert contents(engine) == before
+    read(apply(client, relocation, impact, candidate_path="Copy 1.mp3"))
+
+
+@pytest.mark.skipif(os_name != "posix", reason="colon is valid in a POSIX filename")
+def test_posix_colon_path_is_cataloged_and_served(library):  # noqa: F811
+    client, engine, music = library
+    original = music / "C:Artist - Song.mp3"
+    write_test_mp3(original)
+    reconcile_catalog(engine, music)
+    (track,) = list_tracks(engine)
+    assert track.relative_path == original.name and track.is_catalog_eligible
+    catalog = f"{ADMIN}/catalog"
+    [entry] = read(client.get(catalog))["tracks"]
+    assert entry["relative_path"] == original.name and entry["media_status"] == "valid"
+    assert (
+        client.get(f"{catalog}/{track.track_id}/media").content == original.read_bytes()
+    )
+    reconcile_catalog(engine, music)
+    assert list_tracks(engine) == (track,)
+
+    first = music / "First" / original.name
+    first.parent.mkdir()
+    second = music / "Second" / original.name
+    second.parent.mkdir()
+    original.rename(first)
+    second.write_bytes(first.read_bytes())
+    reconcile_catalog(engine, music)
+    relocation = problem_selection(client, "relocation")
+    endpoint = f"{PROBLEMS}/{relocation['problem_id']}/media"
+    path = first.relative_to(music).as_posix()
+    assert client.get(endpoint, params={"path": path}).content == first.read_bytes()
+    read(apply(client, relocation, confirm(client, relocation), candidate_path=path))
+    assert list_tracks(engine)[0].track_id == track.track_id
+
+
 @pytest.mark.parametrize("keep_title", ["North Star", "South Star"])
 def test_conflict_either_survivor_gets_validated_file_and_combined_memberships(
     seeded, keep_title
@@ -565,7 +735,6 @@ def test_conflict_reuses_planner_eligibility_and_preserves_validated_copies(
     from shutil import copyfile
 
     from tools.prepare_catalog_problems_acceptance import tag
-    from who_sings_that.catalog.reconciliation import reconcile_catalog
 
     client, engine, music, tracks, _ = seeded
     owner = tracks["North Star"]

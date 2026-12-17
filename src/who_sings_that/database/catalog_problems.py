@@ -136,6 +136,32 @@ def add_problem(session: Session, problem: NewCatalogProblem) -> StoredCatalogPr
     return stored
 
 
+def update_problem_details(session: Session, problem: StoredCatalogProblem) -> None:
+    """Update diagnostics and paths while preserving identity and track links."""
+    paths = frozenset(_portable_relative_path(path) for path in problem.relative_paths)
+    session.execute(
+        update(CatalogProblemRow)
+        .where(CatalogProblemRow.problem_id == problem.problem_id)
+        .values(
+            diagnostic_message=problem.diagnostic_message,
+            resolution_data_json=_encode_resolution_data(problem.resolution_data),
+        )
+    )
+    session.execute(
+        delete(CatalogProblemPathRow).where(
+            CatalogProblemPathRow.problem_id == problem.problem_id
+        )
+    )
+    if paths:
+        session.execute(
+            insert(CatalogProblemPathRow),
+            [
+                {"problem_id": problem.problem_id, "relative_path": path}
+                for path in paths
+            ],
+        )
+
+
 def replace_problems(
     session: Session, problems: Iterable[NewCatalogProblem]
 ) -> tuple[StoredCatalogProblem, ...]:
@@ -194,8 +220,6 @@ def _prepare_problem(
     ):
         raise ValueError("track_ids must contain positive SQLite integer identities")
     paths = frozenset(_portable_relative_path(path) for path in problem.relative_paths)
-    if any("\0" in path for path in paths):
-        raise ValueError("relative paths must not contain NUL")
     row = CatalogProblemRow(
         problem_type=problem.problem_type.value,
         diagnostic_message=message,

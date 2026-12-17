@@ -29,6 +29,7 @@ from who_sings_that.catalog.reconciliation_discovery import (
     DiscoveryError,
     DiscoveryStage,
     EnumerationProgress,
+    RecordingPathError,
 )
 from who_sings_that.catalog.reconciliation_update import StaleReconciliationPlanError
 from who_sings_that.domain import GameState
@@ -424,6 +425,8 @@ class MaintenanceOperationController:
                     failure = str(error) or type(error).__name__
             elif isinstance(error, StaleReconciliationPlanError):
                 failure = "The catalog changed during reconciliation. Start reconciliation again."
+            elif isinstance(error, RecordingPathError):
+                failure = str(error)
             elif isinstance(error, DiscoveryError):
                 failure = "Catalog discovery failed. Check catalog and music library availability."
             else:
