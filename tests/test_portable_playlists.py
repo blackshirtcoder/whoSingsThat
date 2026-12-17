@@ -33,8 +33,9 @@ from who_sings_that.catalog import (
     TrackMetadata,
     scan_music_library,
 )
-from who_sings_that.database import import_tracks, list_tracks
+from who_sings_that.database import import_tracks, list_tracks, update_playlist
 from who_sings_that.database.portable_playlists import (
+    MAX_DOCUMENT_BYTES,
     PortablePlaylistError,
     export_playlists,
     parse_document,
@@ -99,6 +100,74 @@ def all_playlists(client):
         entry["playlist"]["name"]: entry["playlist"]
         for entry in read(client.get(PLAYLISTS))["playlists"]
     }
+
+
+@pytest.mark.parametrize("selected", [False, True], ids=["all", "selected"])
+def test_export_and_import_share_serialized_utf8_limit(client, tracks, selected):
+    good, _ = tracks
+    child = create(client, "Child", tracks=[good])
+    child_id = existing_id(child)
+    parent_id = existing_id(create(client, "Parent", children=[child_id]))
+    engine = client.app.state.database_engine
+
+    def download():
+        if selected:
+            return client.post(SELECTED, json={"playlist_ids": [parent_id]})
+        return client.get(ALL)
+
+    initial = download()
+    assert initial.status_code == 200
+    # The escaped newline and multibyte character both take two bytes in JSON.
+    # All padding lives in the child, even when only the parent is selected.
+    assert MAX_DOCUMENT_BYTES == 33_554_432
+    padding = MAX_DOCUMENT_BYTES - len(initial.content) - 4
+    for offset in (-1, 0, 1):
+        description = "é\n" + "x" * (padding + offset)
+        update_playlist(engine, child_id, description=description)
+        response = download()
+        if offset == 1:
+            assert response.status_code == 413, (
+                response.status_code, len(response.content),
+            )
+            detail = error(response, 413, "playlist_export_too_large")
+            assert "32 MiB" in detail["message"]
+            assert "included child playlists" in detail["message"]
+            assert "content-disposition" not in response.headers
+            saved = read(client.get(f"{PLAYLISTS}/{child_id}"))
+            assert saved["playlist"]["description"] == description
+            assert saved["direct_track_ids"] == [good]
+            parent = read(client.get(f"{PLAYLISTS}/{parent_id}"))
+            assert parent["direct_child_playlist_ids"] == [child_id]
+            continue
+
+        assert response.status_code == 200
+        assert len(response.content) == MAX_DOCUMENT_BYTES + offset
+        assert "attachment;" in response.headers["content-disposition"]
+        if offset == 0:
+            boundary_file = response.content
+
+    options = {
+        "conflicts": {
+            "child": conflict(child, "rename", "Imported Child"),
+            "parent": {
+                "existing_id": parent_id, "action": "rename", "name": "Imported Parent",
+            },
+        },
+    }
+    reviewed = review(client, boundary_file, **options)
+    assert reviewed["can_import"]
+    oversized = boundary_file + b" "
+    error(client.post(REVIEW, **upload(oversized, **options)), 413, "invalid_portable_playlists")
+    error(execute(client, oversized, reviewed, **options), 413, "invalid_portable_playlists")
+    read(execute(client, boundary_file, reviewed, **options))
+    imported = all_playlists(client)
+    imported_child_id = imported["Imported Child"]["playlist_id"]
+    imported_parent_id = imported["Imported Parent"]["playlist_id"]
+    restored_child = read(client.get(f"{PLAYLISTS}/{imported_child_id}"))
+    restored_parent = read(client.get(f"{PLAYLISTS}/{imported_parent_id}"))
+    assert restored_child["playlist"]["description"] == "é\n" + "x" * padding
+    assert restored_child["direct_track_ids"] == [good]
+    assert restored_parent["direct_child_playlist_ids"] == [imported_child_id]
 
 
 def test_export_dependency_closure_fidelity_and_download(client, tracks):

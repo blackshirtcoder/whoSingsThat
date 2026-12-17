@@ -3,6 +3,7 @@
 import json
 import socket
 from argparse import ArgumentParser
+from hashlib import sha256
 from pathlib import Path
 from sqlite3 import connect
 from tempfile import TemporaryDirectory
@@ -13,6 +14,7 @@ from run_live_lifecycle import button, confirm_output, identify, server
 from run_live_lifecycle import connect as connect_game
 
 from tools.prepare_rebuild_acceptance import change_collection, prepare
+from who_sings_that.database.portable_playlists import MAX_DOCUMENT_BYTES
 
 ADMIN = "/api/admin"
 MAINTENANCE = f"{ADMIN}/maintenance"
@@ -108,6 +110,76 @@ def close_outcome(page):
     ).click()
 
 
+def check_oversized_exports(page, database, screenshots):
+    def database_digest():
+        digest = sha256()
+        with connect(database) as connection:
+            for statement in connection.iterdump():
+                digest.update((statement + "\n").encode("utf-8"))
+        return digest.digest()
+
+    with connect(database) as connection:
+        (description,) = connection.execute(
+            "SELECT description FROM playlists WHERE name = 'Rebuild Leaf'"
+        ).fetchone()
+        connection.execute(
+            "UPDATE playlists SET description = ? WHERE name = 'Rebuild Leaf'",
+            ("é" * (MAX_DOCUMENT_BYTES // 2),),
+        )
+
+    downloads = []
+
+    def record_download(download):
+        downloads.append(download)
+
+    page.on("download", record_download)
+    try:
+        saved = database_digest()
+        control(page, "playlists-tab").click()
+        page.get_by_role("rowheader", name="Rebuild Mix").click()
+        for kind in ("selected", "all"):
+            export = control(page, f"export-{kind}-playlists")
+            with page.expect_response(f"**{PLAYLISTS}/export-{kind}") as response:
+                export.click()
+            assert response.value.status == 413
+            notice = control(page, "portable-notice")
+            expect(notice).to_have_attribute("data-severity", "error")
+            expect(notice).to_contain_text("exceeds the 32 MiB limit")
+            expect(notice).to_contain_text("included child playlists")
+            expect(export).to_be_enabled()
+            expect(page.get_by_role("row", name="Rebuild Mix", exact=False)).to_have_attribute(
+                "aria-selected", "true"
+            )
+            capture(page, screenshots, f"oversized-export-{kind}")
+
+        control(page, "catalog-tab").click()
+        open_confirmation(page)
+        with page.expect_response(f"**{PLAYLISTS}/export-all") as response:
+            control(page, "rebuild-export").click()
+        assert response.value.status == 413
+        notice = control(page, "rebuild-export-notice")
+        expect(notice).to_have_attribute("data-severity", "error")
+        expect(notice).to_contain_text("exceeds the 32 MiB limit")
+        expect(notice).to_contain_text("included child playlists")
+        expect(control(page, "rebuild-confirmation-dialog")).to_be_visible()
+        expect(control(page, "rebuild-export")).to_be_enabled()
+        expect(control(page, "rebuild-submit")).to_be_enabled()
+        capture(page, screenshots, "oversized-export-rebuild")
+        control(page, "rebuild-cancel").click()
+        expect(control(page, "rebuild-confirmation-dialog")).to_be_hidden()
+        expect(control(page, "catalog-title")).to_have_value("Echo")
+        assert page.request.get(MAINTENANCE).json()["state"] == "idle"
+        assert not downloads
+        assert database_digest() == saved
+    finally:
+        page.remove_listener("download", record_download)
+        with connect(database) as connection:
+            connection.execute(
+                "UPDATE playlists SET description = ? WHERE name = 'Rebuild Leaf'",
+                (description,),
+            )
+
+
 def run_workflow(browser, url, root, screenshots):
     database = root / "catalog.sqlite3"
     finish_game(browser, url, initial=True)
@@ -172,6 +244,7 @@ def run_workflow(browser, url, root, screenshots):
             "button", name="Title", exact=True
         ).click()
 
+        check_oversized_exports(page, database, screenshots)
         open_confirmation(page)
         assert control(page, "rebuild-confirmation-counts").locator(
             "dd"

@@ -10522,3 +10522,68 @@ All verification used disposable databases and synthetic media. SHA-256
 checks matched the development database, both retained backups, and the
 original D1 audit. Existing music collections were outside the fixtures.
 D2b, D2c, and roadmap Assignment E retain their approved assignments.
+
+#### Assignment D2b implementation
+
+- **D2-03.** On baseline `1efbbd0`, exporting 33 playlists with 1 MiB
+  descriptions returned HTTP 200 and a 34,606,664-byte JSON file. Uploading
+  the same file to import review returned HTTP 413. Both export endpoints
+  also returned HTTP 200 for a file one byte over the limit. Export was
+  missing the byte check that import already applied. The owner approved
+  one inclusive 32 MiB (33,554,432-byte) limit for portable playlist export
+  and import. All export actions now measure the final UTF-8 JSON bytes,
+  including the trailing newline and all transitively included child
+  playlists, before returning a download. An oversized export returns a
+  structured HTTP 413 error with guidance about smaller selections and
+  their included children. Administration displays that error through the
+  existing message presentation. During Rebuild Catalog, the error appears
+  in the open confirmation, where the operator can still proceed or cancel.
+- **D2-06.** On the same baseline, two direct adds that overlapped at the
+  membership preflight produced a raw uniqueness exception from one call.
+  A committed deletion between the getter's existence check and track query
+  made a nonempty playlist appear empty. The add now takes SQLite writer
+  intent with `BEGIN IMMEDIATE` before preflight. The getter begins an
+  explicit SQLite read transaction so both statements share a snapshot.
+  Both use the existing administrative composition transaction pattern.
+
+Python regressions exercise both export endpoints one byte below, at, and
+one byte above the limit, including multibyte and escaped text, an included
+child whose description drives the byte count, and review and execution
+of imports at and above the boundary. Concurrent helper tests synchronize
+at the database statements, verify both overlapping adds succeed with one
+persisted membership, verify the reader sees the pre-deletion membership
+and a fresh read reports the missing playlist, and inject an insert failure
+to verify rollback and retry. The Firefox rebuild workflow exercises all
+three oversized export actions, checks that no download starts, verifies
+the confirmation and cancellation controls and preserved selection and
+filter state, and compares the disposable database before and after.
+
+D2 remains open. D2-07 remains assigned to D2c and D2-01 remains assigned
+to roadmap Assignment E.
+
+#### D2b verification
+
+The complete Python suite passed 1,249 tests in 257.81 seconds with
+Python 3.14.10 and SQLite 3.53.1. The complete JavaScript suite passed
+130 tests across 18 files with Node.js 22.23.3. Ruff and the Git
+whitespace check passed.
+
+Firefox 155.0 with Playwright 1.56.0 passed the portable playlist,
+Rebuild Catalog, and Administration suites against isolated live
+servers and synthetic media. Administration emitted the previously
+recorded asynchronous Playwright `Target closed` warning and exited
+successfully. The oversized feedback uses the current
+Administration message styling. Architect review captures show
+[Export Selected](artifacts/assignment-d2b/oversized-export-selected.png),
+[Export All](artifacts/assignment-d2b/oversized-export-all.png), and
+[Rebuild Catalog](artifacts/assignment-d2b/oversized-export-rebuild.png).
+
+The isolated wheel reported application and OpenAPI v0.3.0. A freshly
+migrated SQLite database reached `0012_scoring_snapshots`, passed the
+integrity check, and reported no foreign-key violations. Asset references
+are Administration v46, Production v31, Audio Test entry point v3, and
+sound v2.
+
+The development database and both retained backups matched their starting
+SHA-256 hashes. Existing music collections were outside the fixtures.
+Both audit reports matched the starting commit.

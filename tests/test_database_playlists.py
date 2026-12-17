@@ -1,13 +1,15 @@
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Event
 from uuid import UUID
 
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Engine, insert, inspect, select, text
+from sqlalchemy import Engine, event, insert, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 
 from who_sings_that.catalog import (
@@ -401,6 +403,99 @@ def test_add_remove_multiple_tracks_is_idempotent_and_updates_counts(
         first_id
     ]
     assert get_playlist_by_id(engine, playlist.playlist_id) == removed_again
+
+
+def test_concurrent_add_of_same_membership_is_idempotent(migrated_database):
+    _, engine = migrated_database
+    track_id, *_ = import_three_tracks(engine)
+    playlist_id = create_playlist(engine, "Concurrent add").playlist_id
+    first_preflight = Event()
+    second_attempt = Event()
+
+    def before_statement(conn, cursor, statement, parameters, context, executemany):
+        if statement == "BEGIN IMMEDIATE" and first_preflight.is_set():
+            second_attempt.set()
+
+    def after_statement(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith("SELECT playlist_tracks.track_id"):
+            if first_preflight.is_set():
+                # Without writer intent the second preflight reaches this point.
+                second_attempt.set()
+            else:
+                first_preflight.set()
+                assert second_attempt.wait(10)
+
+    event.listen(engine, "before_cursor_execute", before_statement)
+    event.listen(engine, "after_cursor_execute", after_statement)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(add_tracks_to_playlist, engine, playlist_id, [track_id])
+            assert first_preflight.wait(10)
+            second = pool.submit(add_tracks_to_playlist, engine, playlist_id, [track_id])
+            assert first.result(timeout=10).song_count == 1
+            assert second.result(timeout=10).song_count == 1
+    finally:
+        event.remove(engine, "before_cursor_execute", before_statement)
+        event.remove(engine, "after_cursor_execute", after_statement)
+
+    assert [track.track_id for track in get_playlist_tracks(engine, playlist_id)] == [
+        track_id
+    ]
+
+
+def test_membership_read_keeps_snapshot_across_concurrent_deletion(migrated_database):
+    _, engine = migrated_database
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql("PRAGMA journal_mode=WAL").scalar() == "wal"
+    track_id, *_ = import_three_tracks(engine)
+    playlist_id = create_playlist(engine, "Concurrent deletion").playlist_id
+    assert get_playlist_tracks(engine, playlist_id) == ()
+    add_tracks_to_playlist(engine, playlist_id, [track_id])
+    existence_read = Event()
+    deletion_committed = Event()
+
+    def pause_after_existence(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith("SELECT playlists.playlist_id") and not existence_read.is_set():
+            existence_read.set()
+            assert deletion_committed.wait(10)
+
+    event.listen(engine, "after_cursor_execute", pause_after_existence)
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            reading = pool.submit(get_playlist_tracks, engine, playlist_id)
+            try:
+                assert existence_read.wait(10)
+                delete_playlist(engine, playlist_id)
+            finally:
+                deletion_committed.set()
+            assert [track.track_id for track in reading.result(timeout=10)] == [track_id]
+    finally:
+        event.remove(engine, "after_cursor_execute", pause_after_existence)
+
+    with pytest.raises(PlaylistNotFoundError):
+        get_playlist_tracks(engine, playlist_id)
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)").one() == (0, 0, 0)
+
+
+def test_direct_add_rolls_back_and_releases_writer_after_insert_failure(migrated_database):
+    _, engine = migrated_database
+    track_id, *_ = import_three_tracks(engine)
+    playlist_id = create_playlist(engine, "Retry add").playlist_id
+
+    def fail_after_insert(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith("INSERT INTO playlist_tracks"):
+            raise RuntimeError("injected membership failure")
+
+    event.listen(engine, "after_cursor_execute", fail_after_insert)
+    try:
+        with pytest.raises(RuntimeError, match="injected membership failure"):
+            add_tracks_to_playlist(engine, playlist_id, [track_id])
+    finally:
+        event.remove(engine, "after_cursor_execute", fail_after_insert)
+
+    assert get_playlist_tracks(engine, playlist_id) == ()
+    assert add_tracks_to_playlist(engine, playlist_id, [track_id]).song_count == 1
 
 
 def test_track_can_belong_to_multiple_playlists(

@@ -276,6 +276,7 @@ def add_tracks_to_playlist(
 
     requested_ids = _validated_track_ids(track_ids)
     with Session(engine) as session, session.begin():
+        session.connection().exec_driver_sql("BEGIN IMMEDIATE")
         playlist = _require_playlist(session, playlist_id)
         _require_tracks(session, requested_ids)
         existing_ids = set(
@@ -328,7 +329,8 @@ def get_playlist_tracks(engine: Engine, playlist_id: str) -> tuple[StoredTrack, 
     Raises PlaylistNotFoundError if the given playlist does not exist.
     """
 
-    with Session(engine) as session:
+    with Session(engine) as session, session.begin():
+        session.connection().exec_driver_sql("BEGIN")
         _require_playlist(session, playlist_id)
         rows = session.scalars(
             select(TrackRow)

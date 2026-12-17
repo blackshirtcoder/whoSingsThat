@@ -263,6 +263,7 @@ class ErrorDetail(BaseModel):
             "playlist_deletion_conflict",
             "playlist_deletion_destination_not_found",
             "invalid_portable_playlists",
+            "playlist_export_too_large",
             "playlist_import_stale",
             "unsaved_playlist_changes",
             "playback_scoring_conflict",

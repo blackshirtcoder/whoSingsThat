@@ -29,6 +29,7 @@ from .playlists import normalize_playlist_name, playlist_name_uniqueness_key
 
 FORMAT = "wst-playlists"
 MAX_DOCUMENT_BYTES = 32 * 1024 * 1024
+_DOCUMENT_LIMIT_LABEL = f"{MAX_DOCUMENT_BYTES // (1024 * 1024)} MiB"
 type Song = tuple[str, str]
 
 
@@ -139,7 +140,7 @@ class Definition:
 def parse_document(raw: bytes) -> dict[str, Definition]:
     if len(raw) > MAX_DOCUMENT_BYTES:
         raise PortablePlaylistError(
-            "The portable playlist file exceeds 32 MiB.", status=413
+            f"The portable playlist file exceeds {_DOCUMENT_LIMIT_LABEL}.", status=413
         )
     try:
         data = json.loads(
@@ -314,9 +315,15 @@ def export_playlists(engine: Engine, requested: list[str] | None) -> PlaylistExp
         ensure_ascii=False,
         indent=2,
     )
-    return PlaylistExport(
-        (content + "\n").encode(), filename, collapsed, unidentifiable
-    )
+    encoded = (content + "\n").encode("utf-8")
+    if len(encoded) > MAX_DOCUMENT_BYTES:
+        raise PortablePlaylistError(
+            f"The playlist export exceeds the {_DOCUMENT_LIMIT_LABEL} limit. "
+            "Smaller selections may fit, depending on the size of their included child playlists.",
+            code="playlist_export_too_large",
+            status=413,
+        )
+    return PlaylistExport(encoded, filename, collapsed, unidentifiable)
 
 
 @dataclass(frozen=True)
