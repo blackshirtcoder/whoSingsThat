@@ -90,7 +90,10 @@ test("diagnostic module completes synchronous startup before rendering controls"
   globalThis.fetch = async () => ({
     ok: true,
     json: async () => ({
-      playlists: [{ playlist_id: "healthy", name: "Healthy", song_count: 2 }],
+      playlists: [
+        { playlist_id: "healthy", name: "Healthy", song_count: 2 },
+        { playlist_id: "single", name: "Single", song_count: 1 },
+      ],
       unavailable_playlists: [
         { playlist_id: "corrupt", name: "Corrupt", reason: "playlist_integrity_error" },
       ],
@@ -107,7 +110,9 @@ test("diagnostic module completes synchronous startup before rendering controls"
   assert.equal(elements.get("connect").listeners.get("click")?.length, 1);
   assert.equal(elements.get("playlist-list").children[1].textContent,
     "Corrupt is unavailable because of a playlist integrity problem.");
-  assert.equal(elements.get("playlist-list").children[2].children[1], " Healthy (2 tracks)");
+  assert.equal(elements.get("playlist-list").children[2].children[1], " Healthy (2 songs)");
+
+  assert.equal(elements.get("playlist-list").children[3].children[1], " Single (1 song)");
 
   const noGame = diagnostic.deriveControlState({
     connected: true,

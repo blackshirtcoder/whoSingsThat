@@ -1,10 +1,10 @@
-import { adminRequest } from "./admin-api.js?v=45";
-import { copyText, fileSize } from "./admin-catalog.js?v=45";
-import { showMessage } from "./admin-messages.js?v=45";
-import { bindPreviewAction } from "./admin-preview.js?v=45";
-import { resolvedSongStatus } from "./admin-resolved.js?v=45";
-import { songLength } from "./admin-song-table.js?v=45";
-import { byId, cell, compositionRequest, requireResponse, showAdminModal } from "./admin-ui.js?v=45";
+import { adminRequest } from "./admin-api.js?v=46";
+import { copyText, fileSize } from "./admin-catalog.js?v=46";
+import { showMessage } from "./admin-messages.js?v=46";
+import { bindPreviewAction } from "./admin-preview.js?v=46";
+import { resolvedSongStatus } from "./admin-resolved.js?v=46";
+import { songLength } from "./admin-song-table.js?v=46";
+import { byId, cell, compositionRequest, requireResponse, showAdminModal } from "./admin-ui.js?v=46";
 
 export const unsavedWarning = "You have unsaved playlist changes. Please save or discard those changes before performing this operation.";
 const number = new Intl.NumberFormat();

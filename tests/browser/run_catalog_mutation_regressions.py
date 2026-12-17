@@ -52,7 +52,7 @@ def exercise(page: Page, url: str) -> None:
     page.locator("#playlist-name").fill("Unsaved draft")
     catalog.click()
     catalog_rows.filter(has_text="Beacon").click()
-    page.get_by_role("button", name="Delete Songs", exact=True).click()
+    page.get_by_role("button", name="Delete Songs…", exact=True).click()
     expect(catalog_feedback).to_contain_text(
         "WARNING: You have unsaved playlist changes."
     )

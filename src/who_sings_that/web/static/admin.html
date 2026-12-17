@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Who Sings That? — Administration</title>
     <link rel="icon" href="/favicon.ico">
-    <link rel="stylesheet" href="/static/admin.css?v=45">
-    <script type="module" src="/static/admin.js?v=45"></script>
+    <link rel="stylesheet" href="/static/admin.css?v=46">
+    <script type="module" src="/static/admin.js?v=46"></script>
   </head>
   <body>
     <header class="admin-header">
@@ -44,7 +44,7 @@
                 <progress aria-labelledby="portable-progress-text"></progress>
               </div>
             </div>
-            <button id="refresh" type="button">Refresh</button>
+            <button id="refresh" type="button">Refresh Table</button>
           </div>
         </div>
         <p id="feedback" class="admin-message" role="status"></p>
@@ -76,8 +76,8 @@
         </div>
         <p id="editor-status" class="admin-message" role="status"></p>
         <div class="actions editor-recovery">
-          <button id="retry-editor" type="button" hidden>Retry loading</button>
-          <button id="inspect-save" type="button" hidden>Check saved state…</button>
+          <button id="retry-editor" type="button" hidden>Retry Loading</button>
+          <button id="inspect-save" type="button" hidden>Check Saved State…</button>
         </div>
         <div id="editor-workspace" hidden>
           <div class="editor-metadata">
@@ -215,7 +215,7 @@
               </div>
               <p id="draft-counts" class="draft-counts" role="status"></p>
               <p id="resolution-status" class="admin-message" role="status"></p>
-              <button id="retry-resolution" type="button" hidden>Retry count</button>
+              <button id="retry-resolution" type="button" hidden>Retry Count</button>
               <div class="destination-groups">
                 <section class="destination-group" aria-labelledby="direct-playlists-heading">
                   <div class="panel-toolbar">
@@ -303,8 +303,8 @@
           <div class="actions">
             <button id="preview-catalog-song" type="button" disabled>Preview Song</button>
             <button id="catalog-details" type="button" aria-haspopup="dialog" disabled>Song Details</button>
-            <button id="catalog-replace-song" type="button" aria-haspopup="dialog" disabled>Replace in Playlists</button>
-            <button id="catalog-delete-songs" type="button" aria-haspopup="dialog" disabled>Delete Songs</button>
+            <button id="catalog-replace-song" type="button" aria-haspopup="dialog" disabled>Replace in Playlists…</button>
+            <button id="catalog-delete-songs" type="button" aria-haspopup="dialog" disabled>Delete Songs…</button>
             <button id="catalog-maintenance" type="button">Reconcile Catalog</button>
             <button id="catalog-rebuild" type="button" aria-haspopup="dialog">Rebuild Catalog…</button>
             <button id="catalog-results" type="button" aria-haspopup="dialog" hidden>Reconciliation Results</button>
@@ -355,11 +355,11 @@
                 <div class="shared-search-help"></div>
                 <h5>Status</h5>
                 <p>Status reflects stored catalog information. Available means valid media with no recorded
-                  media problems. A song can be available and still need metadata review. Media problems
-                  includes recordings marked missing, inaccessible, or invalid.</p>
+                  media problems. A song can be available and still need metadata review. The Media problems filter
+                  includes songs with missing, inaccessible, or invalid files.</p>
                 <h5>Combined filters</h5>
                 <p>A song must satisfy all active filters. For example, choose <strong>Rock</strong> in Directory
-                  and <strong>Media problems</strong> in Status to find recordings with media problems in Rock
+                  and <strong>Media problems</strong> in Status to find songs with media problems in Rock
                   and its subfolders.</p>
               </div>
             </details>
@@ -407,7 +407,7 @@
           <h2 id="game-history-heading">Game History</h2>
           <div class="actions">
             <button id="game-history-details" type="button" aria-haspopup="dialog" disabled>Game Details…</button>
-            <button id="game-history-refresh" type="button">Refresh</button>
+            <button id="game-history-refresh" type="button">Refresh Table</button>
           </div>
         </div>
         <div class="history-filters">
@@ -655,7 +655,7 @@
           <section aria-labelledby="playback-defaults-heading">
             <h3 id="playback-defaults-heading" class="panel-title catalog-section-heading">Playback Defaults</h3>
             <div class="settings-section">
-              <p class="muted">These values are used when the Songmaster selects Restore Factory Defaults.</p>
+              <p class="muted">These values are used when the Songmaster selects Load Factory Defaults.</p>
               <div class="settings-grid">
                 <div>
                   <label for="setting-playback-offset-seconds">Playback offset (seconds)</label>

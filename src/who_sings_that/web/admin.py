@@ -510,7 +510,7 @@ def _track_not_found() -> JSONResponse:
         404,
         ErrorDetail(
             code="track_not_found",
-            message="The requested catalog track no longer exists.",
+            message="The requested catalog record no longer exists.",
         ),
     )
 

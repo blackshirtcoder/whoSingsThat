@@ -3,7 +3,7 @@ import {
   ToastMessageCenter,
   participantElement,
   playerNamePresentation,
-} from "/src/who_sings_that/web/static/production-ui.js?v=27";
+} from "/src/who_sings_that/web/static/production-ui.js?v=29";
 
 const fixture = document.querySelector("#fixture");
 const results = document.querySelector("#results");
@@ -19,13 +19,13 @@ function assertEqual(actual, expected, message) {
   }
 }
 
-function checkAction(button, { disabled = false, secondary = false } = {}) {
+function checkAction(button, { disabled = false, danger = false } = {}) {
   const style = getComputedStyle(button);
   const name = button.id;
   assertEqual(button.disabled, disabled, `${name} disabled state`);
-  assertEqual(style.backgroundColor, disabled ? "rgb(41, 67, 111)" : secondary ? blue : gold, `${name} fill`);
-  assertEqual(style.color, disabled ? "rgb(169, 187, 221)" : secondary ? gold : blue, `${name} text`);
-  assertEqual(style.borderTopColor, disabled ? "rgb(81, 113, 167)" : gold, `${name} border`);
+  assertEqual(style.backgroundColor, disabled ? "rgb(41, 67, 111)" : danger ? "rgb(161, 43, 54)" : gold, `${name} fill`);
+  assertEqual(style.color, disabled ? "rgb(169, 187, 221)" : danger ? "rgb(255, 255, 255)" : blue, `${name} text`);
+  assertEqual(style.borderTopColor, disabled ? "rgb(81, 113, 167)" : danger ? "rgb(229, 122, 132)" : gold, `${name} border`);
   assertEqual(style.borderTopStyle, "solid", `${name} border style`);
   assertEqual(style.cursor, disabled ? "default" : "pointer", `${name} cursor`);
 }
@@ -455,7 +455,7 @@ async function checkSongmasterControls() {
   assertEqual(playback.getAttribute("aria-expanded"), "true", "settings button reports open editor");
   checkAction(id("save-settings"));
   checkAction(id("close-settings"));
-  checkAction(id("restore-settings"), { secondary: true });
+  checkAction(id("restore-settings"));
   const fields = ["settings-offset", "settings-duration", "settings-plateau"].map(id);
   const boxes = fields.map((field) => field.getBoundingClientRect());
   assertEqual(boxes.every((box) => box.top === boxes[0].top && box.width >= 65), true, "three usable input columns");
@@ -527,7 +527,7 @@ async function checkSongmasterControls() {
   click("transfer-songmaster");
   assertEqual(id("confirm-sheet").hidden, false, "transfer requires confirmation");
   checkAction(id("confirm-action"));
-  checkAction(id("confirm-cancel"), { secondary: true });
+  checkAction(id("confirm-cancel"));
   click("confirm-action");
   await settle();
   assertEqual(commands[2].operation, "transfer_songmaster", "confirmed transfer sent");
@@ -587,7 +587,7 @@ async function checkSongmasterControls() {
   assertEqual(id("confirm-action").textContent, "Discard Game", "discard confirmation label");
   checkAction(id("confirm-cancel"));
   assertEqual(id("confirm-cancel").textContent, "Cancel", "discard safe action label");
-  checkAction(id("confirm-action"), { secondary: true });
+  checkAction(id("confirm-action"), { danger: true });
   assertEqual(document.activeElement, id("confirm-cancel"), "Cancel initially focused");
   assertEqual(commands.length, 3, "opening the sheet sends no command");
   click("confirm-cancel");
@@ -595,6 +595,14 @@ async function checkSongmasterControls() {
   assertEqual(document.activeElement, id("discard-game"), "focus returns to discard action");
   assertEqual(app.projection, projection, "Cancel preserves the projected game");
   assertEqual(commands.length, 3, "Cancel sends no command");
+
+  click("disconnect");
+  assertEqual(id("confirm-title").textContent, "Disconnect from Game?", "shared sheet now confirms Disconnect");
+  checkAction(id("confirm-cancel"));
+  checkAction(id("confirm-action"));
+  click("confirm-cancel");
+  assertEqual(document.activeElement, id("disconnect"), "focus returns to disconnect action");
+  assertEqual(commands.length, 3, "reusing the sheet sends no command");
 
   if (keyboardTest) {
     results.textContent = "Ready for keyboard input";

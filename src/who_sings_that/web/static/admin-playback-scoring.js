@@ -1,6 +1,6 @@
-import { adminRequest } from "./admin-api.js?v=45";
-import { showMessage } from "./admin-messages.js?v=45";
-import { byId, requireResponse, showAdminModal } from "./admin-ui.js?v=45";
+import { adminRequest } from "./admin-api.js?v=46";
+import { showMessage } from "./admin-messages.js?v=46";
+import { byId, requireResponse, showAdminModal } from "./admin-ui.js?v=46";
 
 export function installPlaybackScoring() {
   const opener = byId("open-playback-scoring");

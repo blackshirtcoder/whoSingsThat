@@ -32,10 +32,10 @@ def check_discard(page: Page, url: str, activation: str) -> None:
     page.goto(f"{url}?keyboard")
     results = page.locator("#results")
     expect(results).to_have_text("Ready for keyboard input")
-    trigger = page.get_by_role("button", name="Discard Game")
+    trigger = page.get_by_role("button", name="Discard Game…", exact=True)
     dialog = page.get_by_role("dialog", name="Discard This Game?")
     back = dialog.get_by_role("button", name="Cancel")
-    discard = dialog.get_by_role("button", name="Discard Game")
+    discard = dialog.get_by_role("button", name="Discard Game", exact=True)
 
     trigger.focus()
     page.keyboard.press("Enter")
@@ -385,7 +385,7 @@ def check_gameplay(
         assert page.evaluate("document.documentElement.scrollWidth") == width
         return panel.locator(".participant-list").inner_html()
 
-    guide_button = page.get_by_role("button", name="How Scoring Works")
+    guide_button = page.get_by_role("button", name="Scoring Guide")
     guide = page.get_by_role("dialog", name="Scoring Guide")
     close_guide = guide.get_by_role("button", name="Close")
 
@@ -480,7 +480,7 @@ def check_gameplay(
     expect(player_heading).to_be_visible()
     expect(admin_heading).to_be_visible()
     discard = page.get_by_role("region", name="Game Administration").get_by_role(
-        "button", name="Discard Game", exact=True
+        "button", name="Discard Game…", exact=True
     )
     expect(discard).to_be_visible()
     is_songmaster = False
@@ -832,14 +832,14 @@ def check_gameplay(
     expect(discard).to_be_visible()
     discard_dialog = page.get_by_role("dialog", name="Discard This Game?")
     cancel_discard = discard_dialog.get_by_role("button", name="Cancel")
-    confirm_discard = discard_dialog.get_by_role("button", name="Discard Game")
+    confirm_discard = discard_dialog.get_by_role("button", name="Discard Game", exact=True)
     before_discard = commands.copy()
     discard.click()
     expect(cancel_discard).to_be_focused()
     page.mouse.move(0, 0)
     expect(cancel_discard).to_have_css("background-color", "rgb(255, 209, 102)")
-    expect(confirm_discard).to_have_css("background-color", "rgb(20, 43, 89)")
-    expect(confirm_discard).to_have_css("border-top-color", "rgb(255, 209, 102)")
+    expect(confirm_discard).to_have_css("background-color", "rgb(161, 43, 54)")
+    expect(confirm_discard).to_have_css("border-top-color", "rgb(229, 122, 132)")
     assert cancel_discard.bounding_box()["x"] < confirm_discard.bounding_box()["x"]
     cancel_discard.click()
     expect(discard_dialog).to_be_hidden()
@@ -1146,12 +1146,12 @@ def check_result_case(
     page.get_by_role("button", name="Connect to Game").click()
     expect(page.locator("#lobby-view")).to_be_visible()
     if is_songmaster and operation == "end_game":
-        trigger = page.get_by_role("button", name="End Game", exact=True)
+        trigger = page.get_by_role("button", name="End Game…", exact=True)
         expect(page.get_by_role("button", name="Controls", exact=True)).to_be_hidden()
         trigger.click()
         dialog = page.get_by_role("dialog", name="End This Game?")
         cancel = dialog.get_by_role("button", name="Cancel")
-        confirm = dialog.get_by_role("button", name="End Game")
+        confirm = dialog.get_by_role("button", name="End Game", exact=True)
         expect(cancel).to_be_focused()
         expect(dialog).to_contain_text("final standings will be saved")
         assert cancel.bounding_box()["x"] < confirm.bounding_box()["x"]
@@ -1164,7 +1164,7 @@ def check_result_case(
     elif is_songmaster:
         page.get_by_role("button", name="Finish Game", exact=True).click()
     else:
-        expect(page.get_by_role("button", name="End Game", exact=True)).to_be_hidden()
+        expect(page.get_by_role("button", name="End Game…", exact=True)).to_be_hidden()
         phase = "finished"
         project("state_update")
     final = page.locator("#finished-view")

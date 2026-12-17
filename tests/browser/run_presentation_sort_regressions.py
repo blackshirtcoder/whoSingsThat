@@ -186,15 +186,15 @@ def exercise(browser, url, screenshots):
     first.close()
     expect(chooser.locator("option")).to_have_count(3)
     expect(chooser).to_have_value("")
-    expect(button(host, "Transfer Songmaster")).to_be_disabled()
+    expect(button(host, "Transfer Songmaster…")).to_be_disabled()
 
     diagnostic = browser.new_page()
     diagnostic.goto(f"{url}audio-test")
     expect(diagnostic.locator(".playlist-option")).to_have_text(
         [
-            *(f"{name} (2 tracks)" for name in children),
-            "Rehearsal Mix (4 tracks)",
-            "Sound Check (0 tracks)",
+            *(f"{name} (2 songs)" for name in children),
+            "Rehearsal Mix (4 songs)",
+            "Sound Check (0 songs)",
         ]
     )
     expect(diagnostic.locator("#playlist-list > p")).to_have_text(

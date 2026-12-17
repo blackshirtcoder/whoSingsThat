@@ -70,7 +70,7 @@ h2 { margin: 0; font-size: 1.05rem; letter-spacing: -.015em; }
 .lede { max-width: 27rem; margin: 1rem auto 0; color: var(--muted); font-size: .98rem; line-height: 1.6; }
 .card-detail { margin: .7rem 0 0; color: var(--muted); font-size: .78rem; line-height: 1.5; }
 
-.primary-button, .secondary-button {
+.primary-button {
   min-height: 3.25rem;
   display: inline-flex;
   align-items: center;
@@ -85,10 +85,14 @@ h2 { margin: 0; font-size: 1.05rem; letter-spacing: -.015em; }
 .primary-button { color: var(--background); background: var(--accent); }
 .primary-button:hover:not(:disabled) { background: var(--accent-hover); }
 .primary-button:active:not(:disabled) { background: var(--accent-pressed); }
-.secondary-button { color: var(--accent); background: var(--background); }
-.secondary-button:hover:not(:disabled) { background: var(--hover-surface); }
-.secondary-button:active:not(:disabled) { background: var(--raised); }
-.primary-button:disabled, .secondary-button:disabled {
+.primary-button.danger:enabled {
+  color: #fff;
+  background: #a12b36;
+  border-color: #e57a84;
+}
+.primary-button.danger:hover:enabled { background: #b0313d; }
+.primary-button.danger:active:enabled { background: #84232c; }
+.primary-button:disabled {
   color: var(--status-neutral);
   border-color: var(--border);
   background: var(--disabled-surface);

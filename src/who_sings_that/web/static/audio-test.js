@@ -1,4 +1,4 @@
-import { comparePlaylistNames } from "./presentation-order.js?v=1";
+import { comparePlaylistNames } from "./presentation-order.js?v=2";
 import { BrowserAudioPlayer } from "./audio-player.js";
 import { AudioCommandRouter } from "./audio-protocol.js";
 import { CommandError, WstSocketClient } from "./socket-client.js";
@@ -253,7 +253,8 @@ function renderPlaylists() {
     input.checked = selected.has(playlist.playlist_id);
     input.dataset.playlistId = playlist.playlist_id;
     input.addEventListener("change", () => void changePlaylist(input));
-    label.append(input, ` ${playlist.name} (${playlist.song_count} tracks)`);
+    const unit = playlist.song_count === 1 ? "song" : "songs";
+    label.append(input, ` ${playlist.name} (${playlist.song_count} ${unit})`);
     elements["playlist-list"].append(label);
   }
   renderControls();

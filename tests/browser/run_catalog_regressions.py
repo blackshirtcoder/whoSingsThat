@@ -123,15 +123,15 @@ def check_catalog_actions(page: Page) -> None:
         [
             "Preview Song",
             "Song Details",
-            "Replace in Playlists",
-            "Delete Songs",
+            "Replace in Playlists…",
+            "Delete Songs…",
             "Reconcile Catalog",
             "Rebuild Catalog…",
             "Reconciliation Results",
             "Refresh Table",
         ]
     )
-    for width in (1600, 600, 360):
+    for width in (1680, 1600, 600, 360):
         page.set_viewport_size({"width": width, "height": 800})
         geometry = toolbar.evaluate("""(toolbar) => {
           const heading = toolbar.querySelector('h2').getBoundingClientRect();
@@ -146,7 +146,10 @@ def check_catalog_actions(page: Page) -> None:
             rows: [...rows.values()], pageWidth: document.documentElement.scrollWidth };
         }""")
         rows = geometry["rows"]
-        assert (len(rows) == 1) if width == 1600 else (len(rows) > 1), geometry
+        if width == 1680:
+            assert len(rows) == 1, geometry
+        elif width <= 600:
+            assert len(rows) > 1, geometry
         assert geometry["headingRight"] < geometry["groupLeft"], geometry
         assert geometry["pageWidth"] <= width, geometry
         for row in rows:
@@ -156,7 +159,7 @@ def check_catalog_actions(page: Page) -> None:
                 left["right"] < right["left"] for left, right in pairwise(row)
             ), geometry
         heights = [button["height"] for row in rows for button in row]
-        if width == 1600:
+        if width == 1680:
             ordinary_height = min(heights)
         assert all(height >= ordinary_height for height in heights)
     page.set_viewport_size({"width": 1280, "height": 800})
@@ -612,13 +615,13 @@ def test_maintenance_snapshots(page: Page, url: str):
     assert starts == ["POST"]
     reject_start = False
     action.evaluate("(button) => { button.click(); button.click(); }")
-    expect(phase).to_have_text("Enumerating recordings…")
+    expect(phase).to_have_text("Enumerating files…")
     assert starts == ["POST", "POST"]
     expect(locator(page, "maintenance-counts")).to_contain_text("Rock/Live")
     assert bar.get_attribute("value") is None
     expect(cancel).to_be_enabled()
     snapshot = running(FIRST, inspection=True)
-    expect(phase).to_have_text("Inspecting recordings…")
+    expect(phase).to_have_text("Inspecting files…")
     expect(locator(page, "maintenance-counts")).to_contain_text("12 of 20 (60%)")
     expect(bar).to_have_attribute("value", "0.6")
     offline_once = True
@@ -647,6 +650,17 @@ def test_maintenance_snapshots(page: Page, url: str):
     expect(locator(page, "maintenance-outcome")).to_have_attribute(
         "data-severity", "success"
     )
+    expect(locator(page, "maintenance-summary").locator("dt")).to_have_text(
+        [
+            "Total elapsed time",
+            "Files examined",
+            "Unchanged songs",
+            "Updated songs",
+            "Relocated songs",
+            "New songs",
+            "Total catalog songs",
+        ]
+    )
     expect(locator(page, "maintenance-summary").locator("dd")).to_have_text(
         ["1.25 seconds", "20", "12", "0", "1", "7", "20"]
     )
@@ -656,7 +670,7 @@ def test_maintenance_snapshots(page: Page, url: str):
     expect(result.locator('[data-severity="warning"]')).to_have_count(0)
     expect(locator(page, "maintenance-problems")).to_contain_text("Invalid media · 2")
     expect(locator(page, "maintenance-problems")).not_to_contain_text(
-        "Missing recording"
+        "Missing file"
     )
     count(page, "1", 0)
     assert len(catalog_reads) == 2
@@ -674,7 +688,7 @@ def test_maintenance_snapshots(page: Page, url: str):
     assert not result.is_visible()
     locator(page, "catalog-tab").click()
     action.click()
-    expect(phase).to_have_text("Enumerating recordings…")
+    expect(phase).to_have_text("Enumerating files…")
     cancel.click()
     expect(phase).to_have_text("Canceling…")
     expect(cancel).to_be_disabled()
@@ -759,7 +773,7 @@ def test_real_reconciliation(page: Page, url: str):
         "completed successfully"
     )
     expect(locator(page, "maintenance-problems")).to_contain_text(
-        "Missing recording · 1"
+        "Missing file · 1"
     )
     snapshot = page.request.get(f"{url.rstrip('/')}{MAINTENANCE}").json()
     assert snapshot["operation_id"] == accepted.value.json()["operation_id"]

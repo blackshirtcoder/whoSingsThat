@@ -1,10 +1,10 @@
-import { compareNames, comparePlaylistNames } from "./presentation-order.js?v=27";
-import { AudioCommandRouter } from "./audio-protocol.js?v=27";
-import { BrowserAudioPlayer } from "./audio-player.js?v=27";
-import { MusicOutputWorkflow } from "./music-output.js?v=27";
-import { NotificationSoundManager } from "./notification-sounds.js?v=27";
-import { drawScoringGraph, LiveScoring } from "./scoring-graph.js?v=27";
-import { CommandError, WstSocketClient } from "./socket-client.js?v=27";
+import { compareNames, comparePlaylistNames } from "./presentation-order.js?v=29";
+import { AudioCommandRouter } from "./audio-protocol.js?v=29";
+import { BrowserAudioPlayer } from "./audio-player.js?v=29";
+import { MusicOutputWorkflow } from "./music-output.js?v=29";
+import { NotificationSoundManager } from "./notification-sounds.js?v=29";
+import { drawScoringGraph, LiveScoring } from "./scoring-graph.js?v=29";
+import { CommandError, WstSocketClient } from "./socket-client.js?v=29";
 
 const ACTION_SOUNDS = Object.freeze({
   connect: "connected",
@@ -1599,6 +1599,7 @@ export class ProductionApp {
       detail: "The current game and its player scores will be discarded. Saved playlists will not be affected.",
       label: "Discard Game",
       destructive: true,
+      danger: true,
       trigger: this.elements.discardGame,
       isAllowed: (model) => model.canCancel,
       run: () => this.runCommand("cancel_game", "cancel_game", {}, { quiet: true }),
@@ -1632,10 +1633,7 @@ export class ProductionApp {
     confirmAction.textContent = confirmation.label;
     confirmCancel.textContent = confirmation.cancelLabel ?? "Cancel";
     confirmAction.disabled = false;
-    confirmAction.classList.toggle("primary-button", !destructive);
-    confirmAction.classList.toggle("secondary-button", destructive);
-    confirmCancel.classList.toggle("primary-button", destructive);
-    confirmCancel.classList.toggle("secondary-button", !destructive);
+    confirmAction.classList.toggle("danger", confirmation.danger === true);
     confirmSheet.hidden = false;
     if (destructive || confirmation.trapFocus) {
       appShell.inert = true;

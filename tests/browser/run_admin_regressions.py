@@ -136,13 +136,13 @@ def check_listing(page: Page, url: str, database: Path) -> tuple[dict[str, str],
     page.set_viewport_size({"width": 1280, "height": 800})
     expect(button(page, "Delete…")).to_be_disabled()
     page.unroute(f"**{PLAYLISTS}")
-    button(page, "Refresh").click()
+    button(page, "Refresh Table").click()
     expect(load).to_have_text("INFO: No playlists yet.")
     expect_playlist_count(page, 0)
     check_message(load, "INFO", "rgb(65, 107, 156)")
 
     ids, extra_track = seed(database)
-    button(page, "Refresh").click()
+    button(page, "Refresh Table").click()
     expect(page.locator("#playlist-rows th")).to_have_text([
         "Backing", "Composite", "Cycle AERROR: Integrity error", "Cycle BERROR: Integrity error",
         "Direct parent", "Empty", "Indirect parent", "Ordinary", "Retains both",
@@ -160,7 +160,7 @@ def check_listing(page: Page, url: str, database: Path) -> tuple[dict[str, str],
     expect(row(page, "Ordinary").locator("svg")).to_have_count(0)
     expect(page.get_by_role("grid", name="Saved playlists").get_by_role("columnheader")).to_have_count(5)
     trigger = button(page, "Delete…")
-    reload_listing = button(page, "Refresh")
+    reload_listing = button(page, "Refresh Table")
     page.mouse.move(0, 0)
     expect(trigger).to_have_css("background-color", "rgb(226, 229, 233)")
     expect(reload_listing).to_have_css("background-color", "rgb(255, 212, 119)")
@@ -219,10 +219,10 @@ def check_listing(page: Page, url: str, database: Path) -> tuple[dict[str, str],
     held: list[Route] = []
     page.route(f"**{PLAYLISTS}", lambda route: held.append(route), times=1)
     with page.expect_request(endpoint):
-        button(page, "Refresh").click()
+        button(page, "Refresh Table").click()
     expect(load).to_have_text("INFO: Refreshing playlists…")
     remove_elsewhere(page, url, ids["Empty"])
-    button(page, "Refresh").click()
+    button(page, "Refresh Table").click()
     expect(empty).to_have_count(0)
     expect_playlist_count(page, len(ids) - 1)
     expect(page.get_by_role("row", selected=True)).to_have_count(0)
@@ -311,7 +311,7 @@ def check_creation(page: Page, url: str) -> None:
     expect(status).to_contain_text("Could not load the playlist editor. Network error")
     expect(submit).to_be_disabled()
     with page.expect_request("**/api/admin/catalog"):
-        button(page, "Retry loading").click()
+        button(page, "Retry Loading").click()
     expect(name).to_be_focused()
     history_counts(page, 0, 0)
     expect(name).to_have_value("")
@@ -444,7 +444,7 @@ def check_composition(page: Page, url: str, ids: dict[str, str]) -> None:
     open_editor(page, "Composite")
     draft_counts(page, 1, 1, "Unavailable")
     expect(page.locator("#resolution-status")).to_contain_text("Network error")
-    button(page, "Retry count").click()
+    button(page, "Retry Count").click()
     draft_counts(page, 1, 1, 2)
     add_song(page, "Song A")
     page.locator("#direct-playlists").get_by_role("rowheader", name="Backing", exact=True).click()
@@ -482,7 +482,7 @@ def check_composition(page: Page, url: str, ids: dict[str, str]) -> None:
     # Restore the fixture through the normal conditional endpoint for deletion tests.
     write_state(page, path, direct_track_ids=latest["direct_track_ids"],
                 direct_child_playlist_ids=latest["direct_child_playlist_ids"], description=None)
-    button(page, "Refresh").click()
+    button(page, "Refresh Table").click()
 
 
 def check_membership_history(page: Page, url: str) -> None:
@@ -500,7 +500,7 @@ def check_membership_history(page: Page, url: str) -> None:
             writes.append(request)
 
     page.on("request", record_write)
-    button(page, "Refresh").click()
+    button(page, "Refresh Table").click()
     open_editor(page, "History root")
     children = page.get_by_role("grid", name="Included playlists")
     expect(children.get_by_role("rowheader")).to_have_text(["alpha history", "Zulu history"])
@@ -619,7 +619,7 @@ def check_editor_recovery(page: Page, url: str) -> None:
     endpoint = urljoin(url, PLAYLISTS)
     backing = create_state(page, url, "Recovery backing", direct_track_ids=[1])
     path = create_state(page, url, "Recovery root", direct_child_playlist_ids=[backing.rsplit("/", 1)[1]])
-    button(page, "Refresh").click()
+    button(page, "Refresh Table").click()
     open_editor(page, "Recovery root")
     name = page.get_by_label("Playlist name", exact=True)
     description = page.get_by_label("Description")
@@ -743,7 +743,7 @@ def check_editor_recovery(page: Page, url: str) -> None:
     expect(description).to_have_value("Committed despite lost response")
     history_counts(page, 0, 1)
     assert committed == [200]
-    check = button(page, "Check saved state…")
+    check = button(page, "Check Saved State…")
     inspection = page.get_by_role("dialog", name="Current Saved State")
     page.route(recovered_path, lambda route: route.abort(), times=1)
     check.click()
@@ -813,7 +813,7 @@ def check_editor_validation(page: Page, url: str, database: Path, ids: dict[str,
     damaged_root = create_state(page, url, "Root with damage", direct_child_playlist_ids=[damaged_id])
     with sqlite_connect(database) as connection:
         connection.execute("INSERT INTO playlist_tracks VALUES (?, ?)", (damaged_id, missing_track))
-    button(page, "Refresh").click()
+    button(page, "Refresh Table").click()
     open_editor(page, "Root with damage")
     description = page.get_by_label("Description")
     description.fill("Keep this draft")
@@ -839,7 +839,7 @@ def check_editor_validation(page: Page, url: str, database: Path, ids: dict[str,
 
     child = create_state(page, url, "Missing child fixture")
     root = create_state(page, url, "Missing root fixture", direct_child_playlist_ids=[child.rsplit("/", 1)[1]])
-    button(page, "Refresh").click()
+    button(page, "Refresh Table").click()
     open_editor(page, "Missing root fixture")
     remove_elsewhere(page, url, child.rsplit("/", 1)[1])
     add_song(page, "Song A")
@@ -880,7 +880,7 @@ def check_editor_layout(page: Page, url: str, database: Path) -> None:
             "UPDATE tracks SET title = ? WHERE track_id = ?",
             ("Stored Title", tracks[1]),
         )
-    button(page, "Refresh").click()
+    button(page, "Refresh Table").click()
     open_editor(page, "Long editor fixture")
     expect(page.locator("#source-songs")).to_contain_text("Artist - Long List 00.mp3")
     expect(page.locator("#direct-songs")).to_contain_text("Fixture file is missing")
@@ -1140,7 +1140,7 @@ def check_source_songs(page: Page, url: str, database: Path) -> None:
             writes.append(request)
 
     page.on("request", record)
-    button(page, "Refresh").click()
+    button(page, "Refresh Table").click()
     open_editor(page, "Source filter fixture")
     draft_counts(page, 2, 2, 3)
     source = page.locator("#source-songs")
@@ -1319,7 +1319,7 @@ def check_source_songs(page: Page, url: str, database: Path) -> None:
     result_count("—")
     expect(add).to_be_disabled()
     expect(add_all).to_be_disabled()
-    button(page, "Retry count").click()
+    button(page, "Retry Count").click()
     draft_counts(page, 3, 2, 3)
     result_count(0)
     membership.select_option("both")
@@ -1415,7 +1415,7 @@ def check_destination_songs(page: Page, url: str) -> None:
             resolves.append(request.post_data_json)
 
     page.on("request", record)
-    button(page, "Refresh").click()
+    button(page, "Refresh Table").click()
     open_editor(page, "Destination filter fixture")
     draft_counts(page, 6, 2, 7)
     grid = page.locator("#direct-songs table")
@@ -1584,7 +1584,7 @@ def check_destination_songs(page: Page, url: str) -> None:
     expect(song(third)).to_contain_text("Unavailable")
     expect(remove_all).to_be_enabled()
     member.select_option("both")
-    button(page, "Retry count").click()
+    button(page, "Retry Count").click()
     draft_counts(page, 7, 2, 7)
     assert ids() == [third, second]
     expect(song(second)).to_contain_text("Direct + inherited")
@@ -1668,7 +1668,7 @@ def check_source_playlists(page: Page, url: str, database: Path) -> None:
     page.on("request", lambda request: requests.append(request.url))
     draft_url = f"{endpoint}/resolve-draft"
     initial = read_state(page, dest)
-    button(page, "Refresh").click()
+    button(page, "Refresh Table").click()
     row(page, "6D Destination").dblclick()
     draft_counts(page, 0, 0, 0)
 
@@ -2383,7 +2383,7 @@ def check_source_bulk(page: Page, url: str, database: Path) -> None:
     resolve_url = urljoin(url, f"{PLAYLISTS}/resolve-draft")
     requests = []
     page.on("request", lambda request: requests.append(request))
-    button(page, "Refresh").click()
+    button(page, "Refresh Table").click()
     open_editor(page, "Bulk source fixture")
     draft_counts(page, 0, 0, 0)
     rows = page.locator("#source-songs tbody tr")
@@ -2442,7 +2442,7 @@ def check_source_bulk(page: Page, url: str, database: Path) -> None:
                          direct_child_playlist_ids=[left.rsplit("/", 1)[1]])
     create_state(page, url, "Bulk recursive root",
                  direct_child_playlist_ids=[left.rsplit("/", 1)[1], right.rsplit("/", 1)[1]])
-    button(page, "Refresh").click()
+    button(page, "Refresh Table").click()
     button(page, "New Playlist").click()
     draft_counts(page, 0, 0, 0)
     page.get_by_label("Playlist name", exact=True).fill("Bulk recursive copy")
@@ -2539,7 +2539,7 @@ def check_destination_bulk(page: Page, url: str) -> None:
     requests = []
     page.on("request", lambda request: requests.append(request))
     resolve_url = urljoin(url, f"{PLAYLISTS}/resolve-draft")
-    button(page, "Refresh").click()
+    button(page, "Refresh Table").click()
     open_editor(page, "Bulk Destination fixture", timeout=15000)
     draft_counts(page, total, 1, total)
     rows = page.locator("#direct-songs tbody tr")
@@ -2775,7 +2775,7 @@ def check_deletion_failures(page: Page, url: str, database: Path, ids: dict[str,
     expect(page.locator("#delete-status")).to_contain_text("Stored playlist membership has an integrity problem.")
     expect(confirm).to_be_disabled()
     cancel.click()
-    button(page, "Refresh").click()
+    button(page, "Refresh Table").click()
     expect(row(page, "Backing").locator(".number").last).to_have_text("Unavailable")
     expect(trigger).to_be_disabled()
 
@@ -2816,7 +2816,7 @@ def check_deletion_failures(page: Page, url: str, database: Path, ids: dict[str,
     expect(trigger).to_be_disabled()
     expect(row(page, "Ordinary")).to_be_visible()
     assert attempts == [200]
-    button(page, "Refresh").click()
+    button(page, "Refresh Table").click()
     expect(row(page, "Ordinary")).to_have_count(0)
     expect(trigger).to_be_disabled()
     assert attempts == [200]
@@ -2835,7 +2835,7 @@ def check_long_impact(page: Page, url: str) -> None:
             "direct_child_playlist_ids": [target_id],
         })
         assert ancestor.ok
-    button(page, "Refresh").click()
+    button(page, "Refresh Table").click()
     select(page, "Long impact target")
     button(page, "Delete…").click()
     dialog = page.get_by_role("dialog", name="Delete Playlist")
@@ -2943,7 +2943,7 @@ def check_resolved_viewer(page: Page, url: str, database: Path) -> None:
             "(rows) => rows.map(row => row.dataset.memberId)",
         )]
 
-    button(page, "Refresh").click()
+    button(page, "Refresh Table").click()
     expect(management).to_be_disabled()
     select(page, "Inspect Root")
     listing_scroll = listing.evaluate("(el) => el.scrollLeft")
@@ -3196,7 +3196,7 @@ def check_resolved_membership_overflow(page: Page, url: str) -> None:
     ]
     create_state(page, url, "Inspect Wide Palette", direct_track_ids=[track_id],
                  direct_child_playlist_ids=list(reversed(children)))
-    button(page, "Refresh").click()
+    button(page, "Refresh Table").click()
     select(page, "Inspect Wide Palette")
     launch = page.locator("#view-saved-resolved")
     legend = page.locator("#resolved-membership-legend")
@@ -3257,7 +3257,7 @@ def check_management_scrolling(page: Page, url: str) -> None:
     heading = page.locator("#playlist-heading")
     listing = page.locator("#listing")
     table_heading = listing.locator("thead")
-    refresh = button(page, "Refresh")
+    refresh = button(page, "Refresh Table")
     page.route(endpoint, lambda route: route.abort(), times=1)
     refresh.click()
     status = page.locator("#listing-status")

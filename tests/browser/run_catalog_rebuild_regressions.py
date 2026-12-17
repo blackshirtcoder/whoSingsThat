@@ -63,7 +63,7 @@ def finish_game(browser: Browser, url: str, *, initial=False):
         master.get_by_role("radio", name="Both").click()
         button(master, "Accept Score").click()
         expect(button(master, "Play Song")).to_be_visible()
-        button(master, "End Game").click()
+        button(master, "End Game…").click()
         control(master, "confirm-action").click()
         expect(master.get_by_role("heading", name="Game Over")).to_be_visible()
         button(master, "Close Game").click()
@@ -205,7 +205,7 @@ def run_workflow(browser, url, root, screenshots):
         open_confirmation(page)
         control(page, "rebuild-submit").click()
         expect(control(page, "maintenance-phase")).to_have_text(
-            "Inspecting recordings…"
+            "Inspecting files…"
         )
         page.wait_for_function(
             "document.querySelector('#maintenance-progress').hasAttribute('value')"
@@ -270,7 +270,7 @@ def run_workflow(browser, url, root, screenshots):
         open_confirmation(page)
         control(page, "rebuild-submit").click()
         expect(control(page, "maintenance-phase")).to_have_text(
-            "Inspecting recordings…"
+            "Inspecting files…"
         )
         close_progress(page)
         assert other.request.put(mix_path, data=stale_save).status == 409

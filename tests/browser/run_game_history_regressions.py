@@ -329,7 +329,7 @@ def verify(page, browser, url):
 
     playlist.fill("Radio")
     rows(page).first.click()
-    check_sticky(page, "game-history", button(workspace, "Refresh"))
+    check_sticky(page, "game-history", button(workspace, "Refresh Table"))
     before = table_state(page)
     page.get_by_role("link", name="Playlists").click()
     with page.expect_response(lambda response: response.url.endswith(API)):
@@ -345,18 +345,18 @@ def verify(page, browser, url):
         identify(master, "New Songmaster")
         button(master, "Create Game").click()
         with page.expect_response(lambda response: response.url.endswith(API)):
-            button(workspace, "Refresh").click()
+            button(workspace, "Refresh Table").click()
         expect(page.locator("#game-history-status")).to_be_empty()
         assert table_state(page)["scroll"] == 0
         expect(button(workspace, "Game Details…")).to_be_disabled()
         expect(playlist).to_have_value("Radio")
-        button(master, "End Game").click()
+        button(master, "End Game…").click()
         master.locator("#confirm-action").click()
         expect(master.get_by_role("heading", name="Game Over")).to_be_visible()
         button(master, "Close Game").click()
         button(workspace, "Clear Filters").click()
         expect(rows(page)).to_have_count(605)
-        button(workspace, "Refresh").click()
+        button(workspace, "Refresh Table").click()
         expect(rows(page)).to_have_count(606)
         player.fill("New Songmaster")
         expect(rows(page)).to_have_count(1)

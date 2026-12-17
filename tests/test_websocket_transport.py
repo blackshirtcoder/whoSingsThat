@@ -1611,7 +1611,7 @@ async def test_audio_diagnostic_assets_and_safe_playlist_metadata_are_served(
         player = await client.get("/static/audio-player.js")
         audio_protocol = await client.get("/static/audio-protocol.js")
         socket_module = await client.get("/static/socket-client.js")
-        diagnostic = await client.get("/static/audio-test.js")
+        diagnostic = await client.get("/static/audio-test.js?v=2")
         stylesheet = await client.get("/static/audio-test.css")
         playlists = await client.get("/api/playlists")
 
@@ -1620,7 +1620,8 @@ async def test_audio_diagnostic_assets_and_safe_playlist_metadata_are_served(
     assert "no-store" in production_page.headers["cache-control"]
     assert "uuid" not in production_page.text.lower()
     assert page.status_code == 200
-    assert "Enable audio on this device" in page.text
+    assert 'src="/static/audio-test.js?v=2"' in page.text
+    assert "Enable Local Audio" in page.text
     assert "no-store" in page.headers["cache-control"]
     assert player.status_code == 200
     assert "class BrowserAudioPlayer" in player.text

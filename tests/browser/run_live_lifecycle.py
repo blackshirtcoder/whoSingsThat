@@ -257,7 +257,7 @@ def run(browser: Browser, root: Path, port: int) -> None:
             expect(windows.get_by_role("heading", name="Song Playing")).to_be_visible()
             expect(button(windows, "Buzz In!")).to_be_disabled()
             expect(windows.locator("#live-scoring")).to_be_hidden()
-            button(steve, "End Game").click()
+            button(steve, "End Game…").click()
             steve.locator("#confirm-action").click()
             expect(live_preview).to_be_hidden()
             expect(steve.get_by_role("heading", name="Game Over")).to_be_visible()
@@ -274,7 +274,7 @@ def run(browser: Browser, root: Path, port: int) -> None:
             button(windows, "Save Settings").click()
             expect(button(windows, "Playback Settings")).to_have_attribute("aria-expanded", "false")
             button(windows, "Back to Lobby").click()
-            button(windows, "How Scoring Works").click()
+            button(windows, "Scoring Guide").click()
             expect(windows.locator("#guide-curve .scoring-time-label")).to_have_text(
                 ["0s (0%)", "8s (100%)"]
             )
@@ -302,7 +302,7 @@ def run(browser: Browser, root: Path, port: int) -> None:
             button(windows, "Controls").click()
             expect(windows.locator("#music-status")).to_have_text("Off")
             windows.locator("#transfer-recipient").select_option(label="Steve")
-            button(windows, "Transfer Songmaster").click()
+            button(windows, "Transfer Songmaster…").click()
             windows.locator("#confirm-action").click()
             button(windows, "Back to Game").click()
             score_round(steve, barney)
@@ -380,7 +380,7 @@ def check_cross_game_name_collision(browser: Browser, url: str) -> None:
         connect(original)
         identify(original, "Alex")
         button(original, "Create Game").click()
-        button(original, "End Game").click()
+        button(original, "End Game…").click()
         original.locator("#confirm-action").click()
         button(original, "Close Game").click()
         token = original.evaluate("localStorage.getItem('wst.browserToken.v1')")
@@ -401,8 +401,8 @@ def check_cross_game_name_collision(browser: Browser, url: str) -> None:
         expect(original.get_by_role("heading", name="Game Lobby")).to_be_visible()
         alecks = current.locator("#participant-list .participant").filter(has_text="Alecks")
         expect(alecks.locator(".participant-score")).to_have_text("0 pts")
-        expect(button(current, "End Game")).to_be_visible()
-        expect(button(original, "End Game")).to_be_hidden()
+        expect(button(current, "End Game…")).to_be_visible()
+        expect(button(original, "End Game…")).to_be_hidden()
         assert original.evaluate("localStorage.getItem('wst.browserToken.v1')") == token
         assert original.evaluate("localStorage.getItem('wst.lastPlayerName.v1')") == "Alecks"
         original.reload()

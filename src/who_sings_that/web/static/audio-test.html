@@ -19,7 +19,7 @@
           <span>Game</span><output id="game-id">none</output>
         </div>
         <div class="controls">
-          <button id="connect" type="button">Connect</button>
+          <button id="connect" type="button">Connect to Game</button>
           <button id="disconnect" type="button" disabled>Disconnect</button>
         </div>
         <div class="form-row">
@@ -48,10 +48,10 @@
         </fieldset>
         <div class="controls">
           <button id="start-game" type="button" disabled>Start Game</button>
-          <button id="play-song" type="button" disabled>Play Next / Finish</button>
-          <button id="ack-failure" type="button" disabled>Acknowledge Prepare Failure</button>
-          <button id="buzz" type="button" disabled>Buzz</button>
-          <button id="reveal" type="button" disabled>Reveal</button>
+          <button id="play-song" type="button" disabled>Play Song</button>
+          <button id="ack-failure" type="button" disabled>Skip This Song</button>
+          <button id="buzz" type="button" disabled>Buzz In!</button>
+          <button id="reveal" type="button" disabled>Reveal Answer</button>
           <button id="end-game" type="button" disabled>End Game</button>
           <button id="cancel-game" type="button" disabled>Discard Game</button>
           <button id="close-game" type="button" disabled>Close Game</button>
@@ -74,8 +74,8 @@
           <span>Local detail</span><output id="audio-detail">Audio is not enabled.</output>
         </div>
         <div class="controls">
-          <button id="enable-audio" type="button" disabled>Enable audio on this device</button>
-          <button id="disable-audio" type="button" disabled>Disable local audio</button>
+          <button id="enable-audio" type="button" disabled>Enable Local Audio</button>
+          <button id="disable-audio" type="button" disabled>Disable Local Audio</button>
         </div>
         <p class="notice">Enabling plays a brief audible confirmation tone. It does not begin a game round.</p>
       </section>
@@ -86,6 +86,6 @@
         <ol id="event-log" class="log" aria-live="polite"></ol>
       </section>
     </main>
-    <script type="module" src="/static/audio-test.js?v=1"></script>
+    <script type="module" src="/static/audio-test.js?v=2"></script>
   </body>
 </html>

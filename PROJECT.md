@@ -5362,7 +5362,11 @@ defects were identified.
 The temporary acceptance database was removed. The regular development
 database and actual music files were not modified during acceptance.
 
-### Deferred player-facing button and message harmonization
+### Deferred player-facing button harmonization
+
+Decision 118 in Section 68 supersedes the historical proposal below to
+harmonize player-facing messages with Administration. The button review
+proceeds under the revised Assignment B scope.
 
 After the current playlist administration development sequence, replace
 the player-facing primary and secondary action-button styles with the
@@ -6810,10 +6814,9 @@ are presented as **Missing file**, **Duplicate song**, **Ambiguous relocation**,
 
 Before v1.0.0, audit existing user-facing terminology, including Catalog
 Songs reconciliation progress and results. Eventual wording includes
-“Enumerating files…”, “Inspecting files…”, “Songs examined”, “Unchanged
-songs”, “Updated songs”, “Relocated songs”, and “New songs”. The terminology
-audit and the separate application-wide sorting and UI harmonization
-reviews remain deferred.
+“Enumerating files…”, “Inspecting files…”, “Files examined”, “Unchanged
+songs”, “Updated songs”, “Relocated songs”, and “New songs”. Decision 122
+selects **Files examined** for the physical-inspection count in B3.
 
 ### 61.13 Maintenance progress and results
 
@@ -9123,17 +9126,22 @@ selector, and interactive sorting on all five main Playlists columns. Preserve
 selection, missing-values-last behavior, and explicitly ranked or
 chronological order.
 
-#### B — GUI harmonization, terminology, and message consistency
+#### B — GUI harmonization and terminology (revised by Decision 118)
 
-Review player-facing and administrative interfaces for consistent control states. Apply the approved
-administrative gold button convention to player actions, including hover,
-pressed, disabled, and focus states. Review destructive player actions
-individually with the owner. Preserve gameplay behavior and accepted
-administrative interactions.
+**Closed.** See the Assignment B closeout below.
+
+Begin with B1, a source inventory and recommendations for architect review.
+Review production screens and dialogs for both roles, including shared
+controls, and consider auxiliary interfaces such as Audio Test. Apply the
+established gold convention to ordinary action buttons in subsequent
+implementation, with consistent hover, pressed, disabled, and visible
+keyboard-focus states adapted to each theme. Evaluate red styling for final
+destructive confirmations individually, subject to owner approval.
 
 Apply Section 61.12's song, file, and catalog record terminology to progress,
-results, and other user-facing text. Align player-facing severity and message
-treatment with the approved administrative presentation where appropriate.
+results, and other user-facing text. Review playlist and role terminology,
+equivalent action labels, capitalization, punctuation, and ellipses.
+Preserve internal technical terminology.
 
 #### C — Final sound assets and acceptance
 
@@ -9259,6 +9267,65 @@ Artist and Title values are missing and sort last in either direction.
 Decisions 115 and 116 are implemented, owner-accepted, and closed with
 Increment A2b. Decision 117 was implemented in Increment A2c, accepted
 by the architect on the basis of automated verification, and is closed.
+
+### Decision 118 — Revised GUI harmonization scope
+
+The owner preserves the established player-facing message system, including
+appearance, placement, timing, severity handling, and context-dependent
+automatic dismissal. The approved Administration message conventions also
+continue unchanged. Message wording remains eligible for terminology review.
+This decision supersedes the earlier message harmonization direction in
+Decision 113 and the historical deferral preceding Section 61.
+
+Assignment B covers ordinary action-button presentation and interaction
+states, individual review of destructive confirmations, and user-facing
+terminology. Preserve specialized gameplay controls, including the buzzer
+and answer and scoring controls. Preserve existing game layouts, responsive
+behavior, navigation, functionality, mechanics, the royal blue and gold
+dark gameplay theme, and the light Administration theme.
+
+### Decision 119 — Ordinary production action buttons
+
+Apply the production filled-gold treatment to the entry Scoring Guide,
+the End Game opener, Restore Factory Defaults, Play Again and Cancel
+in the player speaker check, and Go Back and Cancel in confirmations.
+Use the existing production gold palette, hover and pressed fills,
+muted dark-theme disabled treatment, and visible keyboard focus.
+Preserve dimensions, spacing, responsive behavior, and touch targets.
+Preserve Administration styling and specialized gameplay and contextual
+controls, including the buzzer, reveal, scoring, the scoreboard information
+icon, radio buttons, and preference checkboxes.
+
+### Decision 120 — Confirmation action presentation
+
+Use red solely for the enabled final production Discard Game action.
+Adapt the accepted Administration destructive palette to the dark sheet.
+The owner approved red in principle, pending visual acceptance on the
+actual interface. Use gold for the Discard Game opener, both End Game and
+Disconnect buttons, Transfer Songmaster and Save Settings, and Cancel and
+Go Back. Select the final button's style independently of the sheet's
+behavior flags, and reset it when reusing the sheet. Preserve wording,
+placement, initial focus, keyboard navigation, focus restoration, backdrop
+policy, Escape behavior, and confirmation execution.
+
+### Decision 121 — Developer Audio Test
+
+The Audio Test developer harness retains its existing styling, behavior,
+and command flows. Decision 119 includes the player-facing speaker check
+opened from Controls.
+
+### Decision 122 — Terminology and action labels
+
+The owner approved the concrete terminology corrections and optional
+label refinements in the B1 report for B3. Use **Files examined** for
+the maintenance result that counts physical file inspections. Use song
+terminology for catalog entries and song outcomes. Label the draft-only
+action **Load Factory Defaults**. Use the single ellipsis character on
+the approved workflow openers and plain final execution labels. Use
+**Refresh Table** in the main Playlists and Game History workspaces and
+keep **Refresh Source** for the editor. Preserve technical diagnostic
+vocabulary in stored Catalog Problems diagnostics, protocol operations,
+and the Audio Test event log. B2 retains existing user-facing wording.
 
 ### Assignment A, Increment A2a
 
@@ -9589,4 +9656,219 @@ discovery order, portable playlist serialization, deck construction,
 gameplay, scoring, standings, and automatic Songmaster recovery remain
 outside the presentation sorting changes.
 
-The QR code investigation remains deferred. Assignment B has not started.
+The QR code investigation remains deferred.
+
+### Assignment B, Increment B1
+
+The architect and owner accepted the
+[B1 inventory and recommendations](docs/assignment-b1-gui-inventory.md).
+Decisions 119–122 record the approved implementation scope.
+
+### Assignment B, Increment B2
+
+Production assets v28 apply Decisions 119 and 120. The final Discard Game
+button uses the Administration red fills with a lighter border for the
+dark sheet, the production disabled treatment, and the production gold
+focus outline. The shared sheet applies the red style independently of
+its behavior flags and resets the style each time it opens. Decision 121
+keeps the developer Audio Test outside visual harmonization. Decision 122
+is reserved for B3. Decision 118 continues to govern game messages.
+
+The architect and owner accepted B2 and closed it after reviewing mobile
+screenshots of Discard Game, Disconnect, End Game, Playback Settings, and
+the player speaker check. The red final Discard Game treatment is approved.
+Multi-line labels are acceptable at narrow widths where they wrap cleanly
+between words. No refinements were requested.
+
+#### B2 automated verification
+
+The complete Python suite passed 1,185 tests in 214.60 seconds. The
+complete JavaScript suite passed 129 tests with Node.js 22.23.3. The
+focused production and Administration asset-serving and lifecycle suite
+passed 81 tests. The production asset-serving test verified v28 throughout
+the production module graph. Production UI browser regressions passed at
+360×640 and 1280×800, including keyboard and touch activation, shared
+confirmation reuse, speaker check, buzzer, reveal and scoring. The live
+lifecycle and browser-identity regressions passed using an isolated
+FastAPI server and generated media. Both browser runners used Firefox
+155.0 with Playwright 1.56.0, verified from the launched browser.
+
+The JavaScript tests verified the existing ten-second notice timer and
+persistent error behavior. Message rendering and timing code and styles
+were preserved. SHA-256 checks verified the development database, both
+retained backups, and the B1 inventory report. Ruff and diff whitespace
+checks passed.
+
+The visual fixture checks passed at 360×640 and 1280×800 in Firefox 155.0
+with Playwright 1.56.0. They covered both roles, sampled the normal, hover,
+pressed, disabled and keyboard-focus states, and verified the return to
+gold when the shared confirmation sheet followed Discard Game. Tests
+temporarily set the DOM disabled state to sample controls that do not
+normally disable during play. Pending disablement and duplicate prevention
+were checked in the production UI regressions. The 16 screenshots are
+in `/tmp/wst-b2/screenshots`, with viewport width in each filename.
+
+#### B2 owner visual review
+
+The prepared fixture at `/tmp/wst-b2/owner` contains a disposable catalog
+and two synthesized MP3s. From the repository root, serve it on loopback:
+
+```bash
+fixture=/tmp/wst-b2/owner
+WST_DATABASE_PATH="$fixture/catalog.sqlite3" WST_MUSIC_ROOT="$fixture/music" \
+  WST_HOST=127.0.0.1 WST_PORT=8768 .venv/bin/python -m who_sings_that.web
+```
+
+Open **http://127.0.0.1:8768/** in Firefox 155 or newer using two separate
+browser profiles or normal and private windows. Review the gold buttons
+and focus outlines, the red destructive action, and text and button
+spacing at desktop size and a 360×640 mobile viewport.
+
+1. Connect in the first window and open **Scoring Guide** from the game
+   entry screen. Close it, enter **Avery**, and create a game.
+2. Connect in the second window as **Jordan** and join Avery's game.
+   Open **Controls** and select **Play Music on This Device** to see
+   **Play Again** and **Cancel** in the speaker-check dialog. Cancel.
+3. As Avery, open **Controls** and **Playback Settings** to review
+   **Restore Factory Defaults** and the form actions. Close the form.
+4. In Avery's Controls, open **Discard Game**. Review the red final
+   button and gold **Cancel**, then cancel. Open **Disconnect…** from
+   either player's Controls to review the all-gold confirmation and cancel.
+5. Return to Avery's lobby and open **End Game** to review its all-gold
+   confirmation. Cancel, then stop the loopback server when finished.
+
+Functional acceptance is delegated to the automated verification.
+
+### Assignment B, Increment B3
+
+Decision 122 is implemented in production assets v29, Administration
+assets v46, and Audio Test entry point v2. The approved wording changes
+leave B2 styling, confirmation behavior, and game messages under their
+existing decisions. The maintenance summary continues to render the
+original physical-inspection count and song outcomes. Catalog Problems
+continues to display stored technical diagnostics verbatim.
+
+| Location | Before | After |
+|---|---|---|
+| Production Playback Settings and Administration help | Restore Factory Defaults | Load Factory Defaults |
+| Production workflow openers | End Game, Discard Game, Transfer Songmaster | End Game…, Discard Game…, Transfer Songmaster… |
+| Production scoreboard information icon | How Scoring Works | Scoring Guide (accessible name) |
+| Catalog Songs workflow openers | Replace in Playlists, Delete Songs | Replace in Playlists…, Delete Songs… |
+| Main Playlists and Game History | Refresh | Refresh Table |
+| Playlist editor recovery | Retry loading, Check saved state…, Retry count | Retry Loading, Check Saved State…, Retry Count |
+| Maintenance discovery | Enumerating recordings…, Inspecting recordings…, Recordings discovered | Enumerating files…, Inspecting files…, Files discovered |
+| Reconciliation results | Recordings examined, Unchanged/Updated/Relocated/New recordings, Total catalog recordings | Files examined, Unchanged/Updated/Relocated/New songs, Total catalog songs |
+| Maintenance problem counts | Missing recording, Duplicate recording | Missing file, Duplicate song |
+| Catalog Songs help | Recordings marked missing, inaccessible, or invalid | Songs with missing, inaccessible, or invalid files |
+| Song Details | This recording is in no playlists. / The requested catalog track no longer exists. | This song is in no playlists. / The requested catalog record no longer exists. |
+| Audio Test playlist counts | 1 tracks, N tracks | 1 song, N songs |
+| Audio Test actions | Connect, Play Next / Finish, Acknowledge Prepare Failure, Buzz, Reveal | Connect to Game, Play Song, Skip This Song, Buzz In!, Reveal Answer |
+| Audio Test local audio | Enable audio on this device, Disable local audio | Enable Local Audio, Disable Local Audio |
+
+Final execution labels retain their wording and omit the workflow
+ellipsis. The editor retains **Refresh Source**, and Audio Test still
+switches to **Finish Game** when the authoritative state allows it.
+
+#### B3 verification
+
+The complete Python suite passed 1,185 tests in 297.44 seconds. The focused
+asset-serving, administrative API, and WebSocket suite passed 105 tests.
+The complete JavaScript suite passed 129 tests with Node.js 22.23.3,
+including Audio Test's singular and plural labels and maintenance progress
+wording. Asset-serving checks verified the production and Administration
+module graphs and the Audio Test entry point.
+
+Firefox 155.0 with Playwright 1.56.0 passed production UI, live lifecycle,
+Administration, playlist sorting, presentation sorting, playback and
+scoring, Game History, Catalog Songs, Catalog Problems, mutations, and
+rebuild checks. Administration emitted the known Playwright
+`Target closed` teardown warning and exited successfully. The browser
+tests compared maintenance labels and counts with the result data and
+checked the accessible Scoring Guide name and the opener and execution
+labels. The owner captures used the same browser and tool versions, at
+360×640 and 1280×800 for production. Existing responsive wrapping
+accommodates the longer labels, including a second Catalog toolbar row
+at 1600 pixels when all actions are visible. B3 required no styling
+adjustments.
+
+Verification used isolated databases and synthetic media. SHA-256 checks
+verified the development database, both retained backups, and the B1
+inventory. Ruff and diff whitespace checks passed.
+
+#### B3 owner wording review
+
+The architect and owner accepted B3 after reviewing screenshots of
+mobile Playback Settings, mobile Songmaster actions, desktop Catalog Songs
+controls, and Reconciliation Results. They accepted the terminology,
+action labels, ellipses, wrapping, and presentation. No outstanding
+defects or refinement requests remain.
+The screenshots at `/tmp/wst-b3/screenshots` show production at 360×640
+and 1280×800 and representative desktop Administration and Audio Test
+views. Automated verification covers functional acceptance.
+
+For a live wording review, start the prepared synthetic fixture from the
+repository root:
+
+```bash
+fixture=/tmp/wst-b3/owner
+WST_DATABASE_PATH="$fixture/catalog.sqlite3" WST_MUSIC_ROOT="$fixture/music" \
+  WST_HOST=127.0.0.1 WST_PORT=8769 .venv/bin/python -m who_sings_that.web
+```
+
+- Open **http://127.0.0.1:8769/** in Firefox. Create a lobby with one
+  browser profile and join from another to expose the transfer action.
+  Review the lobby **End Game…** and Controls **Transfer Songmaster…**,
+  **Discard Game…**, and **Load Factory Defaults** labels at desktop
+  and 360×640, including wrapping. Open a confirmation and cancel
+  after comparing its execution label to the opener.
+- Open **http://127.0.0.1:8769/admin**. Review **Refresh Table** in
+  Playlists and Game History. In Catalog Songs review the mutation
+  openers and search help, then use **Reconcile Catalog** in this fixture
+  to review the progress and results wording. The saved result screenshot
+  shows the reconciliation result before any reruns from the owner fixture.
+- Open **http://127.0.0.1:8769/audio-test**. Review the playlist counts
+  and renamed controls. The labels are visible without connecting.
+  The **Leaf** and **Pair** playlists illustrate the singular and plural.
+
+Stop the fixture servers with Ctrl+C in their launch terminals before
+cleanup. After acceptance, the following guarded command offers to
+remove only the disposable B2 and B3 acceptance directories. Check the
+printed paths and answer the removal prompts individually. These
+directories also contain the screenshots and logs.
+
+```bash
+for review_dir in /tmp/wst-b2 /tmp/wst-b3; do
+  resolved=$(realpath -e -- "$review_dir") || continue
+  [ "$resolved" = "$review_dir" ] &&
+    [ -f "$review_dir/owner/catalog.sqlite3" ] &&
+    [ -d "$review_dir/owner/music" ] &&
+    [ -d "$review_dir/screenshots" ] || continue
+  printf '%s\n' "$review_dir"
+  rm -rI -- "$review_dir"
+done
+```
+
+### Assignment B closeout
+
+Assignment B and Decisions 118–122 are complete, accepted, and closed.
+Their approved requirements continue to apply.
+
+- **B1** delivered the inventory and recommendations accepted by the
+  architect and owner. The [B1 report](docs/assignment-b1-gui-inventory.md)
+  remains the historical record of the review.
+- **B2** delivered production button harmonization. Architect and owner
+  visual acceptance approved the red final Discard Game button and clean
+  word wrapping on narrow viewports. Decision 118 preserves both message
+  systems, and Decision 121 preserves the developer harness presentation.
+- **B3** implemented Decision 122. The architect and owner accepted
+  the final wording and presentation. The automated results and visual
+  acceptance records for B2 and B3 are recorded above.
+
+The final accepted baseline is application v0.3.0, Administration assets
+v46, production assets v29, Audio Test entry point v2, and Alembic head
+`0012_scoring_snapshots`. The accepted complete suites passed 1,185
+Python and 129 JavaScript tests. Documentation closeout reused those
+results.
+
+The deferred QR code investigation and other roadmap deferrals remain in
+effect. Assignment C has not started.

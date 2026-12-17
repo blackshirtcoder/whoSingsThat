@@ -1,9 +1,9 @@
-import { showMessage } from "./admin-messages.js?v=45";
-import { bindPreviewAction } from "./admin-preview.js?v=45";
-import { matchesResolvedStatus, resolvedSongStatus } from "./admin-resolved.js?v=45";
-import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=45";
-import { installSongTable, songLength, trackCells } from "./admin-song-table.js?v=45";
-import { byId, cell, compositionRequest, requireResponse, showAdminModal, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=45";
+import { showMessage } from "./admin-messages.js?v=46";
+import { bindPreviewAction } from "./admin-preview.js?v=46";
+import { matchesResolvedStatus, resolvedSongStatus } from "./admin-resolved.js?v=46";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=46";
+import { installSongTable, songLength, trackCells } from "./admin-song-table.js?v=46";
+import { byId, cell, compositionRequest, requireResponse, showAdminModal, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=46";
 
 const number = new Intl.NumberFormat();
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -67,7 +67,7 @@ export async function copyText(text, value, notice, displayText = text) {
 
 function renderMembership(container, playlists) {
   if (!playlists.length) {
-    container.textContent = "This recording is in no playlists.";
+    container.textContent = "This song is in no playlists.";
     return;
   }
   const table = document.createElement("table");

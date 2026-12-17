@@ -1,18 +1,18 @@
-import { adminRequest } from "./admin-api.js?v=45";
-import { fact } from "./admin-catalog.js?v=45";
-import { showMessage } from "./admin-messages.js?v=45";
-import { downloadAllPlaylists, playlistExportWarnings, unsavedWarning } from "./admin-portable-playlists.js?v=45";
-import { byId, requireResponse, showAdminModal } from "./admin-ui.js?v=45";
+import { adminRequest } from "./admin-api.js?v=46";
+import { fact } from "./admin-catalog.js?v=46";
+import { showMessage } from "./admin-messages.js?v=46";
+import { downloadAllPlaylists, playlistExportWarnings, unsavedWarning } from "./admin-portable-playlists.js?v=46";
+import { byId, requireResponse, showAdminModal } from "./admin-ui.js?v=46";
 
 const idle = { state: "idle", operation_id: null, active: false };
 const number = new Intl.NumberFormat();
 const percent = new Intl.NumberFormat(undefined, { style: "percent" });
 const elapsed = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const resultCounts = [
-  ["Recordings examined", "physical_recordings_examined"],
-  ["Unchanged recordings", "unchanged"], ["Updated recordings", "updated"],
-  ["Relocated recordings", "relocated"], ["New recordings", "newly_cataloged"],
-  ["Total catalog recordings", "final_total"],
+  ["Files examined", "physical_recordings_examined"],
+  ["Unchanged songs", "unchanged"], ["Updated songs", "updated"],
+  ["Relocated songs", "relocated"], ["New songs", "newly_cataloged"],
+  ["Total catalog songs", "final_total"],
 ];
 const rebuildCounts = [
   ["Previous catalog songs removed", "songs"],
@@ -25,8 +25,8 @@ const rebuildResultCounts = [
   ["New Catalog Problems identified", "outstanding_problems"],
 ];
 const problemTypes = {
-  missing_recording: "Missing recording",
-  duplicate_recording: "Duplicate recording",
+  missing_recording: "Missing file",
+  duplicate_recording: "Duplicate song",
   ambiguous_relocation: "Ambiguous relocation",
   fingerprint_conflict: "Fingerprint conflict",
   invalid_media: "Invalid media",
@@ -87,7 +87,7 @@ export function reconciliationProgress({ progress, cancellation_pending, operati
   let message = operation_type === "rebuild" ? "Starting rebuild…" : "Starting reconciliation…";
   if (progress?.phase === "discovery") {
     const inspection = progress.discovery_stage === "inspection";
-    message = inspection ? "Inspecting recordings…" : "Enumerating recordings…";
+    message = inspection ? "Inspecting files…" : "Enumerating files…";
     rows.push(["Current directory", progress.relative_directory === "." ? "Catalog root" : progress.relative_directory ?? "—"]);
     if (inspection) {
       fraction = progress.fraction;
@@ -96,7 +96,7 @@ export function reconciliationProgress({ progress, cancellation_pending, operati
         ["Healthy", number.format(progress.healthy)],
         ["Unhealthy", number.format(progress.unhealthy)],
       );
-    } else rows.push(["Recordings discovered", number.format(progress.discovered)]);
+    } else rows.push(["Files discovered", number.format(progress.discovered)]);
   } else if (progress?.phase === "analysis") message = "Analyzing catalog…";
   else if (progress?.phase === "database_update") message = "Updating database…";
   return { message: cancellation_pending ? "Canceling…" : message, fraction, rows };

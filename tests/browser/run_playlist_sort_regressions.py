@@ -180,7 +180,7 @@ def exercise(page: Page, url: str, root: Path) -> None:
         expect(selected).to_have_text(["Mix 2"])
         expect(names.first).to_have_text("Mix 10")
 
-    button(page, "Refresh").click()
+    button(page, "Refresh Table").click()
     expect(page.locator("#listing-status")).to_be_hidden()
     retained()
     button(page, "Edit").click()

@@ -57,15 +57,15 @@ test("only the server's inspection fraction is rendered as determinate progress"
     progress: { phase: "discovery", discovery_stage: "enumeration", discovered: 10, relative_directory: "." },
   };
   assert.deepEqual(reconciliationProgress(snapshot), {
-    message: "Enumerating recordings…", fraction: null,
-    rows: [["Current directory", "Catalog root"], ["Recordings discovered", "10"]],
+    message: "Enumerating files…", fraction: null,
+    rows: [["Current directory", "Catalog root"], ["Files discovered", "10"]],
   });
   Object.assign(snapshot.progress, {
     discovery_stage: "inspection", relative_directory: "Rock", examined: 7,
     inspection_total: 10, fraction: 0.7, healthy: 6, unhealthy: 1,
   });
   assert.deepEqual(reconciliationProgress(snapshot), {
-    message: "Inspecting recordings…", fraction: 0.7,
+    message: "Inspecting files…", fraction: 0.7,
     rows: [["Current directory", "Rock"], ["Examined", "7 of 10 (70%)"], ["Healthy", "6"], ["Unhealthy", "1"]],
   });
   snapshot.cancellation_pending = true;
