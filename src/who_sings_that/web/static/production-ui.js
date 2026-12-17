@@ -1,10 +1,10 @@
-import { compareNames, comparePlaylistNames } from "./presentation-order.js?v=29";
-import { AudioCommandRouter } from "./audio-protocol.js?v=29";
-import { BrowserAudioPlayer } from "./audio-player.js?v=29";
-import { MusicOutputWorkflow } from "./music-output.js?v=29";
-import { NotificationSoundManager } from "./notification-sounds.js?v=29";
-import { drawScoringGraph, LiveScoring } from "./scoring-graph.js?v=29";
-import { CommandError, WstSocketClient } from "./socket-client.js?v=29";
+import { compareNames, comparePlaylistNames } from "./presentation-order.js?v=30";
+import { AudioCommandRouter } from "./audio-protocol.js?v=30";
+import { BrowserAudioPlayer } from "./audio-player.js?v=30";
+import { MusicOutputWorkflow } from "./music-output.js?v=30";
+import { NotificationSoundManager } from "./notification-sounds.js?v=30";
+import { drawScoringGraph, LiveScoring } from "./scoring-graph.js?v=30";
+import { CommandError, WstSocketClient } from "./socket-client.js?v=30";
 
 const ACTION_SOUNDS = Object.freeze({
   connect: "connected",
@@ -1245,8 +1245,8 @@ export class ProductionApp {
     const failed = this.outputState.state === "error";
     const enabling = this.outputState.state === "enabling";
     this.elements.outputCheckDetail.textContent = failed
-      ? "The chime did not play. Retry it, or cancel and leave music off."
-      : (enabling ? "Saving your confirmed music output…" : "Confirm only if the full chime is audible on this device.");
+      ? "The voice recording did not play. Retry it, or cancel and leave music off."
+      : (enabling ? "Saving your confirmed music output…" : "Confirm only if you heard the entire phrase.");
     this.elements.heardOutput.disabled = enabling || !this.outputState.playbackStarted;
     this.elements.replayOutput.disabled = enabling;
     this.elements.cancelOutput.disabled = enabling;

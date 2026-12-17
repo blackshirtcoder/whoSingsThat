@@ -1,4 +1,4 @@
-import { AUDIO_READY_SOUND_URL } from "./sound-assets.js?v=29";
+import { AUDIO_READY_SOUND_URL } from "./sound-assets.js?v=30";
 
 /**
  * Owns the human-audible music-output check. The check element is deliberately
@@ -32,7 +32,7 @@ export class MusicOutputWorkflow {
     this.media.addEventListener("error", () => {
       if (this.state !== "checking") return;
       this.state = "error";
-      this.onError("The output-check chime could not play. Try again or cancel.");
+      this.onError("The voice recording could not play. Try again or cancel.");
       this._emit();
     });
   }
@@ -191,7 +191,7 @@ export class MusicOutputWorkflow {
   _playFailed() {
     if (this.state !== "checking") return;
     this.state = "error";
-    this.onError("The output-check chime was blocked. Tap Play again to retry.");
+    this.onError("The voice recording was blocked. Tap Play Again to retry.");
     this._emit();
   }
 

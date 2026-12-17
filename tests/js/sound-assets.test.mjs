@@ -9,13 +9,13 @@ import {
 } from "../../src/who_sings_that/web/static/sound-assets.js";
 
 test("all notification WAV URLs share one stable cache version", () => {
-  assert.equal(SOUND_ASSET_VERSION, "1");
+  assert.equal(SOUND_ASSET_VERSION, "2");
   assert.deepEqual(NOTIFICATION_SOUND_FILES, {
-    connected: "/static/sounds/connected.wav?v=1",
-    gameCreated: "/static/sounds/game-created.wav?v=1",
-    welcome: "/static/sounds/welcome.wav?v=1",
-    audioReady: "/static/sounds/audio-ready.wav?v=1",
-    winnerCheer: "/static/sounds/winner-cheer.wav?v=1",
+    connected: "/static/sounds/connected.wav?v=2",
+    gameCreated: "/static/sounds/game-created.wav?v=2",
+    welcome: "/static/sounds/welcome.wav?v=2",
+    audioReady: "/static/sounds/audio-ready.wav?v=2",
+    winnerCheer: "/static/sounds/winner-cheer.wav?v=2",
   });
   assert.ok(
     Object.values(NOTIFICATION_SOUND_FILES).every(

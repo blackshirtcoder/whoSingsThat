@@ -75,7 +75,7 @@ test("music output uses the packaged full WAV and claims no capability before au
   assert.deepEqual(commands, []);
 });
 
-test("I heard it enables preference then capability without cutting off the chime", async () => {
+test("I heard it enables preference then capability without cutting off the spoken phrase", async () => {
   const { workflow, media, player, commands } = makeWorkflow();
   workflow.begin();
   media.emit("playing");

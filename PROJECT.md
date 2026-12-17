@@ -3399,10 +3399,11 @@ when Interface Sounds is enabled, regardless of music output. Audio playback
 failure leaves results and game progression available. Reload, reconnect,
 repeated projections, and all-zero finishes do not replay the celebration.
 
-`winner-cheer.wav` is an original 2.8-second synthetic crowd clip created
+The original `winner-cheer.wav` was a 2.8-second synthetic crowd clip created
 for this project from generated noise, layered pitched crowd calls, and
 irregular clap transients. No source recordings or samples were used. The
-clip can be redistributed with the application. Production HTML uses
+original clip was cleared for redistribution with the application. The owner
+replaced it in `c0c7c7a`; see Decision 125 for the current asset. Production HTML uses
 `Cache-Control: no-store`. See Section 55.2 for static asset versioning.
 
 ## 60. Administrative Playlist Design
@@ -9145,6 +9146,8 @@ Preserve internal technical terminology.
 
 #### C — Final sound assets and acceptance
 
+**Closed.** See the Assignment C integration and physical acceptance record below.
+
 Complete the final sound asset replacement. Review the interface sounds and
 playback behavior with the owner. Preserve the accepted notification and
 winner-celebration behavior.
@@ -9871,4 +9874,216 @@ Python and 129 JavaScript tests. Documentation closeout reused those
 results.
 
 The deferred QR code investigation and other roadmap deferrals remain in
-effect. Assignment C has not started.
+effect.
+
+### Assignment C — Permanent production sound assets
+
+#### C1 inventory acceptance
+
+The accepted C1 inventory identified the temporary routine notifications
+described in Sections 55.3 and 57: Connected, Game Created, and Welcome.
+The production speaker check also used a temporary diagnostic WAV.
+The winner celebration and the developer Audio Test tone were inventoried
+as separate sounds with separate behavior. This record uses the supplied C1
+summary, the historical sound inventory in Sections 55.3 and 57, and the
+production mappings at the integration baseline.
+
+| Sound | Existing production flow | Approved disposition |
+|---|---|---|
+| Connected | Explicit successful connection | Replace the temporary cue with Soft Bell D6 |
+| Game Created | Explicit successful game creation | Replace the temporary cue with Soft Bell A5 → D6 |
+| Welcome | Explicit successful join or change player | Replace the temporary cue with Soft Bell F♯5 → A5 → D6 |
+| Speaker check | Dedicated full-length local media in Player Controls | Replace the four-beep check with the owner's spoken phrase |
+| Winner celebration | Winner's local celebration subject to existing replay guards | Use the intentional owner replacement in `c0c7c7a` |
+| Developer Audio Test tone | Synthesized output check within the developer harness | Retain the existing tone |
+
+#### Decision 123 — Permanent routine notifications
+
+Connected, Game Created, and Welcome use the original procedurally synthesized
+Soft Bell timbre. The architect and owner approved auditioning original
+synthesized families. The owner selected Soft Bell and accepted the final
+D-major cues listed above, with durations of 0.300, 0.500, and 0.700 seconds.
+Connected is 3.5 dB below the other cues in K-weighted cue energy. The filenames,
+successful-action triggers, Interface Sounds preference, unlock and failure paths
+remain as established. Rejected actions and passive reconnects are silent.
+
+#### Decision 124 — Spoken production speaker check
+
+Charlie Hubbard recorded his own voice saying “Can you hear me now?” and
+processed the original recording in Audacity. Charlie, the project owner,
+authorizes distribution of this recording with WST. He auditioned it on
+Steve and accepted its existing level. The voice recording and three Soft Bell cues use no third-party
+recordings or external instrument samples.
+
+Production uses the recording as `audio-ready.wav`, with **Did you hear the
+voice?** and **Confirm only if you heard the entire phrase.** The existing
+**I Heard It**, **Play Again**, and **Cancel** actions remain. Playback evidence
+and explicit confirmation are still required. Confirmation allows the phrase
+to finish and enables music through the established workflow. The speaker
+check operates independently of Interface Sounds, mystery music, and
+Administration Preview.
+
+#### Decision 125 — Asset revisions and winner celebration
+
+Sound asset revision 2 serves the established WAV mappings. Production UI
+asset revision 30 applies to the entry page and its module graph.
+Administration remains at v46, and the developer Audio Test entry point
+remains at v2 with its existing synthesized tone. Winner-only celebration
+and replay guards remain as established. Charlie Hubbard intentionally
+replaced `winner-cheer.wav` in `c0c7c7a` to use a louder, somewhat longer
+celebration. Integration preserved that replacement byte for byte.
+
+The owner confirmed that the replacement derives from the original
+WST-generated synthetic crowd cheer described in Section 59. He normalized
+and time-stretched that clip without introducing any third-party audio,
+recordings, samples, or external assets. The derivative retains the
+original project's authorization for redistribution with WST.
+
+#### C2 sound-design acceptance and reproduction
+
+The owner auditioned the Soft Bell, Glass Chime, and Digital Marimba
+prototypes and accepted the final three Soft Bell alternates. The speaker
+recording's level was accepted separately on Steve. The rejected prototype
+families and audition sequences stay outside the application.
+
+[`tools/synthesize_soft_bell_notifications.py`](tools/synthesize_soft_bell_notifications.py)
+renders the three final notification WAVs. It adds five sine partials with
+frequency ratios 1, 2.01, 2.76, 3.98, and 5.42, relative amplitudes 1, 0.24,
+0.13, 0.065, and 0.027, and exponential decay constants of 99, 71, 52, 46,
+and 27 ms. It uses an 11 ms smooth attack, a 70 ms release taper, and
+no reverb. Note starts are 0 ms for Connected, 0 and 178 ms for Game Created,
+and 0, 158, and 328 ms for Welcome. A common 400 ms energy reference with
+K-weighting sets the cue levels at −29.0, −25.5, and −25.5 dB respectively.
+
+From the repository root, use Python 3.10+ and NumPy in an environment
+outside the application's runtime dependencies. Python 3.10.12 and
+NumPy 1.26.4 reproduced the committed WAVs byte for byte.
+
+```bash
+wst_soft_bell_output=$(mktemp -d /tmp/wst-soft-bell.XXXXXXXX)
+python3 tools/synthesize_soft_bell_notifications.py "$wst_soft_bell_output"
+for cue in connected game-created welcome; do
+  cmp "$wst_soft_bell_output/$cue.wav" "src/who_sings_that/web/static/sounds/$cue.wav" || break
+done
+```
+
+#### C3 integration and asset measurements
+
+This integration started on clean local `master` at `c0c7c7a`, one commit
+ahead of local `origin/master` at `ba61f3a`, with Assignments A and B accepted.
+All five WAVs retain their integration-baseline bytes. The diagnostic
+waveform tests now verify the approved formats, sample counts, headroom,
+and quiet boundaries. Notification and speaker-check behavior continue
+through their existing production paths.
+
+All measurements below are for mono, 16-bit, uncompressed PCM WAVs.
+Clipping counts samples at either digital rail. Silence is measured from
+each file boundary. “Quiet” uses an absolute sample threshold of 32 PCM
+counts (approximately −60 dBFS) to account for dither or room tone.
+
+| WAV | Sample rate | Duration | Peak | Clipped samples | Digital silence start / end | Quiet start / end |
+|---|---:|---:|---:|---:|---:|---:|
+| connected.wav | 48,000 Hz | 0.300 s | −16.17 dBFS | 0 | 0.08 / 7.29 ms | 0.65 / 20.94 ms |
+| game-created.wav | 48,000 Hz | 0.500 s | −13.90 dBFS | 0 | 0.10 / 7.54 ms | 0.75 / 22.04 ms |
+| welcome.wav | 48,000 Hz | 0.700 s | −14.95 dBFS | 0 | 0.10 / 39.71 ms | 0.85 / 55.92 ms |
+| audio-ready.wav | 44,100 Hz | 0.931 s | −1.00 dBFS | 0 | 0.09 / 0.00 ms | 93.61 / 70.61 ms |
+| winner-cheer.wav (owner replacement) | 44,100 Hz | 4.717 s | −1.00 dBFS | 0 | 0.07 / 0.00 ms | 63.52 / 81.09 ms |
+
+#### C3 verification
+
+The complete Python suite passed 1,188 tests, including the focused
+production and WebSocket asset-serving suite of 84 tests. The complete
+JavaScript suite passed 129 tests, including notification and speaker-check
+workflows, music playback, the developer Audio Test and Administration
+Preview. Production UI (13 scenarios) and live lifecycle (2 scenarios)
+passed with the launched Firefox 155.0 and Playwright 1.56.0.
+
+A focused real-media check on the same Firefox version played the spoken
+WAV with Interface Sounds off, replayed it, confirmed during playback,
+and observed the native ended event at 0.931 seconds. Canceling a retest
+preserved ready status. The LAN smoke check fetched the production page
+and verified all five versioned WAV responses against the packaged files.
+The fixture server stopped after this check.
+
+Verification used disposable databases and synthetic music. SHA-256 checks
+confirmed the five WAVs, the development database, and its two retained
+backups matched their integration-start bytes. Ruff lint and Git
+whitespace checks passed.
+
+#### Owner physical acceptance fixture
+
+The isolated fixture at `/tmp/wst-c-integration.CEZGzMGZ/owner` uses a
+disposable catalog and two synthesized MP3s. On Steve, launch it from the
+repository root on the wired LAN address:
+
+```bash
+wst_c_fixture=/tmp/wst-c-integration.CEZGzMGZ/owner
+WST_DATABASE_PATH="$wst_c_fixture/catalog.sqlite3" \
+WST_MUSIC_ROOT="$wst_c_fixture/music" \
+WST_HOST=192.168.1.32 WST_PORT=8770 \
+.venv/bin/python -m who_sings_that.web
+```
+
+Open **http://192.168.1.32:8770/** on Steve and on the Pixel while connected
+to the same LAN. Use normal listening volume and the built-in speakers.
+Start with fresh browser sessions and **Interface Sounds** enabled.
+
+1. On Steve, choose **Connect to Game**, enter a name, and **Create Game**.
+   Listen for the single Connected note and the two ascending Game Created
+   notes. On the Pixel, connect under another name and **Join Game**. Listen
+   for Connected and the three ascending Welcome notes. Swap host and joiner
+   in a fresh lobby if you want to audition all three cues on both devices.
+2. On each device, select **Controls → Play Music on This Device**.
+   Listen to the full spoken phrase, then select **Play Again** and confirm
+   that it is clear on repeat.
+3. Select **Play Again** once more, then press **I Heard It** as soon as it
+   enables while the phrase is still playing. Verify that the end of
+   “Can you hear me now?” remains audible. Once confirmed, **Test Speaker**
+   reopens the check for another attempt.
+4. At ordinary volume, assess cue audibility, speech intelligibility and
+   relative levels, including whether the quieter Connected cue is still
+   easy to hear and the voice remains comfortable. Record the device,
+   browser and version, and any problem you hear. Stop the fixture with
+   Ctrl+C when finished.
+
+#### Assignment C closeout
+
+Assignment C and Decisions 123–125 are complete, accepted, and closed.
+The owner completed physical acceptance on Steve and the Google Pixel 6 Pro.
+All three Soft Bell cues were clearly audible without excessive volume, and
+the spoken “Can you hear me now?” recording was intelligible and comfortable
+on both devices. **Play Again** reproduced the entire recording, **I Heard
+It** let it finish after confirmation, and **Cancel** stopped playback
+immediately. The owner completed two actual fixture games and accepted the
+replacement winner cheer heard through WST on both devices. All five
+production sounds were accepted at their existing levels. Browser versions
+for the physical checks were not supplied.
+
+The accepted baseline is application v0.3.0, Administration assets v46,
+production assets v30, sound assets v2, Audio Test entry point v2, and
+Alembic head `0012_scoring_snapshots`. Verification remains at 1,188 passing
+Python tests and 129 passing JavaScript tests. The documentation closeout
+reuses the existing automated results. Assignment C has no outstanding
+defects or documentation questions.
+
+#### Optional fixture and audition cleanup
+
+Stop the fixture server with Ctrl+C in its launch terminal. The commands
+below require exact canonical paths and identifying files before offering
+interactive removal. They preserve the integration verification logs.
+
+```bash
+wst_fixture=/tmp/wst-c-integration.CEZGzMGZ/owner
+if [ "$(realpath -e -- "$wst_fixture")" = "$wst_fixture" ] &&
+   [ -f "$wst_fixture/catalog.sqlite3" ] &&
+   [ -d "$wst_fixture/music" ]; then
+  rm -rI -- "$wst_fixture"
+fi
+
+wst_audition=/tmp/wst-notification-c1.8yR3tX0l
+if [ "$(realpath -e -- "$wst_audition")" = "$wst_audition" ] &&
+   [ -f "$wst_audition/synthesize.py" ] &&
+   [ -f "$wst_audition/soft-bell/sequence-d-major.wav" ]; then
+  rm -rI -- "$wst_audition"
+fi
+```

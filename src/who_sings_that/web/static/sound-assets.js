@@ -2,7 +2,7 @@
  * Increment this version whenever any packaged notification WAV is replaced.
  * A stable version keeps normal browser caching effective between replacements.
  */
-export const SOUND_ASSET_VERSION = "1";
+export const SOUND_ASSET_VERSION = "2";
 
 export function soundAssetUrl(filename) {
   return `/static/sounds/${filename}?v=${encodeURIComponent(SOUND_ASSET_VERSION)}`;

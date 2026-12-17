@@ -47,11 +47,11 @@ function successfulFetch(urls) {
 
 test("logical event mappings use replaceable packaged WAV files", () => {
   assert.deepEqual(NOTIFICATION_SOUND_FILES, {
-    connected: "/static/sounds/connected.wav?v=1",
-    gameCreated: "/static/sounds/game-created.wav?v=1",
-    welcome: "/static/sounds/welcome.wav?v=1",
-    audioReady: "/static/sounds/audio-ready.wav?v=1",
-    winnerCheer: "/static/sounds/winner-cheer.wav?v=1",
+    connected: "/static/sounds/connected.wav?v=2",
+    gameCreated: "/static/sounds/game-created.wav?v=2",
+    welcome: "/static/sounds/welcome.wav?v=2",
+    audioReady: "/static/sounds/audio-ready.wav?v=2",
+    winnerCheer: "/static/sounds/winner-cheer.wav?v=2",
   });
 });
 
@@ -70,7 +70,7 @@ test("gesture initialization resumes audio before later successful playback", as
   assert.equal(urls.length, 0, "success asset is not played before acknowledgment");
   await activation;
   assert.equal(await manager.play("connected"), true);
-  assert.deepEqual(urls, ["/static/sounds/connected.wav?v=1"]);
+  assert.deepEqual(urls, ["/static/sounds/connected.wav?v=2"]);
   assert.equal(context.sources[0].starts, 1);
 });
 

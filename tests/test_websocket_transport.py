@@ -1606,8 +1606,8 @@ async def test_audio_diagnostic_assets_and_safe_playlist_metadata_are_served(
         production_script = await client.get("/static/production-ui.js")
         notification_script = await client.get("/static/notification-sounds.js")
         sound_assets = await client.get("/static/sound-assets.js")
-        connected_sound = await client.get("/static/sounds/connected.wav?v=1")
-        audio_ready_sound = await client.get("/static/sounds/audio-ready.wav?v=1")
+        connected_sound = await client.get("/static/sounds/connected.wav?v=2")
+        audio_ready_sound = await client.get("/static/sounds/audio-ready.wav?v=2")
         player = await client.get("/static/audio-player.js")
         audio_protocol = await client.get("/static/audio-protocol.js")
         socket_module = await client.get("/static/socket-client.js")
@@ -1637,7 +1637,7 @@ async def test_audio_diagnostic_assets_and_safe_playlist_metadata_are_served(
     assert notification_script.status_code == 200
     assert "NOTIFICATION_SOUND_FILES" in notification_script.text
     assert sound_assets.status_code == 200
-    assert 'SOUND_ASSET_VERSION = "1"' in sound_assets.text
+    assert 'SOUND_ASSET_VERSION = "2"' in sound_assets.text
     assert "game-created.wav" in sound_assets.text
     assert connected_sound.status_code == 200
     assert connected_sound.content.startswith(b"RIFF")

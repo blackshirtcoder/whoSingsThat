@@ -199,7 +199,7 @@ def test_production_and_diagnostic_routes_are_registered(tmp_path: Path) -> None
     assert "relative_path" not in production_javascript
     assert "NOTIFICATION_SOUND_FILES" in sound_manager
     assert "audioReady" in sound_assets
-    assert 'SOUND_ASSET_VERSION = "1"' in sound_assets
+    assert 'SOUND_ASSET_VERSION = "2"' in sound_assets
     for name in (
         "connected.wav",
         "game-created.wav",
@@ -236,7 +236,7 @@ def test_production_assets_share_a_version_throughout_the_module_graph(
     entrypoint = re.search(r'<script type="module" src="([^"]+)"', page.text)
     assert stylesheet and entrypoint
     version = urlsplit(stylesheet[1]).query
-    assert version == "v=29"
+    assert version == "v=30"
     assert client.get(stylesheet[1]).status_code == 200
 
     modules = [entrypoint[1]]
@@ -263,48 +263,38 @@ def test_nested_sound_assets_are_declared_as_package_data() -> None:
     assert '"who_sings_that.web" = ["static/*", "static/sounds/*"]' in pyproject
 
 
-def test_temporary_diagnostic_wavs_have_distinct_beep_counts() -> None:
-    sound_directory = Path("src/who_sings_that/web/static/sounds")
-    expected = {
-        "connected.wav": (1, 0.28),
-        "game-created.wav": (2, 0.63),
-        "welcome.wav": (3, 0.98),
-        "audio-ready.wav": (4, 1.33),
-    }
+@pytest.mark.parametrize(
+    ("filename", "sample_rate", "frame_count", "expected_peak"),
+    [
+        ("connected.wav", 48_000, 14_400, 5_092),
+        ("game-created.wav", 48_000, 24_000, 6_610),
+        ("welcome.wav", 48_000, 33_600, 5_863),
+        ("audio-ready.wav", 44_100, 41_061, 29_206),
+    ],
+)
+def test_accepted_notification_and_speaker_check_wav_properties(
+    filename: str, sample_rate: int, frame_count: int, expected_peak: int,
+) -> None:
+    path = Path("src/who_sings_that/web/static/sounds") / filename
+    with wave.open(str(path), "rb") as wav:
+        assert wav.getnchannels() == 1
+        assert wav.getsampwidth() == 2
+        assert wav.getframerate() == sample_rate
+        assert wav.getcomptype() == "NONE"
+        assert wav.getnframes() == frame_count
+        frames = array("h", wav.readframes(frame_count))
+    if sys.byteorder != "little":
+        frames.byteswap()
 
-    for filename, (beep_count, expected_duration) in expected.items():
-        with wave.open(str(sound_directory / filename), "rb") as wav:
-            assert wav.getnchannels() == 1
-            assert wav.getsampwidth() == 2
-            assert wav.getframerate() == 48_000
-            assert wav.getcomptype() == "NONE"
-            frames = array("h", wav.readframes(wav.getnframes()))
-            if sys.byteorder != "little":
-                frames.byteswap()
-            duration = wav.getnframes() / wav.getframerate()
-
-        assert duration == pytest.approx(expected_duration, abs=0.01)
-        # SoX may dither digital silence by one least-significant bit.
-        assert max(abs(sample) for sample in frames[:1_440]) <= 1
-        assert max(abs(sample) for sample in frames[-1_440:]) <= 1
-        assert max(abs(sample) for sample in frames) / 32_768 == pytest.approx(
-            0.55,
-            abs=0.01,
-        )
-        assert _count_audible_regions(frames, 48_000) == beep_count
-
-
-def _count_audible_regions(samples: array, sample_rate: int) -> int:
-    window_size = sample_rate // 100  # 10 ms envelope windows
-    audible_windows = []
-    for start in range(0, len(samples), window_size):
-        window = samples[start : start + window_size]
-        mean_square = sum(sample * sample for sample in window) / max(1, len(window))
-        audible_windows.append(mean_square**0.5 > 1_000)
-    return sum(
-        audible and (index == 0 or not audible_windows[index - 1])
-        for index, audible in enumerate(audible_windows)
-    )
+    assert len(frames) == frame_count
+    assert max(map(abs, frames)) == expected_peak < 32_767
+    # All four end below -60 dBFS over their last 20 ms.
+    assert max(map(abs, frames[-sample_rate // 50 :])) <= 32
+    if filename != "audio-ready.wav":
+        assert not any(frames[-sample_rate // 200 :])  # 5 ms of digital silence
+    else:
+        # The recording includes room tone, including at the file boundaries.
+        assert max(map(abs, frames[:sample_rate // 20])) <= 32
 
 
 def test_fresh_lifespan_rejects_old_browser_identity_and_resets_audio(tmp_path: Path) -> None:

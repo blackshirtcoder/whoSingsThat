@@ -955,7 +955,9 @@ def check_gameplay(
     music = page.get_by_role("checkbox", name="Play Music on This Device")
     expect(music).not_to_be_checked()
     music.click()
-    heard = page.get_by_role("button", name="I Heard It")
+    output_check = page.get_by_role("dialog", name="Did you hear the voice?")
+    expect(output_check.get_by_text("Confirm only if you heard the entire phrase.")).to_be_visible()
+    heard = output_check.get_by_role("button", name="I Heard It")
     expect(heard).to_be_disabled()
     expect(page.locator("#output-check-audio")).to_have_attribute(
         "data-gesture", "true"
@@ -970,7 +972,7 @@ def check_gameplay(
     speaker = page.get_by_role("button", name="Test Speaker")
     speaker.click()
     expect(heard).to_be_disabled()
-    page.get_by_role("dialog", name="Did you hear the chime?").get_by_role("button", name="Cancel").click()
+    output_check.get_by_role("button", name="Cancel").click()
     expect(page.locator("#music-status")).to_have_text("Ready")
     music.click()
     expect(music).not_to_be_checked()
@@ -980,7 +982,7 @@ def check_gameplay(
     music.click()
     phase = "audio_preparing"
     project("state_update")
-    expect(page.get_by_role("dialog", name="Did you hear the chime?")).to_be_hidden()
+    expect(output_check).to_be_hidden()
     expect(page.locator("#lobby-title")).to_be_focused()
     assert commands[-2:] == ["set_audio_preference", "set_audio_capability"]
     phase = "round_complete"
