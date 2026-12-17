@@ -22,7 +22,8 @@ from who_sings_that.application import (
     SongmasterReconnectGraceExpiredEvent,
     StopAudioCommand,
 )
-from who_sings_that.database import create_sqlite_engine, upgrade_database
+from who_sings_that.database import create_sqlite_engine
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.web.transport import (
     TransportSession,
     WebSocketTransport,
@@ -137,7 +138,7 @@ async def test_blocked_socket_sender_does_not_stall_authoritative_controller(
             self.application_state = WebSocketState.DISCONNECTED
 
     database_path = tmp_path / "delivery.sqlite3"
-    upgrade_database(database_path)
+    initialize_database(database_path)
     database_engine = create_sqlite_engine(database_path)
     music_root = tmp_path / "music"
     music_root.mkdir()
@@ -290,7 +291,7 @@ class _WebSocketHarness:
 @pytest_asyncio.fixture
 async def membership_transport(tmp_path):
     database_path = tmp_path / "membership.sqlite3"
-    upgrade_database(database_path)
+    initialize_database(database_path)
     database = create_sqlite_engine(database_path)
     controller = GameController(database, tmp_path)
     transport = WebSocketTransport(controller, 4096)

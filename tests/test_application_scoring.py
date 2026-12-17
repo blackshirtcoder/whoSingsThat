@@ -37,8 +37,8 @@ from who_sings_that.database import (
     create_sqlite_engine,
     get_completed_game_history,
     import_tracks,
-    upgrade_database,
 )
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.database.playback_scoring import (
     read_playback_scoring,
     save_playback_scoring,
@@ -105,7 +105,7 @@ class UUIDFactory:
 @pytest.fixture
 def controller_storage(tmp_path: Path) -> Iterator[tuple[Engine, Path]]:
     database_path = tmp_path / "controller.sqlite3"
-    upgrade_database(database_path)
+    initialize_database(database_path)
     database_engine = create_sqlite_engine(database_path)
     music_root = tmp_path / "music"
     music_root.mkdir()

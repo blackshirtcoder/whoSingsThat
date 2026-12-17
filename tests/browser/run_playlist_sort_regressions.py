@@ -13,8 +13,8 @@ from run_live_lifecycle import ROOT, button, server
 from who_sings_that.database import (
     create_playlist_with_composition,
     create_sqlite_engine,
-    upgrade_database,
 )
+from who_sings_that.database.initialize import initialize_database
 
 DESCRIPTION = (
     "Session 2 rehearsal recordings from the community hall. This set includes the "
@@ -27,7 +27,7 @@ TITLES = ["Encore 02", "Encore 2", "Encore 10"]
 def seed(root: Path) -> None:
     (root / "music").mkdir()
     database = root / "catalog.sqlite3"
-    upgrade_database(database)
+    initialize_database(database)
     engine = create_sqlite_engine(database)
     import_track = runpy.run_path(str(ROOT / "tests/test_application_start_game.py"))[
         "import_track"

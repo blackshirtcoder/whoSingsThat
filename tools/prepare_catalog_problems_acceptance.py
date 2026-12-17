@@ -10,7 +10,8 @@ from mutagen.id3 import ID3, TIT2, TPE1
 from sqlalchemy import Engine
 
 from who_sings_that.catalog.reconciliation import reconcile_catalog
-from who_sings_that.database import create_sqlite_engine, upgrade_database
+from who_sings_that.database import create_sqlite_engine
+from who_sings_that.database.initialize import initialize_database
 
 
 def tone(path: Path, frequency: int) -> None:
@@ -101,7 +102,7 @@ def prepare(root: Path) -> None:
         raise SystemExit("Use a new, empty fixture directory.")
 
     database = root / "catalog.sqlite3"
-    upgrade_database(database)
+    initialize_database(database)
     engine = create_sqlite_engine(database)
     try:
         stage(engine, root / "music", tone)

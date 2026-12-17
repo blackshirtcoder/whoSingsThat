@@ -26,7 +26,6 @@ from who_sings_that.database import (
     create_sqlite_engine,
     list_tracks,
     save_completed_game_history,
-    upgrade_database,
 )
 from who_sings_that.database.catalog_problems import (
     NewCatalogProblem,
@@ -35,6 +34,7 @@ from who_sings_that.database.catalog_problems import (
     list_problems,
     set_last_successful_reconciliation_at,
 )
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.database.models import TrackRow
 from who_sings_that.database.playback_preferences import (
     save_remembered_playback_preferences,
@@ -57,7 +57,7 @@ class InjectedFailure(RuntimeError):
 @pytest.fixture
 def engine(tmp_path):
     path = tmp_path / "reconciliation.sqlite3"
-    upgrade_database(path)
+    initialize_database(path)
     engine = create_sqlite_engine(path)
     try:
         yield engine

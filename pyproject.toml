@@ -10,6 +10,9 @@ dependencies = [
     "sqlalchemy>=2.1.6",
 ]
 
+[project.scripts]
+wst-init-db = "who_sings_that.database.initialize:main"
+
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",

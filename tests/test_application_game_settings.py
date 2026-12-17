@@ -17,8 +17,9 @@ from who_sings_that.application import (
 from who_sings_that.database import (
     create_sqlite_engine,
     get_completed_game_history,
-    upgrade_database,
 )
+from who_sings_that.database.initialize import initialize_database
+from who_sings_that.database.migration import open_database
 from who_sings_that.database.playback_preferences import (
     PlaybackPreferencesError,
     load_playback_preferences,
@@ -33,7 +34,7 @@ from who_sings_that.domain import (
 @pytest.fixture
 def storage(tmp_path: Path) -> Iterator[tuple[Engine, Path]]:
     database_path = tmp_path / "settings.sqlite3"
-    upgrade_database(database_path)
+    initialize_database(database_path)
     database_engine = create_sqlite_engine(database_path)
     music_root = tmp_path / "music"
     music_root.mkdir()
@@ -122,8 +123,7 @@ async def test_only_accepted_values_survive_discard_and_restart(
         await controller.stop()
 
     database_path = Path(database_engine.url.database)
-    upgrade_database(database_path)
-    reopened = create_sqlite_engine(database_path)
+    reopened = open_database(database_path)
     restarted = GameController(reopened, music_root)
     await restarted.start()
     try:

@@ -17,6 +17,7 @@ from who_sings_that.catalog import (
     TrackMetadata,
 )
 from who_sings_that.database import get_track_by_id, import_tracks
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.web import ServerSettings, create_app
 from who_sings_that.web.admin import resolve_readable_music_file
 
@@ -29,6 +30,7 @@ BYTES = b"0123456789"
 def preview(tmp_path):
     settings = ServerSettings(database_path=tmp_path / "preview.sqlite3", music_root=tmp_path / "music")
     settings.music_root.mkdir()
+    initialize_database(settings.database_path)
     with TestClient(create_app(settings)) as client:
         engine = client.app.state.database_engine
         with connect(settings.database_path) as connection:

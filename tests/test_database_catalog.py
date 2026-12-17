@@ -23,15 +23,15 @@ from who_sings_that.database import (
     get_track_by_relative_path,
     import_tracks,
     list_tracks,
-    upgrade_database,
 )
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.database.models import TrackRow
 
 
 @pytest.fixture
 def migrated_database(tmp_path: Path) -> Iterator[tuple[Path, Engine]]:
     database_path = tmp_path / "catalog.sqlite3"
-    upgrade_database(database_path)
+    initialize_database(database_path)
     engine = create_sqlite_engine(database_path)
     yield database_path, engine
     engine.dispose()
@@ -59,7 +59,7 @@ def test_alembic_head_creates_versioned_catalog_schema(
 ) -> None:
     database_path = tmp_path / "nested name.sqlite3"
 
-    upgrade_database(database_path)
+    initialize_database(database_path)
     engine = create_sqlite_engine(database_path)
     database_inspector = inspect(engine)
 
@@ -130,7 +130,7 @@ def test_alembic_head_creates_versioned_catalog_schema(
     )} == {"uq_tracks_relative_path"}
     with engine.connect() as connection:
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-            "0012_scoring_snapshots"
+            "0001_wst_production_baseline"
         )
         create_statement = connection.scalar(
             text("SELECT sql FROM sqlite_master WHERE name = 'tracks'")

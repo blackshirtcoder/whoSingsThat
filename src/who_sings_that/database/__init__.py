@@ -19,7 +19,6 @@ from .history import (
     list_completed_games,
     save_completed_game_history,
 )
-from .migration import upgrade_database
 from .playlist_composition import (
     PlaylistCompositionSummary,
     PlaylistCycleError,
@@ -121,5 +120,4 @@ __all__ = [
     "save_completed_game_history",
     "save_playlist_composition",
     "update_playlist",
-    "upgrade_database",
 ]

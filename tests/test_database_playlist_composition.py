@@ -49,8 +49,8 @@ from who_sings_that.database import (
     save_completed_game_history,
     save_playlist_composition,
     update_playlist,
-    upgrade_database,
 )
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.database.models import (
     PlaylistInclusionRow,
     PlaylistRow,
@@ -61,7 +61,7 @@ from who_sings_that.database.models import (
 @pytest.fixture
 def database(tmp_path: Path) -> Iterator[Engine]:
     path = tmp_path / "composite.sqlite3"
-    upgrade_database(path)
+    initialize_database(path)
     engine = create_sqlite_engine(path)
     try:
         yield engine

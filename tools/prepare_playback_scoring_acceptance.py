@@ -13,8 +13,8 @@ from who_sings_that.database import (
     create_playlist_with_composition,
     create_sqlite_engine,
     import_tracks,
-    upgrade_database,
 )
+from who_sings_that.database.initialize import initialize_database
 
 
 def prepare(root: Path) -> None:
@@ -22,7 +22,7 @@ def prepare(root: Path) -> None:
         raise ValueError("Provide a fresh, empty fixture directory.")
     (root / "music").mkdir()
     path = root / "catalog.sqlite3"
-    upgrade_database(path)
+    initialize_database(path)
     engine = create_sqlite_engine(path)
     try:
         tracks = import_tracks(engine, [

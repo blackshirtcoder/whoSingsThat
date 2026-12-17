@@ -20,17 +20,18 @@ import who_sings_that.catalog.reconciliation_discovery as discovery
 from who_sings_that.catalog import CatalogProblem, CatalogProblemCode, MediaStatus
 from who_sings_that.catalog.fingerprint import recording_fingerprint
 from who_sings_that.catalog.models import MetadataSource, MetadataStatus
-from who_sings_that.database import StoredTrack, create_sqlite_engine, upgrade_database
+from who_sings_that.database import StoredTrack, create_sqlite_engine
 from who_sings_that.database.catalog_problems import (
     set_last_successful_reconciliation_at,
 )
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.database.models import TrackRow
 
 
 @pytest.fixture
 def library(tmp_path: Path) -> Iterator[tuple[Engine, Path]]:
     database = tmp_path / "catalog.sqlite3"
-    upgrade_database(database)
+    initialize_database(database)
     engine = create_sqlite_engine(database)
     root = tmp_path / "music"
     root.mkdir()

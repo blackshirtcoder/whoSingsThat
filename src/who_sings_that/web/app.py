@@ -15,11 +15,8 @@ from sqlalchemy import Engine
 
 from who_sings_that.application import GameController
 from who_sings_that.application.maintenance import MaintenanceOperationController
-from who_sings_that.database import (
-    create_sqlite_engine,
-    list_resolved_playlist_summaries,
-    upgrade_database,
-)
+from who_sings_that.database import list_resolved_playlist_summaries
+from who_sings_that.database.migration import open_database
 from who_sings_that.database.playback_preferences import (
     PlaybackPreferencesError,
     load_playback_preferences,
@@ -60,8 +57,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
-        upgrade_database(configured.database_path)
-        database_engine = create_sqlite_engine(configured.database_path)
+        database_engine = open_database(configured.database_path)
         try:
             controller = build_controller(database_engine, configured)
             maintenance = MaintenanceOperationController(

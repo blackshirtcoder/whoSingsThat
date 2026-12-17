@@ -18,6 +18,7 @@ from who_sings_that.catalog import (
     TrackMetadata,
 )
 from who_sings_that.database import import_tracks
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.web import ServerSettings, create_app
 
 ADMIN = "/api/admin"
@@ -28,6 +29,7 @@ PLAYLISTS = f"{ADMIN}/playlists"
 def client(tmp_path):
     # An absent music root also verifies that the admin catalog and resolution
     # paths work from stored facts alone.
+    initialize_database(tmp_path / "catalog.sqlite3")
     app = create_app(ServerSettings(
         database_path=tmp_path / "catalog.sqlite3", music_root=tmp_path / "absent",
     ))

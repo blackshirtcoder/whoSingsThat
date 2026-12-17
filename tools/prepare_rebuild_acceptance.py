@@ -15,8 +15,8 @@ from who_sings_that.database import (
     create_playlist_with_composition,
     create_sqlite_engine,
     list_tracks,
-    upgrade_database,
 )
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.web import ServerSettings, create_app
 
 MARKER = ".wst-rebuild-fixture"
@@ -56,7 +56,7 @@ def prepare(root: Path) -> None:
         recording(music, relative, frequency)
     (music / "Original/Damaged - Audio.mp3").write_bytes(b"Invalid MP3 fixture.")
     database = root / "catalog.sqlite3"
-    upgrade_database(database)
+    initialize_database(database)
     engine = create_sqlite_engine(database)
     try:
         reconcile_catalog(engine, music)

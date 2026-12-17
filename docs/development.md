@@ -35,10 +35,65 @@ complete Python, JavaScript, and browser suites. Use the checkout for
 verification and repository diagnostic commands. Use `uv build` in a disposable
 checkout to build the sdist and wheel.
 
+## Database initialization
+
+Use `wst-init-db DATABASE_PATH` before the first startup for a new database.
+There is no default destination. In a checkout, run the command through the
+locked environment. This example creates a disposable database and empty
+music directory.
+
+```bash
+wst_test_data=$(mktemp -d "${TMPDIR:-/tmp}/wst-local.XXXXXX")
+mkdir "$wst_test_data/music"
+uv run --locked wst-init-db "$wst_test_data/catalog.sqlite3"
+WST_DATABASE_PATH="$wst_test_data/catalog.sqlite3" \
+WST_MUSIC_ROOT="$wst_test_data/music" \
+uv run --locked python -m who_sings_that.web
+```
+
+The parent directory must exist and allow the invoking user to write and
+traverse it. On Linux, use a filesystem that supports hard links. The
+initializer refuses any existing destination entry, including a broken
+symlink. An existing SQLite journal, WAL, or shared-memory file at the
+intended database name also prevents publication. Choose a fresh path in
+either case.
+
+Exit status 0 reports a verified database at revision
+`0001_wst_production_baseline` and includes the destination. Initialization
+requires only the path. There are two playback rows with offset 30 seconds,
+duration 30 seconds, plateau 10 percent, and no selected playlist. The scoring
+seed is 20 points for artist, 20 for title, and 60 for both, with a maximum
+multiplier of 3. The catalog maintenance record has no last successful run.
+Songs, playlists, catalog problems, and all game history and participants
+start empty.
+
+Usage errors exit with status 2. Initialization failures report the path
+and cause and return a nonzero status. The initializer builds a uniquely named
+database in the destination directory, commits the schema, seeds and Alembic
+revision in one SQLite transaction, verifies the database, and closes its
+connections before publishing with an exclusive hard link. If the process
+stops before publication, the final path remains free unless another process
+has claimed it. Fix the reported error and retry using that path. After
+publication the path contains the complete database, so a repeated command
+refuses it. A killed process can leave its private `.wst-init-*` or
+`.wst-init_alt-*` files behind. The initializer never removes another run's
+scratch files. These guarantees were tested for process interruption.
+Filesystem power-loss durability has not been verified.
+
+Point server startup at an initialized database. The runtime checks
+compatibility before applying recognized production upgrades. The twelve
+developmental revisions through `0012_scoring_snapshots` are retired.
+Databases created by that chain, including the v0.3.0 release database, are
+incompatible with the production baseline. There is no in-place conversion.
+The retired migration files and their upgrade tests are available in
+Git at `dc815455f83e1dbd5e05f82108fe0a872e2f3882`. Use a fresh disposable
+database for current development and keep pre-consolidation databases and
+their backups intact.
+
 ## Python and JavaScript
 
 ```bash
-uv run --locked pytest
+uv run --locked python -m pytest
 node --test --experimental-test-isolation=none tests/js/*.test.mjs
 uv run --locked ruff check .
 git diff --check
@@ -46,8 +101,8 @@ git diff --check
 
 The Node command reports individual test cases. The accepted D4 starting
 baseline was 1,263 Python tests and 145 JavaScript cases across 18 files.
-Python HTTP and WebSocket tests use disposable databases and can require
-ephemeral loopback sockets.
+Python HTTP and WebSocket tests explicitly initialize disposable databases
+and can require ephemeral loopback sockets.
 
 ## Firefox regressions
 
@@ -102,7 +157,7 @@ wst_browser run_production_ui_regressions
 ```
 
 Use a shell with no inherited WST launch overrides as shown above. Live runners
-select their own scratch database and music root and launch a server on
-loopback. Keep fixtures and screenshots in the disposable output directory.
+explicitly initialize or copy a compatible scratch database and launch a
+server on loopback with isolated music fixtures. Keep fixtures and screenshots in the disposable output directory.
 A browser assertion that audio played does not verify that a physical speaker
 was audible.

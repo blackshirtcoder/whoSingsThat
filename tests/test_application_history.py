@@ -31,8 +31,8 @@ from who_sings_that.database import (
     create_sqlite_engine,
     get_completed_game_history,
     list_completed_games,
-    upgrade_database,
 )
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.domain import (
     GameEngine,
     GameSettings,
@@ -156,7 +156,7 @@ async def test_complete_game_history_captures_all_outcomes_and_survives_close(
     tmp_path: Path,
 ) -> None:
     database_path = tmp_path / "complete.sqlite3"
-    upgrade_database(database_path)
+    initialize_database(database_path)
     music_root = tmp_path / "music"
     music_root.mkdir()
     tracks = (
@@ -274,7 +274,7 @@ async def test_close_releases_archive_markers_across_games(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     database_path = tmp_path / "repeated.sqlite3"
-    upgrade_database(database_path)
+    initialize_database(database_path)
     database_engine = create_sqlite_engine(database_path)
     controller = GameController(database_engine, tmp_path)
     real_save = controller_module.save_completed_game_history
@@ -331,7 +331,7 @@ async def test_failed_finalization_write_retains_finished_game_for_retry_and_clo
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     database_path = tmp_path / "retry.sqlite3"
-    upgrade_database(database_path)
+    initialize_database(database_path)
     music_root = tmp_path / "music"
     music_root.mkdir()
     engine, _ = started_game(TrackReference(1, 30, "Artist", "Title"))
@@ -382,7 +382,7 @@ async def test_end_game_during_playing_persists_unfinished_round_as_void(
     tmp_path: Path,
 ) -> None:
     database_path = tmp_path / "early-end.sqlite3"
-    upgrade_database(database_path)
+    initialize_database(database_path)
     music_root = tmp_path / "music"
     music_root.mkdir()
     engine, _ = started_game(
@@ -477,7 +477,7 @@ async def test_sqlite_history_binding_overflow_uses_recoverable_persistence_path
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, overflow_at: str,
 ) -> None:
     database_path = tmp_path / "overflow.sqlite3"
-    upgrade_database(database_path)
+    initialize_database(database_path)
     music_root = tmp_path / "music"
     music_root.mkdir()
     engine, _ = started_game(TrackReference(1, 30, "Artist", "Title"))

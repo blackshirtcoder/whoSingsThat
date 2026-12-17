@@ -9,8 +9,8 @@ from uuid import UUID, uuid5
 from who_sings_that.database import (
     create_sqlite_engine,
     save_completed_game_history,
-    upgrade_database,
 )
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.domain import (
     CompletedGameHistory,
     GameEndReason,
@@ -159,8 +159,8 @@ def prepare(root: Path, *, extra_games=0) -> None:
         raise ValueError("Provide a fresh, empty fixture directory.")
     (root / "music").mkdir()
     path = root / "catalog.sqlite3"
-    upgrade_database(path)
-    upgrade_database(root / "empty.sqlite3")
+    initialize_database(path)
+    initialize_database(root / "empty.sqlite3")
     engine = create_sqlite_engine(path)
     try:
         solo = fixture_game(2, "Radio Mix 2", BASE - timedelta(days=1))

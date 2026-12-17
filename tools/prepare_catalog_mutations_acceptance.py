@@ -12,8 +12,8 @@ from who_sings_that.database import (
     create_playlist_with_composition,
     create_sqlite_engine,
     list_tracks,
-    upgrade_database,
 )
+from who_sings_that.database.initialize import initialize_database
 
 
 def stage(
@@ -88,7 +88,7 @@ def prepare(root: Path) -> None:
     music = root / "music"
     music.mkdir()
     database = root / "catalog.sqlite3"
-    upgrade_database(database)
+    initialize_database(database)
     engine = create_sqlite_engine(database)
     try:
         stage(engine, music)

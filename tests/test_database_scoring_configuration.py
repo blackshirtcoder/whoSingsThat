@@ -6,7 +6,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from starlette.testclient import WebSocketTestSession
 
-from who_sings_that.database import create_sqlite_engine, upgrade_database
+from who_sings_that.database import create_sqlite_engine
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.database.scoring_configuration import (
     ScoringConfigurationError,
     load_scoring_configuration,
@@ -37,7 +38,7 @@ def send(
 
 def test_factory_playback_restore_lobby_snapshot_and_restart(tmp_path: Path) -> None:
     settings = ServerSettings(database_path=tmp_path / "scoring.sqlite3")
-    upgrade_database(settings.database_path)
+    initialize_database(settings.database_path)
     database = create_sqlite_engine(settings.database_path)
     with database.begin() as connection:
         connection.execute(text("""
@@ -112,7 +113,7 @@ def test_factory_playback_restore_lobby_snapshot_and_restart(tmp_path: Path) -> 
 ])
 def test_invalid_scoring_configuration_rejects_game_creation(tmp_path: Path, change: str, error: str) -> None:
     settings = ServerSettings(database_path=tmp_path / "scoring.sqlite3")
-    upgrade_database(settings.database_path)
+    initialize_database(settings.database_path)
     database = create_sqlite_engine(settings.database_path)
     with database.begin() as connection:
         connection.execute(text(change))

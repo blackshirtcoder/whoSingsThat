@@ -12,6 +12,7 @@ import segno
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
 
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.web import ServerSettings, create_app
 
 
@@ -87,6 +88,7 @@ def test_advertised_root_uses_existing_join_workflow(tmp_path: Path) -> None:
     url = "http://steve.local:8000/"
     settings = ServerSettings(public_url=url, database_path=tmp_path / "invite.sqlite3")
 
+    initialize_database(settings.database_path)
     def command(socket: WebSocketTestSession, operation: str, **payload: str) -> dict:
         socket.send_json(
             {"version": 1, "request_id": operation, "type": operation, "payload": payload}
@@ -298,6 +300,7 @@ def test_accepted_notification_and_speaker_check_wav_properties(
 
 
 def test_fresh_lifespan_rejects_old_browser_identity_and_resets_audio(tmp_path: Path) -> None:
+    initialize_database(tmp_path / "restart.sqlite3")
     settings = ServerSettings(database_path=tmp_path / "restart.sqlite3")
 
     def command(socket: WebSocketTestSession, operation: str, **payload: object) -> dict:

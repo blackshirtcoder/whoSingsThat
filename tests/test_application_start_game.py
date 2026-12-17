@@ -46,8 +46,8 @@ from who_sings_that.database import (
     preview_playlist_deletion,
     save_playlist_composition,
     update_playlist,
-    upgrade_database,
 )
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.domain import (
     GameEngine,
     GameState,
@@ -70,7 +70,7 @@ class SequenceClock:
 @pytest.fixture
 def catalog_database(tmp_path: Path) -> Iterator[tuple[Engine, Path]]:
     database_path = tmp_path / "catalog.sqlite3"
-    upgrade_database(database_path)
+    initialize_database(database_path)
     engine = create_sqlite_engine(database_path)
     music_root = tmp_path / "music"
     music_root.mkdir()

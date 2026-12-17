@@ -3,6 +3,7 @@
 ## Status
 
 **v0.3.0 released on December 16, 2026. The v1.0.0 development roadmap is approved.**
+The current database initialization policy is in roadmap Assignment E.
 
 This document describes the current web game and its architectural invariants.
 Sections labeled by implementation phase describe facilities that now work
@@ -304,8 +305,9 @@ A future `/statistics` endpoint may provide charts and long-term analytics.
 
 The Python `scan_music_library()` function discovers MP3s and returns metadata
 and validation results. `import_tracks()` inserts new catalog rows. Both
-remain available as offline operator helpers. Startup migrates SQLite, and
-playlist selection checks media already in the catalog.
+remain available as offline operator helpers. Startup opens an initialized WST
+database and applies recognized production upgrades. Playlist selection checks
+media already in the catalog.
 
 **Reconcile Catalog** discovers new music as part of maintaining an
 existing catalog and preserves playlist composition. Section 61.9 describes
@@ -1836,11 +1838,11 @@ retention or deletion.
 
 Exact Decimal inputs—track duration snapshots, effective offsets, plateau,
 buzz time, and scoring multiplier—are stored as decimal text; awarded points
-remain authoritative integers. Migration upgrades preserve existing catalog and
-playlist rows. FastAPI startup upgrades fresh or existing installations to
-Alembic head. Revision `0007_scoring_configuration` adds and seeds the scoring
-singleton without rewriting completed history. See Section 57 for the retained
-legacy playlist column.
+remain authoritative integers. The historical developmental revision
+`0007_scoring_configuration` added and seeded the scoring singleton while
+preserving existing catalog, playlist and completed history rows. Roadmap
+Assignment E defines the current database initialization and startup policy.
+See Section 57 for the retained legacy playlist column.
 
 V1 still does not checkpoint an active game. A process failure before the
 atomic FINISHED transaction commits loses that active/in-process game; a
@@ -2189,8 +2191,8 @@ startup work.
 
 FastAPI's lifespan performs the process lifecycle in this order:
 
-1. upgrade the configured SQLite database to the current Alembic revision;
-2. create one SQLAlchemy engine;
+1. verify that the configured SQLite database is initialized and supported;
+2. apply recognized production upgrades if needed and open one runtime SQLAlchemy engine;
 3. create exactly one authoritative `GameController` and its transport map;
 4. start the controller's existing global FIFO consumer;
 5. accept WebSocket work;
@@ -3006,8 +3008,8 @@ through C1 capabilities.
 Use a disposable database populated with synthetic MP3s using the
 [local setup instructions](README.md#run-locally), or use an isolated copy of
 a populated catalog and its matching read-only music root. Start the server
-with those explicit paths. Startup applies migrations to the selected
-database. Loading the Audio Test page itself does not scan the music root or
+with those explicit paths. Startup requires an initialized, supported database.
+Loading the Audio Test page itself does not scan the music root or
 write to the database. Gameplay can persist data, including the remembered
 playlist on Start Game and history when a game is archived.
 
@@ -9189,17 +9191,37 @@ verification on isolated fixtures before initializing production.
 
 #### E — Alembic consolidation and standalone database initializer
 
-Establish the agreed `0001` initial production schema, verify schema and
-defaults against the developmental head with isolated databases, and verify
-initialization and restart from the consolidated baseline.
+The architect and owner approved one production baseline,
+`0001_wst_production_baseline`, in `0001_production_baseline.py`. It replaces
+the twelve active developmental revisions and preserves the accepted
+`0012_scoring_snapshots` schema and initial configuration. The retired chain
+remains available at Git commit `dc815455f83e1dbd5e05f82108fe0a872e2f3882`.
+There is no conversion or restamping of pre-consolidation databases.
 
-Provide a standalone command that creates a fully initialized, empty WST
-database at an explicitly specified path. Use the same Alembic initialization
-machinery as server startup and include all required initial configuration
-records. Refuse to overwrite an existing database. Verify successful
-initialization and report the database path and schema revision. Run the
-command without starting the web server. Retain automatic database
-initialization at server startup.
+Install `wst-init-db DATABASE_PATH` as a standalone command. Require the
+destination explicitly and refuse every existing filesystem entry, including
+a dangling symlink. The parent directory must exist and grant write and search
+permissions. Initialize a unique temporary SQLite file in that directory.
+Commit schema, defaults, and the Alembic stamp in one physical transaction.
+Check the resulting revision, schema, seeds, empty application tables where
+applicable, SQLite integrity and foreign keys, and close all connections
+before publication. Publish through an exclusive same-filesystem hard link.
+The destination must be usable as a single SQLite file. Clean owned scratch
+files on failure where possible and leave another invocation's files alone.
+The CLI reports the path and status independently of web and music settings.
+
+This approval supersedes the roadmap's earlier startup auto-creation policy.
+Normal server startup requires an initialized, supported database. Check
+compatibility without modifying unsupported databases or their sidecars, and
+direct the operator to `wst-init-db` when the database is missing or
+incompatible. Preserve upgrades from recognized production revisions.
+
+Verify the production baseline against an independent database built at
+the starting developmental head. Test failures during initialization,
+process interruption, safe retry, and concurrent publication. These checks
+address D2-01 and cover process failure. Filesystem power-loss behavior
+requires separate verification. Production setup remains in Assignments F
+through H.
 
 #### F — Production configuration and systemd service
 
@@ -11084,9 +11106,122 @@ and development reproducibility (D4). Across D1 through D4, 32 findings
 were resolved. Zero approved implementation requirements remain
 outstanding within Assignment D scope.
 
-D2-01 remains unresolved under its approved transfer to Assignment E.
-E will retire the legacy developmental migrations and address
-transactional initializer recovery after failed initialization and safe
-retry. Assignment E is the next authorized roadmap assignment and has
-yet to begin. The approved E through H scope and deferred features
-remain in effect.
+At Assignment D closeout, D2-01 remained open under its approved transfer
+to Assignment E for developmental migration retirement and transactional
+initializer recovery. The Assignment E record below gives its disposition.
+
+### Assignment E implementation and verification
+
+**Automated functional acceptance complete. The architect accepted
+Assignment E. See the formal closeout below.**
+
+The independent reference was initialized from an isolated Git archive of
+`dc815455f83e1dbd5e05f82108fe0a872e2f3882` before the active migration chain
+was replaced. Against that `0012_scoring_snapshots` database, the installed
+production baseline matched all 15 application tables and 21 indexes,
+including implicit indexes. Comparison covered native SQLite DDL and
+metadata for columns, types, nullability, defaults, keys, checks, uniqueness,
+and index definitions. Both databases had the same four seed rows across
+playback, scoring, and catalog maintenance, with empty catalog, playlists,
+participants, game history, and SQLite sequences. Track and catalog problem
+IDs started at 1, advanced after deletion, and retained their 64-bit
+high-water behavior. Both databases passed SQLite integrity checking with
+zero foreign-key violations.
+
+**D2-01 is resolved in Assignment E.** An injected failure at the Alembic
+stamp rolled back the schema and seed writes. Verification and publication
+failures cleaned invocation-owned files and allowed a retry at the same
+destination. Process tests sent SIGKILL during stamping, before publication,
+and immediately after publication. The pre-publication cases left the final
+path free for retry. The post-publication case left a complete, verified
+database in place. Concurrent processes produced one success and one
+existing-destination refusal. A concurrent dangling symlink also blocked
+publication. These tests establish process-interruption behavior.
+Filesystem power-loss durability was outside the verification.
+
+Startup tests verified refusal with the target and its surroundings unchanged
+for missing paths, uninitialized databases, retired and unknown revisions,
+altered schemas, and incompatible databases in WAL mode. The installed
+application also refused the independent developmental reference and
+successfully restarted on the production baseline. A test production
+successor revision verified that recognized upgrades preserve existing
+configuration.
+
+The Python total moved from **1,263 to 1,284**. The 13 retired cases exercised
+developmental migrations exclusively.
+
+| Retired test coverage | Cases | Disposition |
+| --- | ---: | --- |
+| Track-only to playlist schema | 1 | The direct upgrade case is recoverable from Git. Playlist constraints, catalog persistence, and track identity remain covered. |
+| Developmental history, scoring, playlist inclusion, and track-enabled migrations and downgrades | 6 | The cross-revision cases are recoverable from Git. Unstarted archives, archives with absent scoring snapshots, and configuration persistence were adapted to the production schema. |
+| Fingerprint backfill, downgrade, sequence migration, and duplicate or stamp failure | 4 | These paths belonged to revision 0010. Native fingerprint validation and uniqueness, catalog ID persistence, and sequence non-reuse remain covered. |
+| Catalog Problems upgrade and downgrade stamp failures | 2 | These paths belonged to revision 0011. The schema, ORM, index-use and initial-state assertions now run directly against the baseline. Stamp rollback and retry are covered by the initializer tests. |
+
+The 34 new initializer and startup cases cover input and permissions,
+existing entries, SQLite companions, fault injection, process interruption,
+concurrent no-overwrite publication, startup rejection, and a recognized
+future production upgrade. The accepted D1–D3 functional regressions remain
+in the suites.
+
+All **1,284 Python tests**, **145 JavaScript tests**, and **13 browser
+regression suites** passed. The browser runners reported launched Firefox
+155.0 and Playwright 1.56.0. Administration emitted the previously observed
+Playwright `Target closed` teardown warning and passed. The verification
+used CPython 3.14.10, SQLite 3.53.1, and Node.js 22.23.3. Ruff, Git
+whitespace, lockfile validation, sdist and wheel builds, and installed-wheel
+dependency checks passed.
+
+The installed wheel contains the production migration and Alembic
+environment and template. Its `wst-init-db` entry point was exercised without
+a configured music root, including success, usage error, and destination
+refusal. Installed application and OpenAPI versions are v0.3.0.
+Administration v46, Production v33, Audio Test v6, and Sounds v2 match
+the accepted baseline. The development database, both retained backups,
+v0.3.0 release notes, and all four independent audit reports matched their
+starting SHA-256 checksums.
+
+### Assignment E closeout
+
+**Closed.** Automated functional acceptance is complete and the architect
+approved Assignment E. Zero approved Assignment E requirements remain
+outstanding.
+
+The architect accepted the consolidated production baseline
+`0001_wst_production_baseline`. Its schema and seeds matched the independent
+`0012_scoring_snapshots` reference built from `dc81545`, including all 15
+application tables and 21 indexes, SQLite identity behavior, and all four
+seed rows. Both databases passed SQLite integrity and foreign-key checks.
+
+The architect accepted deliberate database creation through
+`wst-init-db DATABASE_PATH` and its unconditional refusal to overwrite any
+existing destination entry, including a dangling symlink. Acceptance covers
+transactional initialization, verification before atomic non-overwriting
+publication, protection against concurrent initialization, process-interruption
+recovery, and safe retry. Process-interruption recovery was verified.
+Filesystem power-loss durability remains unverified.
+
+Normal server startup requires an existing, initialized, supported WST
+database. It refuses missing, uninitialized, retired, and incompatible
+databases without modifying them, and can upgrade recognized production
+revisions. The architect accepted this startup policy.
+
+D2-01 is resolved, completing the disposition of all **33 independent audit
+findings**. Thirteen cases exclusive to retired developmental migrations were
+retired and remain recoverable through Git. Applicable schema and persistence
+coverage was adapted or retained, and 34 initializer and startup regression
+cases were added, as recorded above.
+
+Final verification passed **1,284 Python tests**, **145 JavaScript tests**,
+and **13 browser regression suites** using Firefox 155.0 and Playwright
+1.56.0.
+
+| Component | Accepted version |
+| --- | --- |
+| Application | v0.3.0 |
+| Administration assets | v46 |
+| Production assets | v33 |
+| Audio Test entry point | v6 |
+| Sound assets | v2 |
+| Alembic head | `0001_wst_production_baseline` |
+
+Assignment F is next and has yet to begin.

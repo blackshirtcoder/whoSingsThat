@@ -21,6 +21,7 @@ from who_sings_that.database import (
     list_tracks,
     save_completed_game_history,
 )
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.web import ServerSettings, create_app
 from who_sings_that.web import admin as admin_routes
 
@@ -33,6 +34,7 @@ ADMIN = "/api/admin"
 def prior(tmp_path):
     root = tmp_path / "music"
     root.mkdir()
+    initialize_database(tmp_path / "catalog.sqlite3")
     app = create_app(
         ServerSettings(database_path=tmp_path / "catalog.sqlite3", music_root=root)
     )

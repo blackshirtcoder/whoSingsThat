@@ -2,7 +2,7 @@
 
 from os import PathLike
 from pathlib import Path
-from sqlite3 import Connection
+from sqlite3 import Connection, connect
 
 from sqlalchemy import URL, Engine, create_engine, event
 
@@ -16,10 +16,25 @@ def sqlite_url(database_path: str | PathLike[str]) -> URL:
     return URL.create("sqlite+pysqlite", database=str(path))
 
 
-def create_sqlite_engine(database_path: str | PathLike[str]) -> Engine:
+def create_sqlite_engine(
+    database_path: str | PathLike[str],
+    *,
+    existing: bool = False,
+    foreign_keys: bool = True,
+) -> Engine:
     """Create an engine for an existing or future caller-selected SQLite file."""
 
-    engine = create_engine(sqlite_url(database_path))
+    if existing:
+        uri = Path(database_path).absolute().as_uri() + "?mode=rw"
+        engine = create_engine(
+            sqlite_url(database_path),
+            creator=lambda: connect(uri, uri=True, check_same_thread=False),
+        )
+    else:
+        engine = create_engine(sqlite_url(database_path))
+
+    if not foreign_keys:
+        return engine
 
     @event.listens_for(engine, "connect")
     def enable_sqlite_foreign_keys(dbapi_connection: Connection, _: object) -> None:

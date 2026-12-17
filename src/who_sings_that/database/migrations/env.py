@@ -3,7 +3,7 @@
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import Connection, engine_from_config, pool
 
 from who_sings_that.database import models  # noqa: F401
 from who_sings_that.database.base import Base
@@ -46,8 +46,21 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+def _run_online(connection: Connection) -> None:
+    context.configure(
+        connection=connection, target_metadata=target_metadata, transactional_ddl=True
+    )
+    with context.begin_transaction():
+        context.run_migrations()
+
+
 def run_migrations_online() -> None:
     """Run migrations against the configured SQLite database."""
+
+    connection = config.attributes.get("connection")
+    if connection is not None:
+        _run_online(connection)
+        return
 
     configuration = config.get_section(config.config_ini_section, {})
     configuration["sqlalchemy.url"] = _configured_url()
@@ -57,11 +70,9 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
 
-    with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
-
-        with context.begin_transaction():
-            context.run_migrations()
+    with connectable.begin() as connection:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        _run_online(connection)
 
 
 if context.is_offline_mode():

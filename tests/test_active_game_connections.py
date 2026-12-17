@@ -23,7 +23,8 @@ from who_sings_that.application import (
     RegisterConnectionRequest,
     StaleConnectionError,
 )
-from who_sings_that.database import create_sqlite_engine, upgrade_database
+from who_sings_that.database import create_sqlite_engine
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.domain import (
     AudioPreparationStatus,
     BuzzNotAllowedError,
@@ -77,7 +78,7 @@ class ValueFactory:
 @pytest.fixture
 def controller_storage(tmp_path: Path) -> Iterator[tuple[Engine, Path]]:
     database_path = tmp_path / "connections.sqlite3"
-    upgrade_database(database_path)
+    initialize_database(database_path)
     database_engine = create_sqlite_engine(database_path)
     music_root = tmp_path / "synthetic-music"
     music_root.mkdir()

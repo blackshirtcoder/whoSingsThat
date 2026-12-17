@@ -39,6 +39,7 @@ from who_sings_that.database import (
     import_tracks,
     list_tracks,
 )
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.domain import GameState
 from who_sings_that.web import ServerSettings, create_app
 
@@ -100,6 +101,7 @@ def controlled_operation(checkpoint, *, pause_at="inspection", failure=None):
 def app(tmp_path):
     root = tmp_path / "music"
     root.mkdir()
+    initialize_database(tmp_path / "catalog.sqlite3")
     return create_app(
         ServerSettings(database_path=tmp_path / "catalog.sqlite3", music_root=root)
     )

@@ -20,6 +20,7 @@ from who_sings_that.database import (
     list_tracks,
     save_completed_game_history,
 )
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.web import ServerSettings, create_app
 
 HISTORY = "/api/admin/game-history"
@@ -29,6 +30,7 @@ HISTORY = "/api/admin/game-history"
 def archive(tmp_path):
     music = tmp_path / "music"
     music.mkdir()
+    initialize_database(tmp_path / "catalog.sqlite3")
     app = create_app(ServerSettings(database_path=tmp_path / "catalog.sqlite3", music_root=music))
     with TestClient(app) as client:
         yield client, app.state.database_engine, music

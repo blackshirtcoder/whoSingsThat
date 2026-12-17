@@ -3,6 +3,7 @@
 import re
 import runpy
 import socket
+import subprocess
 from pathlib import Path
 from sqlite3 import connect as sqlite_connect
 from tempfile import TemporaryDirectory
@@ -12,7 +13,7 @@ from urllib.parse import urljoin
 from admin_preview_checks import check_admin_preview
 from firefox_runner import launch_firefox
 from playwright.sync_api import Browser, Page, Route, expect, sync_playwright
-from run_live_lifecycle import ROOT, button, connect, identify, server
+from run_live_lifecycle import APP_PYTHON, ROOT, button, connect, identify, server
 
 from who_sings_that.database import (
     create_playlist_with_composition,
@@ -3556,6 +3557,11 @@ def main() -> None:
     with TemporaryDirectory(prefix="wst-admin-browser-") as folder:
         root = Path(folder)
         (root / "music").mkdir()
+        subprocess.run(
+            [str(APP_PYTHON), "-m", "who_sings_that.database.initialize",
+             str(root / "catalog.sqlite3")],
+            cwd=ROOT, check=True,
+        )
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]

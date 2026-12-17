@@ -26,12 +26,14 @@ import runpy
 import sys
 from pathlib import Path
 from who_sings_that.database import (
-    create_playlist_with_composition, create_sqlite_engine, upgrade_database,
+    create_playlist_with_composition, create_sqlite_engine,
 )
+
+from who_sings_that.database.initialize import initialize_database
 
 root = Path(sys.argv[1])
 database = root / "catalog.sqlite3"
-upgrade_database(database)
+initialize_database(database)
 engine = create_sqlite_engine(database)
 helpers = runpy.run_path("tests/test_application_start_game.py")
 tracks = [

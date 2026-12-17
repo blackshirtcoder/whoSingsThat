@@ -21,6 +21,7 @@ from who_sings_that.database.catalog_problems import (
     replace_problems,
     set_last_successful_reconciliation_at,
 )
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.database.types import CatalogProblemType as Kind
 from who_sings_that.web import ServerSettings, create_app
 
@@ -33,6 +34,7 @@ MISSING = "Archive/Zoë - Missing Track 2.mp3"
 def library(tmp_path):
     music = tmp_path / "music"
     music.mkdir()
+    initialize_database(tmp_path / "isolated.sqlite3")
     app = create_app(
         ServerSettings(database_path=tmp_path / "isolated.sqlite3", music_root=music)
     )

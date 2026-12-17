@@ -7,8 +7,6 @@ from threading import Event
 from uuid import UUID
 
 import pytest
-from alembic import command
-from alembic.config import Config
 from sqlalchemy import Engine, event, insert, inspect, select, text
 from sqlalchemy.exc import IntegrityError
 
@@ -41,18 +39,15 @@ from who_sings_that.database import (
     playlist_name_uniqueness_key,
     remove_tracks_from_playlist,
     update_playlist,
-    upgrade_database,
 )
-from who_sings_that.database import migration as migration_module
-from who_sings_that.database.engine import sqlite_url
-from who_sings_that.database.migration import _alembic_config_value
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.database.models import PlaylistInclusionRow
 
 
 @pytest.fixture
 def migrated_database(tmp_path: Path) -> Iterator[tuple[Path, Engine]]:
     database_path = tmp_path / "playlists.sqlite3"
-    upgrade_database(database_path)
+    initialize_database(database_path)
     engine = create_sqlite_engine(database_path)
     yield database_path, engine
     engine.dispose()
@@ -104,22 +99,9 @@ def import_three_tracks(engine: Engine) -> tuple[int, int, int]:
     return tuple(track.track_id for track in tracks)  # type: ignore[return-value]
 
 
-def upgrade_to_revision(database_path: Path, revision: str) -> None:
-    migrations_path = Path(migration_module.__file__).with_name("migrations")
-    config = Config()
-    config.set_main_option("script_location", str(migrations_path))
-    config.set_main_option(
-        "sqlalchemy.url",
-        _alembic_config_value(
-            sqlite_url(database_path).render_as_string(hide_password=False)
-        ),
-    )
-    command.upgrade(config, revision)
-
-
 def test_playlist_migration_schema_constraints_and_indexes(tmp_path: Path) -> None:
     database_path = tmp_path / "fresh.sqlite3"
-    upgrade_database(database_path)
+    initialize_database(database_path)
     engine = create_sqlite_engine(database_path)
     database_inspector = inspect(engine)
 
@@ -174,47 +156,6 @@ def test_playlist_migration_schema_constraints_and_indexes(tmp_path: Path) -> No
     (reverse_index,) = database_inspector.get_indexes("playlist_inclusions")
     assert reverse_index["column_names"] == ["child_playlist_id"]
     engine.dispose()
-
-
-def test_upgrade_from_track_only_schema_preserves_tracks_exactly(tmp_path: Path) -> None:
-    database_path = tmp_path / "upgrade.sqlite3"
-    upgrade_to_revision(database_path, "0001_create_tracks")
-    engine = create_sqlite_engine(database_path)
-    with engine.begin() as connection:
-        connection.exec_driver_sql(
-            """
-            INSERT INTO tracks (
-                created_at, relative_path, artist, title, duration_seconds,
-                file_size_bytes, metadata_source, metadata_status, media_status
-            ) VALUES ('2026-11-11T10:00:00Z', ?, ?, ?, 180.5, 1234, 'filename', 'complete', 'valid')
-            """,
-            [("Old/A - One.mp3", "A", "One"), ("Old/B - Two.mp3", "B", "Two")],
-        )
-    with engine.connect() as connection:
-        original_rows = connection.execute(
-            text("SELECT * FROM tracks ORDER BY track_id")
-        ).mappings().all()
-    engine.dispose()
-
-    upgrade_database(database_path)
-    upgraded_engine = create_sqlite_engine(database_path)
-
-    with upgraded_engine.connect() as connection:
-        upgraded_rows = connection.execute(
-            text("SELECT * FROM tracks ORDER BY track_id")
-        ).mappings().all()
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-            "0012_scoring_snapshots"
-        )
-    assert [
-        {column: value for column, value in row.items() if column != "fingerprint"}
-        for row in upgraded_rows
-    ] == [
-        {column: value for column, value in row.items() if column != "enabled"}
-        for row in original_rows
-    ]
-    assert list_playlists(upgraded_engine) == ()
-    upgraded_engine.dispose()
 
 
 def test_create_retrieve_and_list_empty_playlists(

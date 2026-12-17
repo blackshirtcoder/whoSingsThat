@@ -6,10 +6,12 @@ from urllib.parse import urljoin, urlsplit
 
 from fastapi.testclient import TestClient
 
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.web import ServerSettings, create_app
 
 
 def test_admin_page_and_assets_work_without_game_membership(tmp_path: Path) -> None:
+    initialize_database(tmp_path / "admin.sqlite3")
     app = create_app(ServerSettings(
         database_path=tmp_path / "admin.sqlite3",
         music_root=tmp_path / "music",

@@ -38,8 +38,8 @@ from who_sings_that.database import (
     resolve_playlist,
     save_completed_game_history,
     update_playlist,
-    upgrade_database,
 )
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.database.models import PlaylistRow
 from who_sings_that.domain import SelectedPlaylistSnapshot
 
@@ -47,7 +47,7 @@ from who_sings_that.domain import SelectedPlaylistSnapshot
 @pytest.fixture
 def database(tmp_path: Path) -> Iterator[Engine]:
     path = tmp_path / "deletion.sqlite3"
-    upgrade_database(path)
+    initialize_database(path)
     engine = create_sqlite_engine(path)
     try:
         yield engine

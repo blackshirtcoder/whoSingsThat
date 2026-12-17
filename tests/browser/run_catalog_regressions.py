@@ -23,8 +23,8 @@ from who_sings_that.database import (
     create_playlist_with_composition,
     create_sqlite_engine,
     import_tracks,
-    upgrade_database,
 )
+from who_sings_that.database.initialize import initialize_database
 
 MAINTENANCE = "/api/admin/maintenance"
 IDLE = {"state": "idle", "active": False, "operation_id": None}
@@ -65,7 +65,7 @@ def seed(root: Path):
         check=True,
     )
     database = root / "catalog.sqlite3"
-    upgrade_database(database)
+    initialize_database(database)
     engine = create_sqlite_engine(database)
     try:
         anthem, ballad, missing = import_tracks(

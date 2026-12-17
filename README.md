@@ -22,13 +22,31 @@ upgrade.
 uv sync --locked
 wst_local_data="$HOME/.local/share/wst-local"
 mkdir -p "$wst_local_data"
+uv run --locked wst-init-db "$wst_local_data/wst.sqlite3"
 WST_DATABASE_PATH="$wst_local_data/wst.sqlite3" \
 WST_MUSIC_ROOT=/absolute/path/to/music \
 uv run --locked python -m who_sings_that.web
 ```
 
-Startup creates or upgrades the configured SQLite database to the current
-developmental Alembic head. It does not scan the music library.
+Run `wst-init-db DATABASE_PATH` once per new database. The path is required.
+Its parent must already exist and grant write and search permissions. The
+initializer verifies the database, reports its path and Alembic revision, and
+exits. It needs no music root. A new database contains factory playback and
+scoring settings, initial remembered playback settings, and a catalog maintenance
+record with no previous run. Songs, playlists, participants, and completed game
+history are empty.
+
+Any existing destination, including a dangling symlink, is refused. If
+initialization fails before publication, correct the reported cause and retry
+the same path. If the path is occupied, choose another path. An interrupted
+process can leave a scratch file in the parent directory.
+
+Normal server startup requires an existing WST database and can upgrade
+recognized production revisions. Startup leaves missing and unsupported
+databases untouched and directs you to the initializer. The pre-consolidation
+databases from the developmental migration chain are incompatible with this
+checkout. Recover the old chain from Git commit `dc81545`. See the
+[initializer and recovery guide](docs/development.md#database-initialization).
 
 1. Open `http://127.0.0.1:8000/admin`. In **Catalog Songs**, choose
    **Reconcile Catalog** to scan the configured music root and add healthy songs. **Rebuild Catalog** is a

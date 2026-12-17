@@ -10,8 +10,8 @@ from who_sings_that.database import (
     create_playlist_with_composition,
     create_sqlite_engine,
     import_tracks,
-    upgrade_database,
 )
+from who_sings_that.database.initialize import initialize_database
 
 
 def tone(path: Path, frequency: int) -> None:
@@ -51,7 +51,7 @@ def prepare(root: Path) -> None:
         copyfile(anthem, directory / f"Practice - Track {index + 1:03}.mp3")
 
     database = root / "catalog.sqlite3"
-    upgrade_database(database)
+    initialize_database(database)
     engine = create_sqlite_engine(database)
     try:
         tracks = {

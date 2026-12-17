@@ -16,8 +16,8 @@ def seed(root: Path) -> None:
     from who_sings_that.database import (
         create_playlist_with_composition,
         create_sqlite_engine,
-        upgrade_database,
     )
+    from who_sings_that.database.initialize import initialize_database
 
     root.mkdir(parents=True, exist_ok=True)
     if any(root.iterdir()):
@@ -54,7 +54,7 @@ def seed(root: Path) -> None:
         shutil.copyfile(audio, target)
 
     database = root / "catalog.sqlite3"
-    upgrade_database(database)
+    initialize_database(database)
     engine = create_sqlite_engine(database)
     import_track = runpy.run_path(
         str(Path(__file__).resolve().parents[1] / "test_application_start_game.py")

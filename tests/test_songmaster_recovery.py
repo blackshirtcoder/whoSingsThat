@@ -34,8 +34,8 @@ from who_sings_that.application.start_game import is_track_available
 from who_sings_that.database import (
     create_sqlite_engine,
     get_completed_game_history,
-    upgrade_database,
 )
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.domain import (
     GameEngine,
     GameSettings,
@@ -102,7 +102,7 @@ class ControlledGraceSleep:
 @pytest.fixture
 def storage(tmp_path: Path) -> tuple[Engine, Path]:
     database_path = tmp_path / "recovery.sqlite3"
-    upgrade_database(database_path)
+    initialize_database(database_path)
     engine = create_sqlite_engine(database_path)
     music_root = tmp_path / "music"
     music_root.mkdir()

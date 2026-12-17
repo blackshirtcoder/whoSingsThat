@@ -6,12 +6,16 @@ import pytest
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from test_database_fingerprint_migration import legacy_recording
 
+from who_sings_that.catalog import (
+    MediaStatus,
+    MetadataSource,
+    MetadataStatus,
+    TrackMetadata,
+)
 from who_sings_that.database import (
     create_sqlite_engine,
     import_tracks,
-    upgrade_database,
 )
 from who_sings_that.database.catalog_problems import (
     CatalogMaintenanceState,
@@ -26,7 +30,24 @@ from who_sings_that.database.catalog_problems import (
     replace_problems,
     set_last_successful_reconciliation_at,
 )
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.database.models import TrackRow
+
+
+def recording(
+    path: str, *, artist: str = "Eagles", title: str = "Hotel California"
+) -> TrackMetadata:
+    return TrackMetadata(
+        relative_path=Path(path),
+        artist=artist,
+        title=title,
+        duration_seconds=390.127,
+        file_size_bytes=15_600_000,
+        metadata_source=MetadataSource.ID3,
+        metadata_status=MetadataStatus.COMPLETE,
+        media_status=MediaStatus.VALID,
+    )
+
 
 WIDE_TRACK_ID = 2**53 + 11
 FIRST_COMPLETION = datetime(2026, 12, 13, 23, 4, 5, 123456, tzinfo=UTC)
@@ -41,7 +62,7 @@ INSERT_PROBLEM = """
 @pytest.fixture
 def engine(tmp_path):
     path = tmp_path / "problems.sqlite3"
-    upgrade_database(path)
+    initialize_database(path)
     engine = create_sqlite_engine(path)
     try:
         yield engine
@@ -57,7 +78,7 @@ def tracks(engine):
         )
     return import_tracks(
         engine,
-        [legacy_recording("song.mp3"), legacy_recording("second.mp3", title="Other")],
+        [recording("song.mp3"), recording("second.mp3", title="Other")],
     )
 
 

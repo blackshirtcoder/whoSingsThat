@@ -40,6 +40,7 @@ from who_sings_that.database import (
     list_playlists,
     list_tracks,
 )
+from who_sings_that.database.initialize import initialize_database
 from who_sings_that.domain import (
     DeckSkipReason,
     GameEndReason,
@@ -103,6 +104,7 @@ async def running_server(tmp_path: Path) -> AsyncIterator[RunningServer]:
 async def _run_server(tmp_path: Path) -> AsyncIterator[RunningServer]:
     music_root = tmp_path / "music"
     music_root.mkdir()
+    initialize_database(tmp_path / "wst-test.sqlite3")
     settings = ServerSettings(
         database_path=tmp_path / "wst-test.sqlite3",
         music_root=music_root,
