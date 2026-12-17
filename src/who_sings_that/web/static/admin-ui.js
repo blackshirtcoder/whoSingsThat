@@ -1,4 +1,4 @@
-import { adminRequest, AdminApiError } from "./admin-api.js?v=42";
+import { adminRequest, AdminApiError } from "./admin-api.js?v=44";
 
 export const byId = (id) => document.getElementById(id);
 export const count = (value) => Number.isInteger(value) && value >= 0;

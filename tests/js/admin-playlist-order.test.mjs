@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { sortPlaylists } from "../../src/who_sings_that/web/static/admin-playlist-order.js";
+import { comparePlaylistNames } from "../../src/who_sings_that/web/static/presentation-order.js";
 
 const wide = "9007199254740992";
 const adjacent = "9007199254740993";
@@ -30,4 +31,16 @@ test("playlist columns use natural text, numeric counts, missing-last and ascend
   }
   assert.equal(sortPlaylists(entries)[0].playlist.name, "Cafe\u0301 2");
   assert.equal(entries[0].playlist.playlist_id, adjacent);
+});
+
+test("presentation order breaks equivalent numeric and Unicode names by exact identity", () => {
+  const entries = [
+    { name: "Café 10", playlist_id: "0" },
+    { name: "Café 2", playlist_id: "b" },
+    { name: "cafe\u0301 02", playlist_id: "a" },
+    { name: "CAFE 2", playlist_id: "A" },
+    { name: null, playlist_id: "!" },
+  ];
+  assert.deepEqual(entries.sort(comparePlaylistNames).map(({ playlist_id }) => playlist_id),
+    ["A", "a", "b", "0", "!"]);
 });

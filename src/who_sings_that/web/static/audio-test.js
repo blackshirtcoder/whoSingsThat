@@ -1,3 +1,4 @@
+import { comparePlaylistNames } from "./presentation-order.js?v=1";
 import { BrowserAudioPlayer } from "./audio-player.js";
 import { AudioCommandRouter } from "./audio-protocol.js";
 import { CommandError, WstSocketClient } from "./socket-client.js";
@@ -479,8 +480,8 @@ async function loadPlaylists() {
     const response = await fetch("/api/playlists", { cache: "no-store" });
     if (!response.ok) throw new Error("Playlist metadata could not be loaded.");
     const payload = await response.json();
-    playlists = Array.isArray(payload.playlists) ? payload.playlists : [];
-    unavailablePlaylists = payload.unavailable_playlists ?? [];
+    playlists = Array.isArray(payload.playlists) ? payload.playlists.sort(comparePlaylistNames) : [];
+    unavailablePlaylists = (payload.unavailable_playlists ?? []).sort(comparePlaylistNames);
     if (latestState) renderState(latestState);
     else renderPlaylists();
   } catch (error) {

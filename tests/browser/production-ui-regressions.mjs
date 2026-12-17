@@ -3,7 +3,7 @@ import {
   ToastMessageCenter,
   participantElement,
   playerNamePresentation,
-} from "/src/who_sings_that/web/static/production-ui.js?v=26";
+} from "/src/who_sings_that/web/static/production-ui.js?v=27";
 
 const fixture = document.querySelector("#fixture");
 const results = document.querySelector("#results");
@@ -416,8 +416,8 @@ async function checkSongmasterControls() {
   await settle();
   assertEqual(catalogRequests, 4, "rapid reopening starts a fresh request");
   assertEqual([...list.querySelectorAll("span")].map((span) => span.textContent).join(),
-    "Renamed Playlist,New Playlist", "discovery reflects creation, rename and deletion");
-  assertEqual(list.querySelector("small").textContent, "4 songs", "discovery shows the updated count");
+    "New Playlist,Renamed Playlist", "discovery reflects creation, rename and deletion");
+  assertEqual(list.querySelector(":checked").closest("label").querySelector("small").textContent, "4 songs", "discovery shows the updated count");
   assertEqual(id("playlist-locked").textContent, "Prepared selection: Playlist 99 · 2 songs", "prepared snapshot is separate");
   assertEqual(id("playlist-unavailable").textContent.includes("Broken Playlist"), true, "integrity problem is visible");
   resolveOld({ ok: true, json: async () => ({ playlists: catalog }) });

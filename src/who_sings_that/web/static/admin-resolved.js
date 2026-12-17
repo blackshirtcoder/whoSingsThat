@@ -1,7 +1,8 @@
-import { showMessage } from "./admin-messages.js?v=42";
-import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=42";
-import { installSongTable, trackCells } from "./admin-song-table.js?v=42";
-import { byId, cell, count, requireResponse, showAdminModal, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=42";
+import { comparePlaylistNames } from "./presentation-order.js?v=44";
+import { showMessage } from "./admin-messages.js?v=44";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=44";
+import { installSongTable, trackCells } from "./admin-song-table.js?v=44";
+import { byId, cell, count, requireResponse, showAdminModal, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=44";
 
 const format = new Intl.NumberFormat();
 const labeledCount = (value, noun) => `${format.format(value)} ${noun}${value === 1 ? "" : "s"}`;
@@ -17,13 +18,10 @@ const childColors = [
   "#FF8000", "#00DCE8", "#151515", "#FF87AC", "#006030",
   "#FFFFFF", "#854214", "#F000C8", "#80BFFF", "#800020",
 ];
-const playlistNames = new Intl.Collator("en", { sensitivity: "base" });
 
 export function resolvedMembership({ direct_children, tracks }) {
   const direct = { label: "Direct membership", color: directColor, count: 0, order: 0 };
-  const children = direct_children.map(({ playlist }) => playlist).sort((a, b) =>
-    playlistNames.compare(a.name, b.name)
-    || (a.playlist_id > b.playlist_id) - (a.playlist_id < b.playlist_id));
+  const children = direct_children.map(({ playlist }) => playlist).sort(comparePlaylistNames);
   const childEntries = new Map(children.map(({ playlist_id, name }, index) => [
     playlist_id, { label: name, color: childColors[index % childColors.length], count: 0, order: index + 1 },
   ]));

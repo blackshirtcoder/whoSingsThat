@@ -91,3 +91,18 @@ test("palette cycles without collapsing contributing children or using reserved 
   assert(legend.slice(1).every(({ count }) => count === 1));
   assert.deepEqual(resolvedMembership({ direct_children: [], tracks: [] }).legend, [legend[0]]);
 });
+
+test("natural child order determines the palette and remaps rows when composition changes", () => {
+  const children = [child("ten", "Café 10"), child("a", "Cafe\u0301 02"), child("A", "CAFE 2")];
+  const resolve = (direct_children, ...ids) =>
+    resolvedMembership({ direct_children, tracks: [membership(1, true, ...ids)] });
+  const original = resolve(children, "ten", "a", "A");
+  assert.deepEqual(original.legend.map(({ label, color }) => [label, color]), [
+    ["Direct membership", "#808080"], ["CAFE 2", "#F00000"],
+    ["Cafe\u0301 02", "#0055FF"], ["Café 10", "#00B000"],
+  ]);
+  assert.deepEqual(original.byTrack.get(1), original.legend);
+  const edited = resolve(children.slice(0, 2), "ten");
+  assert.deepEqual(edited.byTrack.get(1), [edited.legend[0], edited.legend[2]]);
+  assert.equal(edited.byTrack.get(1)[1].color, "#0055FF");
+});

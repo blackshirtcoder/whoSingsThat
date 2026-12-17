@@ -265,3 +265,14 @@ test("song sorting treats embedded 2 and 02 as equal and preserves display text"
   assert.deepEqual(trackIds(sortSongs(songs, "title", -1)), [1, id - 1n, id, 2, 3]);
   assert.deepEqual(trackIds(sortSongs(songs, "duration_seconds")), [id - 1n, id, 2, 1, 3]);
 });
+
+test("directory selectors keep the root and each exact hierarchy together in natural sibling order", () => {
+  const paths = [
+    "Café 10/A/song.mp3", "Café 2/Set 10/song.mp3", "Cafe\u0301 02/Z/song.mp3",
+    "CAFE 2/A/song.mp3", "Café 2/Set 2/song.mp3", "root.mp3",
+  ];
+  assert.deepEqual(songDirectories(paths.map((relative_path) => ({ relative_path }))), [
+    ".", "CAFE 2", "CAFE 2/A", "Cafe\u0301 02", "Cafe\u0301 02/Z",
+    "Café 2", "Café 2/Set 2", "Café 2/Set 10", "Café 10", "Café 10/A",
+  ]);
+});

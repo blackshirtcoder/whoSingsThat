@@ -1,10 +1,11 @@
-import { showMessage } from "./admin-messages.js?v=42";
-import { bindPreviewAction } from "./admin-preview.js?v=42";
-import { alphabetical, SongSelection, sortSongs } from "./admin-song-query.js?v=42";
+import { compareNames } from "./presentation-order.js?v=44";
+import { showMessage } from "./admin-messages.js?v=44";
+import { bindPreviewAction } from "./admin-preview.js?v=44";
+import { SongSelection, sortSongs } from "./admin-song-query.js?v=44";
 import {
   bindMultiSelection, byId, cell, compositionRequest, playlistPath, readCompositionResolution,
   readPlaylists, requireResponse, songColumns, sortableHeadings, updateSortHeadings, validateEditState,
-} from "./admin-ui.js?v=42";
+} from "./admin-ui.js?v=44";
 
 const format = new Intl.NumberFormat();
 export const sourceItemCount = (n, label) => `${format.format(n)} ${label}${n === 1 ? "" : "s"}`;
@@ -17,11 +18,7 @@ export function playlistSourceRows(playlists, catalog, saved, field, direction) 
     return { key: playlistKey(id), id, type: "playlist", name: entry?.playlist.name,
       corrupt: entry?.integrity_status === "playlist_integrity_error" };
   });
-  children.sort((a, b) => {
-    if (a.name == null && b.name != null) return 1;
-    if (a.name != null && b.name == null) return -1;
-    return alphabetical.compare(a.name ?? "", b.name ?? "") || (a.id < b.id ? -1 : a.id === b.id ? 0 : 1);
-  });
+  children.sort((a, b) => compareNames(a.name, b.name, a.id, b.id));
   const tracks = (saved?.direct_track_ids ?? []).map((id) => catalog.get(id) ?? { track_id: id });
   return [...children, ...sortSongs(tracks, field, direction).map(({ track_id: id }) => ({
     key: songKey(id), id, type: "song",

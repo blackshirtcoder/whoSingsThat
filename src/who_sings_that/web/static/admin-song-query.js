@@ -1,3 +1,4 @@
+import { compareExact as compare, compareNames, naturalTextOrder as naturalSongOrder } from "./presentation-order.js?v=44";
 // A quoted phrase accepts only escaped quotes and escaped backslashes.
 function readPhrase(expression, start) {
   let value = "";
@@ -111,7 +112,6 @@ export function compileSongExpression(expression) {
   };
 }
 
-const compare = (left, right) => left < right ? -1 : left > right ? 1 : 0;
 const directoryParts = (path) => path.split("/").slice(0, -1);
 
 export function songDirectories(tracks) {
@@ -123,7 +123,15 @@ export function songDirectories(tracks) {
       directories.add(parts.slice(0, depth).join("/"));
     }
   }
-  return [...directories].sort((a, b) => compare(a.toLowerCase(), b.toLowerCase()) || compare(a, b));
+  const entries = [...directories].map((path) => path === "." ? [] : path.split("/"));
+  entries.sort((a, b) => {
+    for (let index = 0; index < Math.min(a.length, b.length); index += 1) {
+      const order = compareNames(a[index], b[index], a[index], b[index]);
+      if (order) return order;
+    }
+    return a.length - b.length;
+  });
+  return entries.map((parts) => parts.join("/") || ".");
 }
 
 export function songDirectoryFilter(directory) {
@@ -175,9 +183,7 @@ export function matchingSongs(tracks, searchText, { artist, title, directory, me
   });
 }
 
-export const alphabetical = new Intl.Collator("en-US", { sensitivity: "base" });
-
-export const naturalSongOrder = new Intl.Collator("en-US", { sensitivity: "base", numeric: true });
+export { naturalSongOrder };
 
 export function sortSongs(tracks, field = "artist", direction = 1) {
   const columns = [field, ...["artist", "title"].filter((key) => key !== field)];

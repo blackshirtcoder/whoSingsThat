@@ -1,10 +1,11 @@
-import { copyable, fact } from "./admin-catalog.js?v=42";
-import { showMessage } from "./admin-messages.js?v=42";
-import { bindPreviewAction } from "./admin-preview.js?v=42";
-import { groupedFingerprint, numberedConflictRecords } from "./admin-problem-details.js?v=42";
-import { naturalSongOrder, prepareSongSearch } from "./admin-song-query.js?v=42";
-import { installSongTable, trackCells } from "./admin-song-table.js?v=42";
-import { byId, cell, compositionRequest, count, requireResponse, showAdminModal, validCatalogTrack } from "./admin-ui.js?v=42";
+import { comparePlaylistNames } from "./presentation-order.js?v=44";
+import { copyable, fact } from "./admin-catalog.js?v=44";
+import { showMessage } from "./admin-messages.js?v=44";
+import { bindPreviewAction } from "./admin-preview.js?v=44";
+import { groupedFingerprint, numberedConflictRecords } from "./admin-problem-details.js?v=44";
+import { naturalSongOrder, prepareSongSearch, sortSongs } from "./admin-song-query.js?v=44";
+import { installSongTable, trackCells } from "./admin-song-table.js?v=44";
+import { byId, cell, compositionRequest, count, requireResponse, showAdminModal, validCatalogTrack } from "./admin-ui.js?v=44";
 
 const actions = {
   delete: ["Delete Catalog Records", "Delete Songs", "Deleting…"],
@@ -15,7 +16,6 @@ const actions = {
 const explanation = "No physical MP3 files will be modified.";
 const recatalog = "A later reconciliation may catalog files that remain in the music collection again. Previous playlist memberships will not be restored.";
 const labelSong = (track) => [track.artist, track.title].filter(Boolean).join(" / ") || track.relative_path;
-const byName = (a, b) => naturalSongOrder.compare(a.name, b.name);
 const membershipCount = (playlists, trackId) => playlists.filter((playlist) => playlist.track_ids.includes(String(trackId))).length;
 const literalExpression = (text) => text?.trim() ? `"${text.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"` : "";
 
@@ -82,7 +82,7 @@ function affectedPlaylists(parent, playlists, describe) {
   const panel = section(parent, "Affected Playlists");
   if (playlists.length) {
     scrollTable(panel, ["Playlist", "Direct Membership Impact"],
-      playlists.toSorted(byName).map((playlist) => [playlist.name, describe(playlist)]));
+      playlists.toSorted(comparePlaylistNames).map((playlist) => [playlist.name, describe(playlist)]));
   } else paragraph(panel, "No direct playlist memberships are affected.");
 }
 
@@ -115,7 +115,7 @@ function previewSource(problem, observation) {
 
 function renderDelete(content, { tracks, playlists }) {
   paragraph(content, `${tracks.length} ${tracks.length === 1 ? "song" : "songs"} selected.`);
-  const selected = tracks.toSorted((a, b) => naturalSongOrder.compare(labelSong(a), labelSong(b)));
+  const selected = sortSongs(tracks);
   scrollTable(section(content, "Affected Songs"), ["Artist", "Title"],
     selected.map((track) => [track.artist || "—", track.title || track.relative_path]));
   affectedPlaylists(content, playlists, ({ track_ids }) =>

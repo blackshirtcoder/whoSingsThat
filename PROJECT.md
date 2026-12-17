@@ -4032,8 +4032,10 @@ intended primary order.
 Before v1.0.0, audit existing administrative and player-facing lists and
 tables for this standard. Increment A2a applies it to the Playlist editor
 song grids and adds interactive sorting on all five main Playlists columns.
-The Songmaster Controls playlist selector and other lists remain in the
-scope of Assignment A.
+Increment A2b applies the order to the Songmaster Controls and Audio Test
+playlist selectors, the voluntary transfer chooser, playlist browsing,
+membership legends, directory selectors, and the audited confirmation and
+inspection lists.
 
 Operational messages use the shared `admin-messages.js` renderer and
 `admin.css` styles. Each begins with a bold uppercase severity and a colon.
@@ -4138,8 +4140,7 @@ sort indicator. Missing metadata, disabled tracks, and problematic tracks
 remain available, with stored problem information shown when present.
 The original single-song addition control is superseded by the Source
 Songs actions in Section 60.12. The Destination shows direct songs and
-**Included playlists** separately. Included playlists use the management table's normalized
-alphabetical name order and stable ID tie-breaker. Missing display records
+**Included playlists** separately. Included playlists use natural name order and an exact ID tie-breaker. Missing display records
 retain their original IDs in labeled placeholder rows, with unavailable
 playlist records following named playlists in ID order. Child playlists
 remain live references.
@@ -5028,7 +5029,7 @@ diameter including a 1-pixel dark border, with a 4-pixel gap. CSS custom
 properties control diameter and gap. The column targets 15% of the table
 width, bounded by 6.5rem and 12rem. Dots center vertically and wrap into
 additional lines as needed. The gray direct dot (#808080) comes first.
-Child entries follow English alphabetical name order, ignoring case and
+Decision 115 gives child entries natural name order, ignoring case and
 accents, with exact playlist ID as the tie-breaker. The centralized child
 palette cycles in this order.
 
@@ -9196,6 +9197,9 @@ archived history. Complete automated functional verification and owner review
 of visual presentation and real-device use before approving and releasing
 v1.0.0.
 
+Investigate the disabled QR code button observed during A2b owner visual
+acceptance as a deferred production-readiness item.
+
 #### Deferred beyond v1.0.0
 
 - Playlist merging (Section 61.17).
@@ -9250,7 +9254,8 @@ For alternate column sorts, use original deck position ascending as the
 tie-breaker. This preserves historical order within ties. Empty archived
 Artist and Title values are missing and sort last in either direction.
 
-Implementation of Decisions 115–117 is reserved for subsequent increments.
+Decisions 115 and 116 are implemented, owner-accepted, and closed with
+Increment A2b. Decision 117 is scheduled for Increment A2c.
 
 ### Assignment A, Increment A2a
 
@@ -9334,3 +9339,165 @@ Administration and Catalog suites both exited successfully on Firefox
 verification. Both runs used their existing layout assertions. The
 Administration run emitted the known Playwright `Target closed`
 teardown warning and passed its assertions. `git diff --check` passed.
+
+### Assignment A, Increment A2b
+
+Administrative assets are v43, production assets are v27, and the Audio
+Test entry point is v1. The affected views share a case- and accent-insensitive
+natural comparator. Equivalent numeric runs, such as 2 and 02, use exact ID
+order. The playlist selectors order available and unavailable entries
+within their existing groups. Songmaster Controls still fetches a fresh
+listing on reopen and keeps a selected playlist checked when search hides it.
+The transfer chooser sorts connected recipients by displayed name and retains
+the exact selection while eligible. The existing transfer and automatic
+recovery rules continue to govern authority.
+
+Source playlist folders precede song rows. Source folders and Destination
+Included Playlists use natural name order, with unavailable names last.
+Directory selectors preserve both special options and keep each exact
+directory's descendants together. The playlist-deletion and catalog-mutation
+impact tables and saved-state inspection lists order their displayed
+playlists naturally. Delete Songs and saved composition inspection use the
+shared song ordering. The legend keeps the gray direct-membership entry
+first, assigns the child palette in natural name order, and shares that
+palette with the rows for the current composition. Filtering and sorting
+songs preserve the palette. The browser computes it again when viewing a
+changed composition.
+
+A2c retains relocation and conflict candidate refinements and Decision 117.
+
+#### Verification
+
+The full suite passed 1,185 Python tests in 233.36 seconds. The focused
+asset, engine, and Songmaster recovery rerun passed 114 tests. All 127
+JavaScript tests passed across 18 files. Coverage includes 2, 02, and 10,
+composed and decomposed accents, case equivalence, exact identity ties,
+folder grouping, and special directory entries.
+
+All completed browser runs used Firefox 155.0 and Playwright 1.56.0.
+The focused A2b run verified identity retention through filtering and
+eligibility changes, rediscovery on reopen, Audio Test group ordering,
+editor browsing, and color synchronization after sorting, filtering, and
+a composition edit. The A2a sorting, Administration, Catalog Songs,
+Catalog Mutations, Portable Playlists, Production UI, and live lifecycle
+suites passed. The Production UI regression now checks sorted discovery
+and finds the updated count by selected playlist identity. The lifecycle
+run covered gameplay, voluntary transfer, automatic Songmaster recovery,
+and reconnect behavior. Administration reported the known Playwright
+`Target closed` warning during teardown and completed its assertions.
+Ruff, Python compilation, JavaScript syntax, and Git whitespace checks
+passed. The development database and both backup checksums matched their
+starting values.
+
+#### Owner presentation acceptance
+
+Use the isolated fixture at `/tmp/wst-a2b.3Q4AwS`. It contains four synthetic
+MP3 files and two intentionally unavailable playlists. Start the server
+from the repository root:
+
+```bash
+fixture=/tmp/wst-a2b.3Q4AwS
+WST_DATABASE_PATH="$fixture/catalog.sqlite3" WST_MUSIC_ROOT="$fixture/music" \
+  WST_HOST=127.0.0.1 WST_PORT=8766 .venv/bin/python -m who_sings_that.web
+```
+
+- At **http://127.0.0.1:8766/** create a lobby and open **Controls**.
+  Review the playlist labels, counts, selected-row highlight, and warning.
+- Join the lobby from separate browser profiles as **Cafe Player 2** and
+  **Café Player 10**. Open **New Songmaster** in the host's **Game
+  Administration** section. Review readability and keyboard navigation.
+  The screenshot shows the native chooser with a recipient selected.
+- At **http://127.0.0.1:8766/admin** edit **Rehearsal Mix**. Switch Source
+  to **Playlists** and open **Rehearsal Mix** there. Review the breadcrumb,
+  folder and song grouping, and the adjacent **Included playlists** list.
+  Open **View Resolved Songs** to compare the legend with the row dots.
+- Concentrate on presentation and ergonomics. The automated checks cover
+  ordering, filtering, selection, eligibility, and color synchronization.
+
+The screenshots are in `/tmp/wst-a2b.3Q4AwS/screenshots/`:
+
+- `01-songmaster-playlists.png`
+- `02-transfer-songmaster.png`
+- `03-playlist-editor-browsing.png`
+- `04-membership-legend.png`
+
+To regenerate the fixture and browser captures:
+
+```bash
+fixture=$(mktemp -d /tmp/wst-a2b.XXXXXX)
+.venv/bin/python tests/browser/run_presentation_sort_regressions.py "$fixture" --seed
+python3 tests/browser/run_presentation_sort_regressions.py "$fixture" \
+  --firefox "$HOME/.cache/ms-playwright/firefox-1543/firefox/firefox"
+```
+
+The seed uses FFmpeg. The browser command uses a Python environment with
+Playwright and a compatible Firefox 155 or newer executable. It writes
+screenshots next to the seed and runs the application against a temporary
+copy of the fixture.
+
+After review, stop the server with Ctrl+C. With `fixture` set to the launched
+directory, remove the disposable fixture and its screenshots:
+
+```bash
+if [[ "${fixture:-}" =~ ^/tmp/wst-a2b\.[A-Za-z0-9]{6}$ ]] &&
+   [[ -f "$fixture/.wst-a2b-fixture" ]]; then
+  rm -r -- "$fixture"
+fi
+```
+
+#### A2b owner acceptance and closeout
+
+The owner accepted the natural ordering of the Songmaster Controls
+playlist selector, Transfer Songmaster chooser, main Playlists table, and
+membership legend with synchronized row indicators. The owner completed
+visual acceptance of administrative assets v44 in Firefox 161 at normal
+half-screen browser width and fullscreen. The Playlist column fits the
+fixed integrity error message without unnecessary trailing space and
+maintains its compact width as the browser expands.
+
+Assignment A2b and Decisions 115–116 are complete and closed. No A2b
+defects remain. The disabled QR code button remains a deferred
+production-readiness investigation. A2c retains the relocation candidate
+comparator corrections, conflict candidate ordering refinements, and
+Round Details changes in Decision 117.
+
+The table inherited automatic column sizing and a 9rem numeric width hint
+from the original administrative listing in `34ff964`. A2a introduced
+sortable heading buttons. A2b carried forward the existing table CSS.
+Running the v42 frontend at `8442e29` on a disposable copy of the owner
+fixture at 1,200 px reproduced the imbalance. Playlist measured 410 px
+and Description 195 px, or 36% and 17% of the table. The v44 comparison
+measured 238 px and 379 px.
+
+In v44 the Playlist column follows the actual name or rendered integrity
+message, whichever is wider. Long names wrap at a 16rem content limit.
+Description takes the remaining width and wraps long text and unbroken
+words. The right-aligned count columns fit their headings and values.
+The cell renders only the existing fixed **ERROR: Integrity error**
+message for an affected row. Its width comes from the rendered message.
+The sortable controls, sort state, and selection behavior were preserved.
+
+Focused verification used Firefox 155.0 and Playwright 1.56.0. The listing
+runner passed at 1,200 and 1,920 px with short and long names, short and
+long descriptions, and healthy and integrity-error rows. It verified
+wrapping, right alignment, and that resizing gave the extra 720 px to
+Description. The existing all-column sorting, keyboard, Shift-selection,
+refresh, and editor-return checks passed. The portable playlist browser
+suite and 56 focused Python tests passed. All 127 JavaScript tests passed.
+Ruff and Git whitespace checks passed. The owner fixture database,
+development database, and both backup checksums matched their originals.
+
+The v42 and v44 comparison on a copy of the owner fixture is in
+`/tmp/wst-v44.bkBQcG/v42-before-1200.png` and
+`/tmp/wst-v44.bkBQcG/v44-after-1200.png`. The remaining captures use
+a separate synthetic catalog. Review the column balance and the longest
+row at both desktop widths:
+
+- `/tmp/wst-v44.bkBQcG/v44-1200-short-healthy.png`
+- `/tmp/wst-v44.bkBQcG/v44-1200-short-integrity.png`
+- `/tmp/wst-v44.bkBQcG/v44-1200-long-healthy.png`
+- `/tmp/wst-v44.bkBQcG/v44-1200-long-integrity.png`
+- `/tmp/wst-v44.bkBQcG/v44-1920-short-healthy.png`
+- `/tmp/wst-v44.bkBQcG/v44-1920-short-integrity.png`
+- `/tmp/wst-v44.bkBQcG/v44-1920-long-healthy.png`
+- `/tmp/wst-v44.bkBQcG/v44-1920-long-integrity.png`

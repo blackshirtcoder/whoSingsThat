@@ -1,21 +1,22 @@
-import { adminRequest } from "./admin-api.js?v=42";
-import { installCatalogProblems } from "./admin-catalog-problems.js?v=42";
-import { installCatalog, installDetails } from "./admin-catalog.js?v=42";
-import { installGameHistory } from "./admin-history.js?v=42";
-import { installPlaybackScoring } from "./admin-playback-scoring.js?v=42";
-import { installMaintenance } from "./admin-maintenance.js?v=42";
-import { installMutations } from "./admin-mutations.js?v=42";
-import { installPortablePlaylists } from "./admin-portable-playlists.js?v=42";
-import { sortPlaylists } from "./admin-playlist-order.js?v=42";
-import { SongSelection } from "./admin-song-query.js?v=42";
-import { showMessage } from "./admin-messages.js?v=42";
+import { comparePlaylistNames } from "./presentation-order.js?v=44";
+import { adminRequest } from "./admin-api.js?v=44";
+import { installCatalogProblems } from "./admin-catalog-problems.js?v=44";
+import { installCatalog, installDetails } from "./admin-catalog.js?v=44";
+import { installGameHistory } from "./admin-history.js?v=44";
+import { installPlaybackScoring } from "./admin-playback-scoring.js?v=44";
+import { installMaintenance } from "./admin-maintenance.js?v=44";
+import { installMutations } from "./admin-mutations.js?v=44";
+import { installPortablePlaylists } from "./admin-portable-playlists.js?v=44";
+import { sortPlaylists } from "./admin-playlist-order.js?v=44";
+import { SongSelection } from "./admin-song-query.js?v=44";
+import { showMessage } from "./admin-messages.js?v=44";
 
-import { installResolvedViewer } from "./admin-resolved.js?v=42";
-import { installPlaylistEditor } from "./admin-editor.js?v=42";
+import { installResolvedViewer } from "./admin-resolved.js?v=44";
+import { installPlaylistEditor } from "./admin-editor.js?v=44";
 import {
   bindMultiSelection, byId, cell, count, playlistPath, readCompositionResolution, readPlaylists, requireResponse,
   showAdminModal, sortableHeadings, updateSortHeadings, validPlaylist,
-} from "./admin-ui.js?v=42";
+} from "./admin-ui.js?v=44";
 
 const listing = byId("listing");
 const playlistCount = byId("playlist-count");
@@ -74,7 +75,11 @@ function renderListing(savedId = null) {
     row.dataset.playlistId = row.selectionId = playlist.playlist_id;
     row.tabIndex = playlist.playlist_id === tabStopId ? 0 : -1;
     row.setAttribute("aria-selected", String(selection.selected.has(playlist.playlist_id)));
-    const title = cell(row, playlist.name, { heading: true });
+    const title = cell(row, "", { heading: true });
+    const name = document.createElement("span");
+    name.className = "playlist-name";
+    name.textContent = playlist.name;
+    title.append(name);
     if (integrity !== "ok") {
       const warning = document.createElement("span");
       warning.className = "admin-message integrity";
@@ -199,7 +204,7 @@ function showImpact(workflow, impact) {
     ));
   const body = byId("affected-rows");
   const fragment = document.createDocumentFragment();
-  for (const ancestor of impact.affected_playlists) {
+  for (const ancestor of [...impact.affected_playlists].sort(comparePlaylistNames)) {
     const row = document.createElement("tr");
     cell(row, ancestor.name, { heading: true });
     cell(row, ancestor.directly_references_target ? "Direct" : "Indirect");

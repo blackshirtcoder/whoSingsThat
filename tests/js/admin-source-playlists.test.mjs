@@ -122,3 +122,17 @@ test("source cycle copy uses structured identities, with separate indirect diagn
   });
   assert.equal(sourceCycleMessage({ code: "playlist_integrity_error" }, "root", 1, names), null);
 });
+
+test("playlist folders sort by natural name and exact ID before missing folders and songs", () => {
+  const entries = new Map([
+    ["last", { playlist: { name: "Café 10" } }],
+    ["a", { playlist: { name: "Cafe\u0301 02" } }],
+    ["A", { playlist: { name: "CAFE 2" } }],
+  ]);
+  const composition = {
+    direct_child_playlist_ids: ["missing", "last", "a", "A"],
+    direct_track_ids: [1],
+  };
+  assert.deepEqual(playlistSourceRows(entries, new Map(), composition, "title", -1).map(({ key }) => key),
+    ["playlist:A", "playlist:a", "playlist:last", "playlist:missing", "song:1"]);
+});

@@ -3,6 +3,7 @@
 import runpy
 import socket
 from argparse import ArgumentParser
+from importlib.metadata import version
 from pathlib import Path
 from sqlite3 import connect
 
@@ -219,7 +220,9 @@ def exercise(page: Page, url: str, root: Path) -> None:
     )
     button(page, "Save").click()
     expect(page.locator("#feedback")).to_contain_text("Saved")
-    expect(mix.locator("xpath=..")).to_contain_text("Bring the printed arrangement.")
+    expect(
+        rows.filter(has=page.get_by_role("rowheader", name="Mix 2", exact=True))
+    ).to_contain_text("Bring the printed arrangement.")
     retained()
     button(page, "View Resolved Songs").click()
     song_grid("#resolved-songs")
@@ -229,12 +232,115 @@ def exercise(page: Page, url: str, root: Path) -> None:
     assert not errors, errors
 
 
+def exercise_listing_layout(page: Page, url: str, root: Path) -> None:
+    listing = page.locator("#listing")
+    headers = listing.get_by_role("columnheader")
+    long_name = "W" * 32
+    long_description = DESCRIPTION + " " + "UnbrokenText" * 28
+
+    def widths():
+        return headers.evaluate_all(
+            "(cells) => cells.map(cell => cell.getBoundingClientRect().width)"
+        )
+
+    def listing_variant(names, integrity):
+        def variant(route):
+            response = route.fetch()
+            payload = response.json()
+            if integrity == "healthy":
+                payload["playlists"] = [
+                    entry
+                    for entry in payload["playlists"]
+                    if entry["integrity_status"] == "ok"
+                ]
+            for entry in payload["playlists"]:
+                playlist = entry["playlist"]
+                if playlist["name"] == "Empty Set":
+                    playlist["description"] = "One-line note."
+                if names == "long" and playlist["name"] == "Mix 10":
+                    playlist["name"] = long_name
+                    playlist["description"] = long_description
+            route.fulfill(response=response, json=payload)
+
+        return variant
+
+    by_viewport = {}
+    for width in (1200, 1920):
+        page.set_viewport_size({"width": width, "height": 1120})
+        measurements = {}
+        for names in ("short", "long"):
+            for integrity in ("healthy", "integrity"):
+                variant = listing_variant(names, integrity)
+
+                endpoint = "**/api/admin/playlists"
+                page.route(endpoint, variant)
+                page.goto(f"{url}admin")
+                expect(listing.locator("tbody tr")).to_have_count(
+                    4 if integrity == "healthy" else 6
+                )
+                errors = listing.locator("tbody th .admin-message")
+                expect(errors).to_have_text(
+                    [] if integrity == "healthy" else ["ERROR: Integrity error"] * 2
+                )
+                page.unroute(endpoint, variant)
+                sizes = measurements[names, integrity] = widths()
+                assert sizes[1] > max(sizes[0], *sizes[2:]), sizes
+                expect(
+                    listing.get_by_text("One-line note.", exact=True)
+                ).to_be_visible()
+                for column in range(3, 6):
+                    expect(
+                        listing.locator(f"thead th:nth-child({column})")
+                    ).to_have_css("text-align", "right")
+                    expect(
+                        listing.locator(f"tbody tr:first-child td:nth-child({column})")
+                    ).to_have_css("text-align", "right")
+                assert listing.evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
+                if integrity == "integrity":
+                    assert errors.evaluate_all(
+                        "(nodes) => nodes.every(node => node.scrollWidth <= node.clientWidth)"
+                    )
+                if names == "long":
+                    row = listing.locator("tbody tr").filter(
+                        has=page.locator(".playlist-name", has_text=long_name)
+                    )
+                    expect(row).to_have_count(1)
+                    for content in (
+                        row.locator(".playlist-name"),
+                        row.locator("td").first,
+                    ):
+                        assert content.evaluate("""el => {
+                            const text = document.createRange();
+                            text.selectNodeContents(el);
+                            return text.getClientRects().length > 1 && el.scrollWidth <= el.clientWidth;
+                        }""")
+                page.screenshot(path=root / f"v44-{width}-{names}-{integrity}.png")
+                print(
+                    f"{width}px {names}/{integrity}: {[round(size) for size in sizes]}",
+                    flush=True,
+                )
+        assert (
+            measurements["short", "integrity"][0] > measurements["short", "healthy"][0]
+        )
+        assert (
+            measurements["long", "healthy"][0] > measurements["short", "integrity"][0]
+        )
+        by_viewport[width] = measurements
+    for variant, ordinary in by_viewport[1200].items():
+        wide = by_viewport[1920][variant]
+        assert abs(wide[0] - ordinary[0]) < 1, (ordinary, wide)
+        assert all(abs(a - b) < 1 for a, b in zip(ordinary[2:], wide[2:], strict=True))
+        assert wide[1] - ordinary[1] > 650, (ordinary, wide)
+
+
 def main() -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument(
         "output", type=Path, help="fresh, empty directory for fixture and screenshots"
     )
-    root = parser.parse_args().output.resolve()
+    parser.add_argument("--firefox", type=Path, help="Firefox executable override")
+    args = parser.parse_args()
+    root = args.output.resolve()
     if not root.is_dir() or any(root.iterdir()):
         parser.error("provide a fresh, empty directory")
     seed(root)
@@ -242,14 +348,19 @@ def main() -> None:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     with server(root, port) as url, sync_playwright() as playwright:
-        browser = playwright.firefox.launch()
+        browser = playwright.firefox.launch(executable_path=args.firefox)
         try:
+            print(
+                f"Firefox {browser.version}, Playwright {version('playwright')}",
+                flush=True,
+            )
             exercise(
                 browser.new_page(viewport={"width": 1440, "height": 900}), url, root
             )
+            exercise_listing_layout(browser.new_page(), url, root)
         finally:
             browser.close()
-    print("Firefox A2a playlist sorting regressions passed.")
+    print("Firefox playlist sorting and layout regressions passed.")
 
 
 if __name__ == "__main__":

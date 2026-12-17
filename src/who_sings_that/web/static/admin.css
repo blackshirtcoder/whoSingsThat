@@ -141,7 +141,17 @@ th, td { padding: .55rem .75rem; text-align: left; }
 thead { background: var(--raised); }
 tbody th, tbody td { border-top: 1px solid var(--border); }
 .number { text-align: right; font-variant-numeric: tabular-nums; }
-.playlist-table .number { width: 9rem; }
+.playlist-table :is(th:first-child, .number) { width: 1%; }
+.playlist-table .number { white-space: nowrap; }
+.playlist-table .playlist-name {
+  display: block;
+  width: max-content;
+  max-width: 16rem;
+}
+.playlist-table .integrity {
+  width: max-content;
+  white-space: nowrap;
+}
 .selectable-table tbody tr { cursor: pointer; }
 .selectable-table tbody tr:hover { background: var(--row-hover); }
 .selectable-table tbody tr[aria-selected="true"] { background: var(--selected); }

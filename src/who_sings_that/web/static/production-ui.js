@@ -1,9 +1,10 @@
-import { AudioCommandRouter } from "./audio-protocol.js?v=26";
-import { BrowserAudioPlayer } from "./audio-player.js?v=26";
-import { MusicOutputWorkflow } from "./music-output.js?v=26";
-import { NotificationSoundManager } from "./notification-sounds.js?v=26";
-import { drawScoringGraph, LiveScoring } from "./scoring-graph.js?v=26";
-import { CommandError, WstSocketClient } from "./socket-client.js?v=26";
+import { compareNames, comparePlaylistNames } from "./presentation-order.js?v=27";
+import { AudioCommandRouter } from "./audio-protocol.js?v=27";
+import { BrowserAudioPlayer } from "./audio-player.js?v=27";
+import { MusicOutputWorkflow } from "./music-output.js?v=27";
+import { NotificationSoundManager } from "./notification-sounds.js?v=27";
+import { drawScoringGraph, LiveScoring } from "./scoring-graph.js?v=27";
+import { CommandError, WstSocketClient } from "./socket-client.js?v=27";
 
 const ACTION_SOUNDS = Object.freeze({
   connect: "connected",
@@ -1215,7 +1216,8 @@ export class ProductionApp {
     this.elements.discardGame.disabled = this.pendingCommand !== null;
     this.elements.transferControls.hidden = !model.canTransfer;
     const currentValue = this.elements.transferRecipient.value;
-    const targets = model.participants.filter((participant) => participant.connected && !participant.isSelf);
+    const targets = model.participants.filter((participant) => participant.connected && !participant.isSelf)
+      .sort((a, b) => compareNames(a.displayName, b.displayName, a.publicParticipantId, b.publicParticipantId));
     const options = [optionElement(this.document, "", targets.length ? "Choose a Connected Player" : "No Connected Player Available")];
     options.push(...targets.map((participant) => optionElement(this.document, participant.publicParticipantId, participant.displayName)));
     this.elements.transferRecipient.replaceChildren(...options);
@@ -1260,9 +1262,10 @@ export class ProductionApp {
       if (this.playlistDiscovery !== request) return;
       const catalog = payload.playlists.filter((playlist) => (
         typeof playlist?.playlist_id === "string" && typeof playlist?.name === "string"
-      ));
+      )).sort(comparePlaylistNames);
       const unavailable = (payload.unavailable_playlists ?? [])
-        .filter((playlist) => typeof playlist?.name === "string").map((playlist) => playlist.name);
+        .filter((playlist) => typeof playlist?.name === "string")
+        .sort(comparePlaylistNames).map((playlist) => playlist.name);
       this.playlistCatalog = catalog;
       request.unavailable = unavailable;
       request.status = "loaded";

@@ -1,12 +1,14 @@
-import { DraftResolution, PlaylistDraft } from "./admin-draft.js?v=42";
-import { installSourcePlaylists, sourceCycleMessage, sourceItemCount } from "./admin-source-playlists.js?v=42";
-import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=42";
-import { installSongTable, trackCells } from "./admin-song-table.js?v=42";
-import { showMessage } from "./admin-messages.js?v=42";
+import { compareNames } from "./presentation-order.js?v=44";
+import { sortPlaylists } from "./admin-playlist-order.js?v=44";
+import { DraftResolution, PlaylistDraft } from "./admin-draft.js?v=44";
+import { installSourcePlaylists, sourceCycleMessage, sourceItemCount } from "./admin-source-playlists.js?v=44";
+import { prepareSongSearch, songDirectories, sortSongs } from "./admin-song-query.js?v=44";
+import { installSongTable, trackCells } from "./admin-song-table.js?v=44";
+import { showMessage } from "./admin-messages.js?v=44";
 import {
   bindRowSelection, byId, cell, childId, compositionRequest, playlistPath, readCompositionResolution,
   readPlaylists, requireResponse, showAdminModal, validCatalogTrack, validateEditState,
-} from "./admin-ui.js?v=42";
+} from "./admin-ui.js?v=44";
 
 const format = new Intl.NumberFormat();
 
@@ -101,13 +103,20 @@ function summaryLine(container, text) {
   container.append(line);
 }
 
+function orderedChildIds(ids, playlists) {
+  return [...ids].sort((a, b) => compareNames(
+    playlists.get(a)?.playlist.name, playlists.get(b)?.playlist.name, a, b,
+  ));
+}
+
 function showSavedComposition(container, state, workflow) {
   container.replaceChildren();
   summaryLine(container, `Saved playlist: ${state.playlist.name}`);
   summaryLine(container, `Description: ${state.playlist.description || "—"}`);
   for (const [label, ids, describe] of [
-    ["Direct playlists", state.direct_child_playlist_ids, (id) => workflow.playlists.get(id)?.playlist.name ?? id],
-    ["Direct songs", state.direct_track_ids, (id) => {
+    ["Direct playlists", orderedChildIds(state.direct_child_playlist_ids, workflow.playlists), (id) => workflow.playlists.get(id)?.playlist.name ?? id],
+    ["Direct songs", sortSongs(state.direct_track_ids.map((id) =>
+      workflow.catalog.get(id) ?? { track_id: id })).map(({ track_id }) => track_id), (id) => {
       const track = workflow.catalog.get(id);
       return track ? [track.artist, track.title || track.relative_path].filter(Boolean).join(" — ") : `Track ID ${id}`;
     }],
@@ -287,11 +296,7 @@ export function installPlaylistEditor(onReturn, resolvedViewer) {
   }
 
   function renderChildren(childIds, playlists, reset = false) {
-    const included = new Set(childIds);
-    // Keep the listing's established normalized name order and ID tie-breaker.
-    const named = [...playlists.keys()].filter((id) => included.has(id));
-    const missing = childIds.filter((id) => !playlists.has(id)).sort();
-    children.render([...named, ...missing], playlists, reset);
+    children.render(orderedChildIds(childIds, playlists), playlists, reset);
   }
 
   function renderDestination(workflow) {
@@ -569,7 +574,7 @@ export function installPlaylistEditor(onReturn, resolvedViewer) {
         summaryLine(result, saved.size ? "Currently saved playlists" : "No playlists are currently saved.");
         if (saved.size) {
           const list = document.createElement("ul");
-          for (const { playlist, direct_track_count, direct_child_playlist_count } of saved.values()) {
+          for (const { playlist, direct_track_count, direct_child_playlist_count } of sortPlaylists(saved.values())) {
             const item = document.createElement("li");
             item.textContent = `${playlist.name} · ${direct_track_count} direct songs · ${direct_child_playlist_count} direct playlists · ID ${playlist.playlist_id}`;
             list.append(item);
