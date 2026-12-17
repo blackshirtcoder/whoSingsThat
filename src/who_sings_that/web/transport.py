@@ -93,18 +93,20 @@ class _OutboundRecord:
 
 
 class _OutboundMailbox:
-    """Bounded per-socket delivery with one coalesced state snapshot."""
+    """Bounded per-socket delivery with coalesced state and ordered closure."""
 
     def __init__(self, max_events: int = _MAX_TRANSIENT_EVENTS) -> None:
         self._max_events = max_events
         self._state: _OutboundRecord | None = None
         self._state_after_snapshot: _OutboundRecord | None = None
+        self._closed_game_states: deque[_OutboundRecord] = deque()
         self._discovery: _OutboundRecord | None = None
         self._events: deque[_OutboundRecord] = deque()
         self._controls: deque[_OutboundRecord] = deque()
         self._wake = asyncio.Event()
         self._closed = False
         self._highest_revision_by_game: dict[UUID, int] = {}
+        self._last_closed_game_id: UUID | None = None
 
     @property
     def backlog_size(self) -> int:
@@ -112,6 +114,7 @@ class _OutboundMailbox:
             (1 if self._state is not None else 0)
             + (1 if self._state_after_snapshot is not None else 0)
             + (1 if self._discovery is not None else 0)
+            + len(self._closed_game_states)
             + len(self._events)
             + len(self._controls)
         )
@@ -121,13 +124,19 @@ class _OutboundMailbox:
         message_type: str,
         update: AuthoritativeProjectionUpdate,
         recipient: CapturedRecipientProjection,
-    ) -> None:
-        if self._closed:
-            return
+    ) -> bool:
+        if self._closed or update.game_session_id == self._last_closed_game_id:
+            return True
         highest = self._highest_revision_by_game.get(update.game_session_id, 0)
         if update.revision < highest:
-            return
-        self._highest_revision_by_game[update.game_session_id] = update.revision
+            return True
+        payload = update.state_payload_for(recipient)
+        if update.invalidated:
+            message_type = "state_snapshot"
+        if message_type == "state_snapshot":
+            payload["previous_game_session_id"] = (
+                None if self._last_closed_game_id is None else str(self._last_closed_game_id)
+            )
         record = _OutboundRecord(
             game_session_id=update.game_session_id,
             playback_started_monotonic=update.playback_started_monotonic,
@@ -135,9 +144,13 @@ class _OutboundMailbox:
                 "version": PROTOCOL_VERSION,
                 "request_id": None,
                 "type": message_type,
-                "payload": update.state_payload_for(recipient),
+                "payload": payload,
             },
         )
+        if update.invalidated:
+            return self._put_closed_game_state(record, update.game_session_id)
+
+        self._highest_revision_by_game[update.game_session_id] = update.revision
         if (
             self._state is not None
             and self._state.message["type"] == "state_snapshot"
@@ -148,6 +161,30 @@ class _OutboundMailbox:
             self._state = record
             self._state_after_snapshot = None
         self._wake.set()
+        return True
+
+    def _put_closed_game_state(self, record: _OutboundRecord, game_id: UUID) -> bool:
+        # Each queued closure can have one mandatory membership snapshot ahead
+        # of it. Use the same finite backpressure policy as the event queue.
+        snapshot = self._state
+        if snapshot is not None and snapshot.message["type"] != "state_snapshot":
+            snapshot = None
+        needed = 1 if snapshot is None else 2
+        if len(self._closed_game_states) + needed > 2 * self._max_events:
+            # Delivery cannot skip this boundary and continue on the same socket.
+            self.close()
+            return False
+        if snapshot is not None:
+            self._closed_game_states.append(snapshot)
+        self._closed_game_states.append(record)
+        self._state = None
+        self._state_after_snapshot = None
+        # The FIFO published its final capture. Binding refreshes against that
+        # same capture, and no subsequent update can supersede this closure.
+        self._highest_revision_by_game.pop(game_id, None)
+        self._last_closed_game_id = game_id
+        self._wake.set()
+        return True
 
     def put_discovery(self, message: dict[str, Any]) -> None:
         if self._closed:
@@ -204,6 +241,8 @@ class _OutboundMailbox:
                 return None
             if self._controls:
                 return self._controls.popleft()
+            if self._closed_game_states:
+                return self._closed_game_states.popleft()
             if self._state is not None:
                 record = self._state
                 self._state = self._state_after_snapshot
@@ -218,6 +257,7 @@ class _OutboundMailbox:
             self._wake.clear()
             if (
                 self._controls
+                or self._closed_game_states
                 or self._state is not None
                 or self._discovery is not None
                 or self._events
@@ -229,9 +269,12 @@ class _OutboundMailbox:
         self._closed = True
         self._state = None
         self._state_after_snapshot = None
+        self._closed_game_states.clear()
         self._discovery = None
         self._events.clear()
         self._controls.clear()
+        self._highest_revision_by_game.clear()
+        self._last_closed_game_id = None
         self._wake.set()
 
 
@@ -295,7 +338,8 @@ class TransportConnections:
                 raise StaleConnectionError(
                     "membership synchronization no longer belongs to this socket"
                 )
-            session.mailbox.put_state("state_snapshot", update, recipient)
+            if not session.mailbox.put_state("state_snapshot", update, recipient):
+                _schedule_slow_client_close(session)
             session.mailbox.clear_discovery()
             if update.invalidated:
                 return
@@ -333,7 +377,9 @@ class TransportConnections:
             session = self._sessions.get(connection_id)
             if session is None or session.game_session_id != update.game_session_id:
                 continue
-            session.mailbox.put_state("state_update", update, recipient)
+            if not session.mailbox.put_state("state_update", update, recipient):
+                overloaded.append(session)
+                continue
             for notification in update.notifications:
                 if not session.mailbox.put_event(
                     update,
@@ -552,23 +598,14 @@ class WebSocketTransport:
 
         self.connections.publish_discovery(update)
         for session in self.connections.publish(update):
-            if session.overload_task is None or session.overload_task.done():
-                session.overload_task = asyncio.create_task(
-                    _close_socket(session.websocket, _SLOW_CLIENT_CLOSE_CODE),
-                    name=f"wst-slow-client-close-{session.connection_id}",
-                )
+            _schedule_slow_client_close(session)
 
     def _publish_audio_control(self, command: AudioControlCommand) -> None:
         """Controller callback: enqueue an ordered control without network I/O."""
 
         session = self.connections.publish_audio(command)
-        if session is not None and (
-            session.overload_task is None or session.overload_task.done()
-        ):
-            session.overload_task = asyncio.create_task(
-                _close_socket(session.websocket, _SLOW_CLIENT_CLOSE_CODE),
-                name=f"wst-slow-client-close-{session.connection_id}",
-            )
+        if session is not None:
+            _schedule_slow_client_close(session)
 
     async def _deliver_outbound(self, session: TransportSession) -> None:
         try:
@@ -1247,6 +1284,14 @@ def _public_error(error: Exception) -> tuple[str, str]:
     if code is None:
         code = "internal_error"
     return code, _PUBLIC_MESSAGES[code]
+
+
+def _schedule_slow_client_close(session: TransportSession) -> None:
+    if session.overload_task is None or session.overload_task.done():
+        session.overload_task = asyncio.create_task(
+            _close_socket(session.websocket, _SLOW_CLIENT_CLOSE_CODE),
+            name=f"wst-slow-client-close-{session.connection_id}",
+        )
 
 
 async def _close_socket(websocket: WebSocket, code: int) -> None:

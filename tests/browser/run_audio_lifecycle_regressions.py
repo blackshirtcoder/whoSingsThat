@@ -166,10 +166,10 @@ def check_disable_order(browser, url: str, *, play_first: bool) -> None:
 
 def expose_production_app(page: Page) -> None:
     page.route(
-        "**/static/production.js?v=32",
+        "**/static/production.js?v=33",
         lambda route: route.fulfill(
             content_type="application/javascript",
-            body="""import { ProductionApp } from "./production-ui.js?v=32";
+            body="""import { ProductionApp } from "./production-ui.js?v=33";
         window.testApp = new ProductionApp();
         window.testApp.start();""",
         ),

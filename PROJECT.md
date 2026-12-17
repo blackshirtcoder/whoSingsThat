@@ -2657,6 +2657,13 @@ Later observable captures use `state_update`. Command `result` records retain
 their request IDs; unsolicited records always have `request_id: null`, so one
 socket can distinguish responses from state and events.
 
+Snapshots carry `previous_game_session_id`, the last game closed on this
+socket, or null for its first game. The sender delivers each game's
+invalidation snapshot before the next game's membership snapshot. A browser
+accepts a different game's snapshot only at the start of the connection or
+after the current game's invalidation, with the corresponding predecessor.
+This preserves stale-game rejection using the latest accepted state.
+
 `game_event` is a transient structured notice containing game UUID, associated
 state revision, event category, and a small safe payload. Implemented categories
 are:
@@ -2691,6 +2698,11 @@ and a bounded queue of at most 32 transient events. Rapid state revisions
 coalesce to the newest pending capture while an initial or already-sending older
 revision completes first. When a newer membership snapshot replaces the pending
 snapshot, it also supersedes any updates queued behind the earlier snapshot.
+An invalidation seals that game's outbound state. Its pending membership
+snapshot, if any, and final invalidation are delivered in order before state
+for the subsequent game. The mailbox can retire the closed game's revision
+as soon as it queues the invalidation. The bounded closure backlog uses the
+existing slow-client close code when it cannot retain that boundary.
 Command responses share a per-socket send lock but a slow response affects only that
 socket's handler, not the controller.
 
@@ -10772,3 +10784,81 @@ outstanding D3a defects remain.
 
 D3-02 and D3-07 remain assigned to D3b. D3-03, D3-04, and D3-05 remain
 assigned to D3c. Assignment D3 remains open.
+
+#### D3b implementation
+
+The starting working tree was clean at `834d818`, with `master` and
+`origin/master` synchronized. The D1-07 membership cancellation and
+D1-08 state ordering contracts govern both corrections.
+
+**D3-02.** On the baseline, a controlled replacement during identity
+establishment opened a third socket. In live Firefox, the first tab
+automatically reconnected. The test held the successful `resume_player`
+response after server binding. A second tab in the same browser context
+resumed the same player and the server closed the recovering socket with
+`4001`. The original tab then opened another socket and displaced the
+second tab. The automatic caller treated the rejected connection promise
+as retryable because replacement had left retry enabled.
+
+The client now retires the connection generation and cancels automatic
+retry before rejecting the outstanding connection promise. Promise
+cleanup, identity and membership continuations, close events, and retry
+callbacks are scoped to the connection or timer that scheduled them.
+Explicit Connect starts a fresh attempt. The live regression failed
+against the starting commit at the extra-socket assertion. On the
+corrected code the newer tab kept the same public participant ID and
+successfully ended the game as Songmaster. The original tab then
+explicitly reconnected into the finished game and closed it. Deterministic
+tests cover replacement during identity and membership establishment,
+replacement after connection, a scheduled retry, and a successful
+transient reconnect. Existing recovery, succession, and replacement
+cleanup regressions remain in the suite.
+
+**D3-07.** On the baseline, the live server revision map retained 32
+records after 32 Create Game and Discard Game cycles on a single socket.
+Live Firefox retained 12 retired UUIDs after 12 discard cycles. Server
+revision guards now retire when the controller's final capture is queued
+as an invalidation. The controller FIFO and refreshed membership binding
+prevent later active captures from superseding it. If the sender is held,
+pending mandatory membership and invalidation snapshots drain before a
+subsequent game's state. The bounded closure backlog uses the existing
+slow-client close path at capacity. Audio controls and protocol events
+keep their existing delivery queues.
+
+Each membership snapshot identifies the previous closed game on that
+socket. The browser can validate the next game against its latest
+accepted state and rejects stale snapshots and updates without a retired
+UUID set. This keeps independent revision sequences, including a new
+game at revision 1. The corrected live discard probe counted **zero**
+revision records after 32 cycles. The server regressions counted **one**
+while a game was active and **zero** after every discard or close, with
+four mandatory state records pending across two finalized games during
+a controlled sender stall. A separate Firefox probe ran 24 alternating
+discard and End Game plus Close Game cycles. It counted **at most two**
+game UUIDs in the latest state fields and **zero** after disconnect.
+These measurements cover specific application records.
+
+Production assets advance to v33 and the Audio Test entry point to v5.
+Application v0.3.0, Administration assets v46, sound assets v2, and
+Alembic head `0012_scoring_snapshots` retain their accepted versions.
+
+#### D3b verification
+
+The complete Python suite passed 1,254 tests in 311.26 seconds with
+Python 3.14.10 and SQLite 3.53.1. The complete JavaScript suite passed 145
+tests across 18 files using Node.js 22.23.3.
+Firefox 155.0 with Playwright 1.56.0 passed Live Lifecycle,
+Production UI at desktop and mobile sizes, and Audio Lifecycle.
+The browser runs used loopback servers, disposable SQLite databases, and
+synthetic media. A fresh migration reached `0012_scoring_snapshots`, passed
+SQLite integrity and foreign-key checks, and reported OpenAPI v0.3.0.
+The development database, both retained backups, and all three preserved
+independent audit reports matched their starting SHA-256 hashes. Existing
+music collections were outside the fixtures. Ruff lint and Git whitespace
+checks passed.
+
+D3b took approximately 14 minutes. Both Git refs remain at `834d818`
+with D3b changes unstaged and the index clean.
+
+D3-03, D3-04, and D3-05 remain assigned to D3c. Assignment D3 remains
+open.

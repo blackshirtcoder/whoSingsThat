@@ -156,6 +156,7 @@ def check_gameplay(
                     "payload": {
                         "active": True,
                         "game_session_id": "game",
+                        "previous_game_session_id": None,
                         "revision": revision,
                         "state": phase,
                         "songmaster_public_participant_id": "host",
@@ -1091,6 +1092,7 @@ def check_result_case(
             "active": phase != "no_game",
             "revision": revision,
             "game_session_id": "game",
+            "previous_game_session_id": None,
             "state": phase,
             "deck": {"exhausted": operation == "finish_game"},
             "final_standings": standings if phase == "finished" else [],

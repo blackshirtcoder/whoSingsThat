@@ -43,7 +43,6 @@ export class WstSocketClient {
     this.connectionId = null;
     this.state = "disconnected";
     this.latestState = null;
-    this._retiredGameIds = new Set();
     this._generation = 0;
     this._requestSequence = 0;
     this._pending = new Map();
@@ -51,6 +50,7 @@ export class WstSocketClient {
     this._retryAttempt = 0;
     this._retryTimer = null;
     this._connectPromise = null;
+    this._rejectConnect = null;
   }
 
   get browserToken() {
@@ -74,37 +74,47 @@ export class WstSocketClient {
     if (this.connected) return Promise.resolve();
     this._explicitlyClosed = false;
     this._clearRetry();
+    this._retryAttempt = 0;
+    return this._startConnection();
+  }
+
+  _startConnection() {
     const generation = ++this._generation;
-    this._setStatus("connecting");
-    this._connectPromise = new Promise((resolve, reject) => {
-      let socket;
-      try {
-        socket = new this.WebSocketImpl(this.url);
-      } catch (error) {
-        this._connectPromise = null;
-        this._setStatus("disconnected");
-        reject(error);
-        return;
-      }
-      this.socket = socket;
-      const failInitial = (error) => {
-        if (this._connectPromise) reject(error);
-      };
-      socket.addEventListener("message", (event) => {
-        this._handleMessage(event.data, generation, resolve, failInitial);
-      });
-      socket.addEventListener("error", () => {
-        if (generation === this._generation && this.state === "connecting") {
-          failInitial(new Error("WebSocket connection failed."));
-        }
-      });
-      socket.addEventListener("close", (event) => {
-        this._handleClose(event, generation, failInitial);
-      });
+    let resolveConnect;
+    let rejectConnect;
+    const promise = new Promise((resolve, reject) => {
+      resolveConnect = resolve;
+      rejectConnect = reject;
     }).finally(() => {
-      this._connectPromise = null;
+      if (this._connectPromise === promise) {
+        this._connectPromise = null;
+        this._rejectConnect = null;
+      }
     });
-    return this._connectPromise;
+    this._connectPromise = promise;
+    this._rejectConnect = rejectConnect;
+    let socket;
+    try {
+      socket = new this.WebSocketImpl(this.url);
+    } catch (error) {
+      this._setStatus("disconnected");
+      rejectConnect(error);
+      return promise;
+    }
+    this.socket = socket;
+    socket.addEventListener("message", (event) => {
+      this._handleMessage(event.data, generation, resolveConnect, rejectConnect);
+    });
+    socket.addEventListener("error", () => {
+      if (generation === this._generation && this.state === "connecting") {
+        rejectConnect(new Error("WebSocket connection failed."));
+      }
+    });
+    socket.addEventListener("close", (event) => {
+      this._handleClose(event, generation);
+    });
+    this._setStatus("connecting");
+    return promise;
   }
 
   disconnect() {
@@ -119,11 +129,12 @@ export class WstSocketClient {
     }
     this._explicitlyClosed = true;
     this._clearRetry();
-    this._rejectPending(new Error("WebSocket disconnected."));
+    const error = new Error("WebSocket disconnected.");
+    this._abortConnect(error);
+    this._rejectPending(error);
     this.socket = null;
     this.connectionId = null;
     this.latestState = null;
-    this._retiredGameIds.clear();
     this._setStatus("disconnected");
     this._callbacks.onConnectionLost({ explicit: true, code: 1000 });
   }
@@ -190,12 +201,13 @@ export class WstSocketClient {
       // identity establishment and optional membership restoration complete.
       this.state = "connected";
       try {
-        await this._establishAndRestore();
+        await this._establishAndRestore(generation);
         if (generation !== this._generation) return;
         this._retryAttempt = 0;
         this._setStatus("connected");
         resolveConnect();
       } catch (error) {
+        if (generation !== this._generation) return;
         rejectConnect(error);
         this._callbacks.onProtocolIssue(publicError(error));
       }
@@ -237,16 +249,15 @@ export class WstSocketClient {
         return;
       }
       const previous = this.latestState;
-      if (this._retiredGameIds.has(payload.game_session_id)) return;
       if (payload.game_session_id !== previous?.game_session_id) {
-        // A fresh membership starts with a snapshot and its own revision sequence.
-        if (message.type !== "state_snapshot") return;
-        if (previous) this._retiredGameIds.add(previous.game_session_id);
-      } else if (payload.revision < previous.revision
+        // The sender delivers closure before the next game's membership snapshot.
+        // Each new game names that predecessor on this socket (null for the first).
+        if (message.type !== "state_snapshot" || (previous && previous.active !== false)
+          || payload.previous_game_session_id !== (previous?.game_session_id ?? null)) return;
+      } else if (previous.active === false || payload.revision < previous.revision
         || (payload.revision === previous.revision && message.type === "state_update")) {
         return;
       }
-      if (payload.active === false) this._retiredGameIds.add(payload.game_session_id);
       this.latestState = payload;
       this._callbacks.onState(payload, message.type);
       return;
@@ -274,12 +285,13 @@ export class WstSocketClient {
     this._callbacks.onProtocolIssue("Ignored an unknown unsolicited message type.");
   }
 
-  async _establishAndRestore() {
+  async _establishAndRestore(generation) {
     const token = this.browserToken;
     const identity = await this.sendCommand(
       "establish_identity",
       token ? { browser_token: token } : {},
     );
+    if (generation !== this._generation) return;
     if (typeof identity.browser_token !== "string") {
       throw new Error("Server identity response was invalid.");
     }
@@ -287,6 +299,7 @@ export class WstSocketClient {
     this.playerName = null;
     if (typeof identity.display_name === "string") this.rememberPlayerName(identity.display_name);
     this._callbacks.onIdentity(identity);
+    if (generation !== this._generation) return;
 
     if (this.resumeCurrentPlayer) {
       this.forgetMembership();
@@ -294,6 +307,7 @@ export class WstSocketClient {
       try {
         await this.sendCommand("resume_player");
       } catch (error) {
+        if (generation !== this._generation) return;
         if (!(error instanceof CommandError)
           || !["duplicate_player_name", "illegal_state", "game_unavailable", "wrong_game"].includes(error.code)) throw error;
         this._callbacks.onProtocolIssue(publicError(error));
@@ -305,8 +319,10 @@ export class WstSocketClient {
     if (!gameId) return;
     try {
       const result = await this.sendCommand("reconnect", { game_session_id: gameId });
+      if (generation !== this._generation) return;
       this.rememberMembership(result.game_session_id ?? gameId);
     } catch (error) {
+      if (generation !== this._generation) return;
       if (error instanceof CommandError && ["wrong_game", "invalid_membership"].includes(error.code)) {
         this.forgetMembership();
         return;
@@ -315,25 +331,33 @@ export class WstSocketClient {
     }
   }
 
-  _handleClose(event, generation, rejectConnect) {
+  _handleClose(event, generation) {
     if (generation !== this._generation) return;
-    const wasConnecting = this.state === "connecting" || this._connectPromise !== null;
+    const closedGeneration = ++this._generation;
+    const explicit = this._explicitlyClosed;
+    const replaced = event.code === 4001;
+    if (replaced) {
+      this._explicitlyClosed = true;
+      this._clearRetry();
+    }
+    const replacementMessage = "This browser connection was replaced by another connection.";
+    this._abortConnect(new Error(replaced ? replacementMessage : "WebSocket closed during connection."));
     this.socket = null;
     this.connectionId = null;
     this.latestState = null;
-    this._retiredGameIds.clear();
     this._rejectPending(new Error("WebSocket connection closed."));
-    this._setStatus("disconnected");
+    this._setStatus(this._retryTimer === null ? "disconnected" : "reconnecting");
+    if (closedGeneration !== this._generation) return;
     this._callbacks.onConnectionLost({
-      explicit: this._explicitlyClosed,
+      explicit,
       code: event.code,
     });
-    if (wasConnecting) rejectConnect(new Error("WebSocket closed during connection."));
-    if (event.code === 4001) {
-      this._callbacks.onProtocolIssue("This browser connection was replaced by another connection.");
-      return;
+    if (closedGeneration !== this._generation) return;
+    if (replaced) {
+      this._callbacks.onProtocolIssue(replacementMessage);
+    } else if (!this._explicitlyClosed && this._retryTimer === null) {
+      this._scheduleReconnect();
     }
-    if (!this._explicitlyClosed) this._scheduleReconnect();
   }
 
   _scheduleReconnect() {
@@ -345,18 +369,31 @@ export class WstSocketClient {
     }
     const delay = 500 * 2 ** this._retryAttempt;
     this._retryAttempt += 1;
-    this._setStatus("reconnecting");
-    this._retryTimer = this._setTimer(() => {
+    const retry = { timer: null };
+    this._retryTimer = retry;
+    retry.timer = this._setTimer(() => {
+      if (this._retryTimer !== retry) return;
       this._retryTimer = null;
-      this.connect().catch(() => {
-        if (!this._explicitlyClosed) this._scheduleReconnect();
+      const generation = this._generation + 1;
+      this._startConnection().catch(() => {
+        if (generation === this._generation && !this._explicitlyClosed) {
+          this._scheduleReconnect();
+        }
       });
     }, delay);
+    this._setStatus("reconnecting");
   }
 
   _clearRetry() {
-    if (this._retryTimer !== null) this._clearTimer(this._retryTimer);
+    if (this._retryTimer !== null) this._clearTimer(this._retryTimer.timer);
     this._retryTimer = null;
+  }
+
+  _abortConnect(error) {
+    const reject = this._rejectConnect;
+    this._connectPromise = null;
+    this._rejectConnect = null;
+    reject?.(error);
   }
 
   _rejectPending(error) {

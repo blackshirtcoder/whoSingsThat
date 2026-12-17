@@ -1,7 +1,7 @@
 import { comparePlaylistNames } from "./presentation-order.js?v=2";
 import { AudioState, BrowserAudioPlayer } from "./audio-player.js?v=32";
 import { AudioCommandRouter } from "./audio-protocol.js";
-import { CommandError, WstSocketClient } from "./socket-client.js?v=31";
+import { CommandError, WstSocketClient } from "./socket-client.js?v=33";
 
 const byId = (id) => document.getElementById(id);
 const elements = Object.fromEntries(

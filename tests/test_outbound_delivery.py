@@ -1,5 +1,6 @@
 import asyncio
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -56,7 +57,6 @@ def _update(revision: int) -> AuthoritativeProjectionUpdate:
         public=None,
         recipients=(recipient,),
         notifications=(GameEventNotification("test_event", {}),),
-        invalidated=True,
     )
 
 
@@ -200,6 +200,44 @@ async def test_replacement_snapshot_supersedes_pending_update() -> None:
     assert control.message["type"] == "stop_audio"
     snapshot = await mailbox.get()
     assert snapshot.message["payload"]["revision"] == 3
+    assert mailbox.backlog_size == 0
+
+
+@pytest.mark.asyncio
+async def test_stalled_closure_backlog_is_bounded_and_preserves_controls() -> None:
+    mailbox = _OutboundMailbox(max_events=2)
+    finished = []
+    for _ in range(2):
+        initial = replace(_update(1), game_session_id=uuid4())
+        final = replace(initial, revision=3, invalidated=True)
+        assert mailbox.put_state("state_snapshot", initial, RECIPIENT)
+        assert mailbox.put_state("state_update", replace(initial, revision=2), RECIPIENT)
+        assert mailbox.put_state("state_update", final, RECIPIENT)
+        assert mailbox.put_state("state_snapshot", final, RECIPIENT)
+        assert not mailbox._highest_revision_by_game
+        finished.append(str(initial.game_session_id))
+
+    assert mailbox.put_control(StopAudioCommand(
+        GAME_ID, uuid4(), None, RECIPIENT.browser_token, "connection",
+        AudioStopReason.GAME_TERMINATION,
+    ))
+    assert (await mailbox.get()).message["type"] == "stop_audio"
+    for game_id in finished:
+        initial = (await mailbox.get()).message
+        final = (await mailbox.get()).message
+        assert initial["type"] == final["type"] == "state_snapshot"
+        assert initial["payload"]["game_session_id"] == final["payload"]["game_session_id"] == game_id
+        assert (initial["payload"]["revision"], final["payload"]["revision"]) == (1, 3)
+
+    for index in range(3):
+        extra = replace(_update(1), game_session_id=uuid4())
+        assert mailbox.put_state("state_snapshot", extra, RECIPIENT)
+        final = replace(extra, revision=2, invalidated=True)
+        assert mailbox.put_state("state_update", final, RECIPIENT) == (index < 2)
+    assert await mailbox.get() is None
+    assert mailbox.put_state("state_snapshot", _update(1), RECIPIENT)
+    assert not mailbox._highest_revision_by_game
+    assert mailbox._last_closed_game_id is None
     assert mailbox.backlog_size == 0
 
 
@@ -457,16 +495,24 @@ async def test_delayed_sender_delivers_current_membership_and_ordered_state(
                 expected = await host.command("change_player", display_name="Pat")
             else:
                 await host.command("cancel_game", game_session_id=created["game_session_id"])
+                assert len(session.mailbox._highest_revision_by_game) == 0
+                completed = await host.command("create_game")
+                await host.command("end_game", game_session_id=completed["game_session_id"])
+                await host.command("close_game", game_session_id=completed["game_session_id"])
+                assert len(session.mailbox._highest_revision_by_game) == 0
                 expected = await host.command("create_game")
+                assert len(session.mailbox._highest_revision_by_game) == 1
+                assert len(session.mailbox._closed_game_states) == 4
         revision = controller.latest_projection.revision
     finally:
         resume_sending.set()
 
     if scenario == "replacement_game":
-        closed = await delayed.message("game_event")
-        while closed["payload"]["event"] != "game_closed":
+        for game in (created, completed):
             closed = await delayed.message("game_event")
-        assert closed["payload"]["game_session_id"] == created["game_session_id"]
+            while closed["payload"]["event"] != "game_closed":
+                closed = await delayed.message("game_event")
+            assert closed["payload"]["game_session_id"] == game["game_session_id"]
     elif scenario == "reconnect_transfer":
         latest_update = await delayed.message("state_update")
         delayed.queued.append(latest_update)
@@ -478,6 +524,18 @@ async def test_delayed_sender_delivers_current_membership_and_ordered_state(
         for message in delayed.queued
         if message["type"] in {"state_snapshot", "state_update"}
     ]
+    if scenario == "replacement_game":
+        predecessor = None
+        for game in (created, completed):
+            (initial_type, initial), (terminal_type, terminal), *states = states
+            assert initial_type == terminal_type == "state_snapshot"
+            assert initial["game_session_id"] == terminal["game_session_id"] == game["game_session_id"]
+            assert initial["previous_game_session_id"] == terminal["previous_game_session_id"] == predecessor
+            assert initial["active"] and not terminal["active"]
+            assert terminal["revision"] > initial["revision"]
+            predecessor = game["game_session_id"]
+        assert states[0][1]["previous_game_session_id"] == predecessor
+        assert states[0][1]["revision"] == 1
     snapshot_type, snapshot = states[0]
     assert snapshot_type == "state_snapshot"
     assert snapshot["game_session_id"] == expected["game_session_id"]
@@ -495,3 +553,39 @@ async def test_delayed_sender_delivers_current_membership_and_ordered_state(
         assert snapshot["recipient"]["is_songmaster"] == (scenario == "replacement_game")
         latest = snapshot
     assert latest["revision"] == revision
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("closure", ["discard", "close", "mixed"])
+async def test_repeated_game_closures_retire_mailbox_revisions(membership_transport, closure) -> None:
+    _, transport, connect = membership_transport
+    host = await connect()
+    mailbox = transport.connections._sessions[host.connection_id].mailbox
+    previous = None
+    for index in range(12):
+        game = await host.command("create_game", **({"display_name": "Alex"} if index == 0 else {}))
+        game_id = game["game_session_id"]
+        scope = {"game_session_id": game_id}
+        joined = (await host.message("state_snapshot"))["payload"]
+        assert joined["game_session_id"] == game_id
+        assert joined["previous_game_session_id"] == previous
+        assert joined["active"] and joined["revision"] == 1
+        assert len(mailbox._highest_revision_by_game) == 1
+        if closure == "close" or (closure == "mixed" and index % 2):
+            await host.command("end_game", **scope)
+            await host.command("close_game", **scope)
+        else:
+            await host.command("cancel_game", **scope)
+        final = (await host.message("state_snapshot"))["payload"]
+        assert final["game_session_id"] == game_id
+        assert final["state"] == "no_game" and not final["active"]
+        assert final["revision"] > joined["revision"]
+        assert len(mailbox._highest_revision_by_game) == 0
+        previous = game_id
+    await host.command("create_game")
+    assert len(mailbox._highest_revision_by_game) == 1
+    await host.disconnect()
+    assert len(mailbox._highest_revision_by_game) == 0
+    assert mailbox.backlog_size == 0
+    assert mailbox._last_closed_game_id is None
+    assert host.connection_id not in transport.connections._sessions

@@ -138,7 +138,7 @@ test("unsolicited state and audio commands route separately and malformed messag
     version: 1,
     request_id: null,
     type: "state_snapshot",
-    payload: { game_session_id: "game", revision: 2, state: "LOBBY" },
+    payload: { game_session_id: "game", previous_game_session_id: null, revision: 2, state: "LOBBY" },
   });
   socket.serverMessage({
     version: 1,
@@ -203,7 +203,7 @@ test("replacement closes locally without an automatic reconnect loop", async () 
   client.disconnect();
 });
 
-test("unexpected closure stops the session and schedules bounded backoff reconnect", async () => {
+test("unexpected closure restores membership automatically after backoff", async () => {
   const timers = [];
   const losses = [];
   const { client, socket } = await connectedClient({
@@ -213,12 +213,131 @@ test("unexpected closure stops the session and schedules bounded backoff reconne
     },
     clearTimer: () => {},
     onConnectionLost: (loss) => losses.push(loss),
+    resumeCurrentPlayer: true,
   });
   socket.emit("close", { code: 1006 });
   assert.deepEqual(losses, [{ explicit: false, code: 1006 }]);
   assert.equal(timers[0].delay, 500);
   timers[0].callback();
   assert.equal(FakeWebSocket.instances.length, 2);
+  const retry = client.socket;
+  transportConnected(retry);
+  respond(retry, retry.sent[0], { browser_token: client.browserToken, display_name: "Returning Host" });
+  await new Promise(setImmediate);
+  assert.equal(retry.sent[1].type, "resume_player");
+  respond(retry, retry.sent[1], { game_session_id: "original-game" });
+  await client._connectPromise;
+  assert.equal(client.connected, true);
+  assert.equal(client.socket, retry);
+  assert.equal(timers.length, 1);
+  client.disconnect();
+});
+
+test("ordinary retry failures keep the four-attempt backoff limit", async () => {
+  const timers = [];
+  const issues = [];
+  const { client, socket } = await connectedClient({
+    setTimer: (fire, delay) => timers.push({ fire, delay }),
+    clearTimer: () => {},
+    onProtocolIssue: (message) => issues.push(message),
+  });
+  socket.close(1006);
+  for (const [index, delay] of [500, 1000, 2000, 4000].entries()) {
+    assert.equal(timers[index].delay, delay);
+    timers[index].fire();
+    client.socket.close(1006);
+    await new Promise(setImmediate);
+  }
+  assert.equal(timers.length, 4);
+  assert.equal(FakeWebSocket.instances.length, 5);
+  assert.equal(client.state, "disconnected");
+  assert.deepEqual(issues, ["Automatic reconnect stopped after four attempts."]);
+  client.disconnect();
+});
+
+for (const phase of ["identity", "membership", "pending retry"]) {
+  test(`replacement during automatic recovery (${phase}) is terminal and explicit Connect succeeds`, async () => {
+    const timers = [];
+    const cleared = [];
+    const losses = [];
+    const issues = [];
+    const { client, socket } = await connectedClient({
+      resumeCurrentPlayer: true,
+      setTimer: (callback) => timers.push(callback),
+      clearTimer: (id) => cleared.push(id),
+      onConnectionLost: (loss) => losses.push(loss),
+      onProtocolIssue: (message) => issues.push(message),
+    });
+    const token = client.browserToken;
+    socket.close(1006);
+    timers[0]();
+    const recovering = client.socket;
+    const rejected = assert.rejects(client._connectPromise, /replaced|connection failed/i);
+    if (phase === "pending retry") {
+      recovering.emit("error", {});
+      await rejected;
+      await new Promise(setImmediate);
+      assert.equal(timers.length, 2);
+    } else {
+      transportConnected(recovering);
+      if (phase === "membership") {
+        respond(recovering, recovering.sent[0], { browser_token: token, display_name: "Host" });
+        await new Promise(setImmediate);
+        assert.equal(recovering.sent[1].type, "resume_player");
+      }
+    }
+
+    recovering.close(4001);
+    await rejected;
+    await new Promise(setImmediate);
+    assert.deepEqual(losses, [{ explicit: false, code: 1006 }, { explicit: false, code: 4001 }]);
+    assert.match(issues.at(-1), /replaced/);
+    assert.equal(client.state, "disconnected");
+    assert.equal(timers.length, phase === "pending retry" ? 2 : 1);
+    assert.deepEqual(cleared, phase === "pending retry" ? [2] : []);
+    for (const fire of timers) fire();
+    assert.equal(FakeWebSocket.instances.length, 2);
+
+    const explicit = client.connect();
+    const current = client.socket;
+    // Exercise callbacks that were already queued when the old socket closed.
+    for (const fire of timers) fire();
+    recovering.emit("close", { code: 1006 });
+    if (recovering.sent.length) {
+      respond(recovering, recovering.sent.at(-1), { browser_token: "obsolete" });
+    }
+    assert.equal(client.connect(), explicit);
+    assert.equal(client.socket, current);
+    transportConnected(current);
+    respond(current, current.sent[0], { browser_token: token, display_name: "Host" });
+    await new Promise(setImmediate);
+    respond(current, current.sent[1], { game_session_id: "current-game" });
+    await explicit;
+    assert.equal(client.connected, true);
+    assert.equal(client.browserToken, token);
+    assert.equal(FakeWebSocket.instances.length, 3);
+    client.disconnect();
+  });
+}
+
+test("a resolved identity and closing handshake cannot mutate an immediate explicit connection", async () => {
+  const { client, socket } = await connectedClient();
+  socket.close(4001);
+  const first = client.connect();
+  const replaced = client.socket;
+  transportConnected(replaced);
+  respond(replaced, replaced.sent[0], { browser_token: "obsolete-token", display_name: "Obsolete" });
+  replaced.close(4001);
+  const current = client.connect();
+  const currentSocket = client.socket;
+  await assert.rejects(first, /replaced/);
+  assert.equal(client.connect(), current);
+  assert.equal(client.browserToken, "opaque-private-browser-token");
+  assert.equal(client.playerName, null);
+  transportConnected(currentSocket);
+  respond(currentSocket, currentSocket.sent[0], { browser_token: "current-token" });
+  await current;
+  assert.equal(client.socket, currentSocket);
   client.disconnect();
 });
 
@@ -296,12 +415,12 @@ test("state delivery rejects revision regressions and stale games on the same so
   });
   const first = "11111111-1111-4111-8111-111111111111";
   const second = "22222222-2222-4222-8222-222222222222";
-  function state(type, gameId, revision, active = true) {
+  function state(type, gameId, revision, active = true, predecessor = null) {
     socket.serverMessage({
       version: 1,
       request_id: null,
       type,
-      payload: { game_session_id: gameId, revision, active },
+      payload: { game_session_id: gameId, revision, active, previous_game_session_id: predecessor },
     });
   }
   state("state_snapshot", first, 3);
@@ -313,7 +432,7 @@ test("state delivery rejects revision regressions and stale games on the same so
   state("state_update", first, 4, false);
   state("state_update", first, 5);
   state("state_update", second, 2);
-  state("state_snapshot", second, 1);
+  state("state_snapshot", second, 1, true, first);
   state("state_snapshot", first, 6);
   state("state_update", first, 7, false);
   state("state_update", second, 2);
@@ -323,4 +442,44 @@ test("state delivery rejects revision regressions and stale games on the same so
   assert.equal(client.latestState, states.at(-1));
   assert.equal(issues.length, 2);
   client.disconnect();
+});
+
+test("ordered membership snapshots reject delayed state from any earlier game with bounded records", async () => {
+  const states = [];
+  const { client, socket } = await connectedClient({ onState: (state) => states.push(state) });
+  const captures = [];
+  let previousGameId = null;
+  let maxRetainedIds = 0;
+  for (let index = 1; index <= 40; index++) {
+    const snapshot = {
+      version: 1, request_id: null, type: "state_snapshot",
+      payload: {
+        game_session_id: `game-${index}`, previous_game_session_id: previousGameId,
+        revision: 1, active: true, state: "lobby",
+      },
+    };
+    const terminal = {
+      ...snapshot,
+      payload: { ...snapshot.payload, revision: 4, active: false, state: "no_game" },
+    };
+    socket.serverMessage(snapshot);
+    assert.equal(states.at(-1).game_session_id, snapshot.payload.game_session_id);
+    socket.serverMessage(terminal);
+    assert.equal(states.at(-1).active, false);
+    captures.push(snapshot, terminal);
+    for (const old of captures) {
+      socket.serverMessage(old);
+      socket.serverMessage({ ...old, type: "state_update" });
+    }
+    assert.equal(states.length, index * 2);
+    const retained = new Set([
+      client.latestState.game_session_id, client.latestState.previous_game_session_id,
+    ].filter(Boolean));
+    maxRetainedIds = Math.max(maxRetainedIds, retained.size);
+    assert.equal(client._retiredGameIds, undefined);
+    previousGameId = snapshot.payload.game_session_id;
+  }
+  assert.equal(maxRetainedIds, 2);
+  client.disconnect();
+  assert.equal(client.latestState, null);
 });

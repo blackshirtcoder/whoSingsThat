@@ -15,7 +15,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 
-from playwright.sync_api import Browser, Page, expect, sync_playwright
+from playwright.sync_api import Browser, Page, WebSocketRoute, expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 APP_PYTHON = ROOT / ".venv/bin/python"
@@ -369,6 +369,8 @@ def main() -> None:
                 with server(root, port) as url:
                     check_audio_test_discard(browser, url)
                     check_cross_game_name_collision(browser, url)
+                with server(root, port) as url:
+                    check_competing_tabs_during_automatic_restore(browser, url)
             finally:
                 browser.close()
 
@@ -439,6 +441,95 @@ def check_cross_game_name_collision(browser: Browser, url: str) -> None:
     finally:
         original.close()
         current.close()
+
+
+def check_competing_tabs_during_automatic_restore(browser: Browser, url: str) -> None:
+    with browser.new_context() as context:
+        original, replacement = context.new_page(), context.new_page()
+        attempts = []
+        held_results = []
+        close_codes = []
+        replacement_states = []
+
+        def route_original(client: WebSocketRoute) -> None:
+            server_socket = client.connect_to_server()
+            attempts.append((client, server_socket))
+            attempt = len(attempts)
+            resume_id = None
+
+            def outgoing(raw: str | bytes) -> None:
+                nonlocal resume_id
+                message = json.loads(raw)
+                if message["type"] == "resume_player":
+                    resume_id = message["request_id"]
+                server_socket.send(raw)
+
+            def incoming(raw: str | bytes) -> None:
+                message = json.loads(raw)
+                # The actual server has already registered and bound the
+                # recovering tab. Hold completion of its browser handshake.
+                if attempt == 2 and message["type"] == "result" and message["request_id"] == resume_id:
+                    held_results.append(message)
+                else:
+                    client.send(raw)
+
+            def closed(code: int, reason: str) -> None:
+                close_codes.append((attempt, code))
+                client.close(code=code, reason=reason)
+
+            client.on_message(outgoing)
+            server_socket.on_message(incoming)
+            server_socket.on_close(closed)
+
+        def record_replacement_state(raw: str | bytes) -> None:
+            message = json.loads(raw)
+            if message["type"] == "state_snapshot":
+                replacement_states.append(message["payload"])
+
+        original.route_web_socket("**/ws", route_original)
+        original.clock.install()
+        replacement.on("websocket", lambda ws: ws.on("framereceived", record_replacement_state))
+        original.goto(url)
+        connect(original)
+        identify(original, "Returning Host")
+        button(original, "Create Game").click()
+        expect(original.locator("#lobby-view")).to_be_visible()
+        replacement.goto(url)
+        client, server_socket = attempts[0]
+        client.close(code=1012)
+        server_socket.close(code=1012)
+        expect(original.locator("#connection-label")).to_have_text("Reconnecting…")
+        deadline = time.monotonic() + 5
+        while not held_results and time.monotonic() < deadline:
+            original.wait_for_timeout(25)
+        assert len(held_results) == 1 and held_results[0]["ok"], held_results
+        resumed = held_results[0]["result"]
+
+        connect(replacement)
+        expect(replacement.locator("#lobby-view")).to_be_visible()
+        expect(original.locator("#error")).not_to_be_empty()
+        assert (2, 4001) in close_codes
+        original.clock.run_for(8_000)
+        assert len(attempts) == 2, "The replaced tab opened another automatic socket."
+        expect(original.locator("#error")).to_contain_text("replaced")
+        expect(original.locator("#connection-view")).to_be_visible()
+        expect(replacement.locator("#lobby-view")).to_be_visible()
+        expect(button(replacement, "End Game…")).to_be_visible()
+        current = replacement_states[-1]
+        assert current["game_session_id"] == resumed["game_session_id"]
+        assert current["recipient"]["public_participant_id"] == resumed["public_participant_id"]
+        button(replacement, "End Game…").click()
+        replacement.locator("#confirm-action").click()
+        expect(replacement.locator("#finished-view")).to_be_visible()
+
+        connect(original)
+        expect(original.locator("#finished-view")).to_be_visible()
+        expect(replacement.locator("#error")).to_contain_text("replaced")
+        assert len(attempts) == 3
+        # A successful Songmaster command proves explicit Connect restored authority.
+        button(original, "Close Game").click()
+        expect(button(original, "Create Game")).to_be_enabled()
+        print("PASS live Firefox competing tabs during automatic restore and explicit Connect")
 
 
 if __name__ == "__main__":

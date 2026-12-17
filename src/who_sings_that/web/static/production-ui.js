@@ -1,10 +1,10 @@
-import { compareNames, comparePlaylistNames } from "./presentation-order.js?v=32";
-import { AudioCommandRouter } from "./audio-protocol.js?v=32";
-import { BrowserAudioPlayer } from "./audio-player.js?v=32";
-import { MusicOutputWorkflow } from "./music-output.js?v=32";
-import { NotificationSoundManager } from "./notification-sounds.js?v=32";
-import { drawScoringGraph, LiveScoring } from "./scoring-graph.js?v=32";
-import { CommandError, WstSocketClient } from "./socket-client.js?v=32";
+import { compareNames, comparePlaylistNames } from "./presentation-order.js?v=33";
+import { AudioCommandRouter } from "./audio-protocol.js?v=33";
+import { BrowserAudioPlayer } from "./audio-player.js?v=33";
+import { MusicOutputWorkflow } from "./music-output.js?v=33";
+import { NotificationSoundManager } from "./notification-sounds.js?v=33";
+import { drawScoringGraph, LiveScoring } from "./scoring-graph.js?v=33";
+import { CommandError, WstSocketClient } from "./socket-client.js?v=33";
 
 const ACTION_SOUNDS = Object.freeze({
   connect: "connected",
