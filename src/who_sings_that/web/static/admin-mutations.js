@@ -1,11 +1,11 @@
-import { comparePlaylistNames } from "./presentation-order.js?v=44";
-import { copyable, fact } from "./admin-catalog.js?v=44";
-import { showMessage } from "./admin-messages.js?v=44";
-import { bindPreviewAction } from "./admin-preview.js?v=44";
-import { groupedFingerprint, numberedConflictRecords } from "./admin-problem-details.js?v=44";
-import { naturalSongOrder, prepareSongSearch, sortSongs } from "./admin-song-query.js?v=44";
-import { installSongTable, trackCells } from "./admin-song-table.js?v=44";
-import { byId, cell, compositionRequest, count, requireResponse, showAdminModal, validCatalogTrack } from "./admin-ui.js?v=44";
+import { comparePlaylistNames } from "./presentation-order.js?v=45";
+import { copyable, fact } from "./admin-catalog.js?v=45";
+import { showMessage } from "./admin-messages.js?v=45";
+import { bindPreviewAction } from "./admin-preview.js?v=45";
+import { compareCandidatePaths, groupedFingerprint, numberedConflictRecords } from "./admin-problem-details.js?v=45";
+import { prepareSongSearch, sortSongs } from "./admin-song-query.js?v=45";
+import { installSongTable, trackCells } from "./admin-song-table.js?v=45";
+import { byId, cell, compositionRequest, count, requireResponse, showAdminModal, validCatalogTrack } from "./admin-ui.js?v=45";
 
 const actions = {
   delete: ["Delete Catalog Records", "Delete Songs", "Deleting…"],
@@ -155,7 +155,7 @@ function renderRelocation(content, notice, workflow, update) {
   const preview = bindPreviewAction(button(panel, "Preview Song"), messageHost(panel));
   preview.update(null);
   const candidates = problem.facts.relocation_candidates.toSorted((a, b) =>
-    naturalSongOrder.compare(a.relative_path, b.relative_path) || (a.relative_path < b.relative_path ? -1 : 1));
+    compareCandidatePaths(a.relative_path, b.relative_path));
   for (const candidate of candidates) {
     labeledChoice(choices, "radio", "relocation-file", candidate.relative_path, () => {
       workflow.candidatePath = candidate.relative_path;

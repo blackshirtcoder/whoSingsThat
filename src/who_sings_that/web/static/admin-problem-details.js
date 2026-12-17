@@ -1,6 +1,6 @@
-import { copyable, fact } from "./admin-catalog.js?v=44";
-import { naturalSongOrder } from "./admin-song-query.js?v=44";
-import { cell } from "./admin-ui.js?v=44";
+import { copyable, fact } from "./admin-catalog.js?v=45";
+import { compareExact, compareNames, compareOptionalText } from "./presentation-order.js?v=45";
+import { cell } from "./admin-ui.js?v=45";
 
 const explanations = {
   missing_recording: "Reconciliation could not find the file at its expected path.",
@@ -38,8 +38,7 @@ function comparisonName(record) {
 }
 const array = (value) => Array.isArray(value) ? value.filter((entry) => entry != null) : [];
 
-const natural = (a, b) => naturalSongOrder.compare(a ?? "", b ?? "");
-const byPath = (a, b) => natural(a, b) || (a < b ? -1 : Number(a > b));
+export const compareCandidatePaths = (a, b) => compareNames(a, b, a, b);
 
 // Version 1 fingerprints have 16 hexadecimal digits. Keep any other stored
 // value intact, including a value already formatted for display.
@@ -63,8 +62,14 @@ function catalogChanges(original, retained) {
 }
 
 export function numberedConflictRecords(tracks) {
-  return array(tracks).toSorted(({ original: a }, { original: b }) =>
-    natural(a?.artist, b?.artist) || natural(a?.title, b?.title) || byPath(a?.relative_path, b?.relative_path));
+  return array(tracks).toSorted((left, right) => {
+    const a = left.original ?? left.final;
+    const b = right.original ?? right.final;
+    return compareOptionalText(a?.artist, b?.artist)
+      || compareOptionalText(a?.title, b?.title)
+      || compareCandidatePaths(a?.relative_path, b?.relative_path)
+      || compareExact(a?.track_id ?? "", b?.track_id ?? "");
+  });
 }
 
 export function renderProblemDetails(container, problem, title, notice, resolve) {
@@ -142,14 +147,14 @@ export function renderProblemDetails(container, problem, title, notice, resolve)
   }
 
   function observationRows(observations) {
-    return observations.toSorted((a, b) => byPath(a.relative_path, b.relative_path)).map((record) => [
+    return observations.toSorted((a, b) => compareCandidatePaths(a.relative_path, b.relative_path)).map((record) => [
       path(record.relative_path), songName(record) || "—", fingerprint(record.fingerprint, "observed fingerprint"),
       record.metadata_unexamined ? "Metadata unexamined" : metadataSources[record.metadata_source],
     ]);
   }
 
   function compareConflict(panel, { original, final, exact_observation, relocation_candidates }) {
-    const candidates = array(relocation_candidates).toSorted((a, b) => byPath(a.relative_path, b.relative_path));
+    const candidates = array(relocation_candidates).toSorted((a, b) => compareCandidatePaths(a.relative_path, b.relative_path));
     const observed = exact_observation ?? (candidates.length === 1 ? candidates[0] : null);
     const changes = catalogChanges(original, final);
     const split = original && final && (changes.length || ["relative_path", "artist", "title", "fingerprint"]
@@ -227,7 +232,7 @@ export function renderProblemDetails(container, problem, title, notice, resolve)
     }
     const events = array(data.conflicts);
     const blocked = array(data.blocked_admissions).toSorted((a, b) =>
-      byPath(a.observation?.relative_path, b.observation?.relative_path));
+      compareCandidatePaths(a.observation?.relative_path, b.observation?.relative_path));
     if (!events.length && !blocked.length) return;
     const panel = section("Fingerprint Claims");
     let tooltipId = 0;
@@ -346,7 +351,7 @@ export function renderProblemDetails(container, problem, title, notice, resolve)
     if (messages.length) fields(panel, messages.map((message) => ["Inspection diagnostic", diagnostic(message, "diagnostic")]));
   }
 
-  const remainingPaths = problem.relative_paths.filter((relativePath) => !renderedPaths.has(relativePath)).sort(byPath);
+  const remainingPaths = problem.relative_paths.filter((relativePath) => !renderedPaths.has(relativePath)).sort(compareCandidatePaths);
   if (remainingPaths.length) {
     table(section("Associated Paths"), ["Relative Path"], remainingPaths.map((relativePath) => [path(relativePath)]));
   }

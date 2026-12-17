@@ -1,8 +1,9 @@
-import { adminRequest } from "./admin-api.js?v=44";
-import { fact } from "./admin-catalog.js?v=44";
-import { showMessage } from "./admin-messages.js?v=44";
-import { compileSongExpression, naturalSongOrder, normalizeSongSearchText } from "./admin-song-query.js?v=44";
-import { bindRowSelection, byId, cell, requireResponse, showAdminModal, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=44";
+import { compareOptionalText } from "./presentation-order.js?v=45";
+import { adminRequest } from "./admin-api.js?v=45";
+import { fact } from "./admin-catalog.js?v=45";
+import { showMessage } from "./admin-messages.js?v=45";
+import { compileSongExpression, naturalSongOrder, normalizeSongSearchText } from "./admin-song-query.js?v=45";
+import { bindRowSelection, byId, cell, requireResponse, showAdminModal, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=45";
 
 const historyPath = "/game-history";
 const number = new Intl.NumberFormat();
@@ -62,15 +63,21 @@ function installHistoryTable(prefix, columns, defaultDirection, open, filter) {
   }
 
   function sort() {
-    const { key, text } = columns[sortIndex];
+    const { key, text, emptyIsMissing } = columns[sortIndex];
     const compareValues = text ? naturalSongOrder.compare : compare;
     order = entries.slice().sort((a, b) => {
       const left = a[key];
       const right = b[key];
-      // Missing values remain last in either direction. The archive ID or
-      // deck position breaks equal sort keys independently of direction.
-      if (left == null || right == null) return compare(left == null, right == null) || compare(a.id, b.id);
-      return direction * compareValues(left, right) || compare(a.id, b.id);
+      let primary;
+      if (emptyIsMissing) {
+        primary = compareOptionalText(left, right, direction);
+      } else if (left == null || right == null) {
+        primary = compare(left == null, right == null);
+      } else {
+        primary = direction * compareValues(left, right);
+      }
+      // Round entries use original deck position as their identity.
+      return primary || compare(a.id, b.id);
     });
     updateSortHeadings(headings, sortIndex, direction);
   }
@@ -316,8 +323,8 @@ function installRoundHistory() {
 
   const table = installHistoryTable(prefix, [
     { key: "id", label: "Deck\nPosition", numeric: true },
-    { key: "artist", label: "Artist", text: true },
-    { key: "title", label: "Title", text: true },
+    { key: "artist", label: "Artist", emptyIsMissing: true },
+    { key: "title", label: "Title", emptyIsMissing: true },
     { key: "accepted_player", label: "Player", text: true },
     { key: "result", label: "Result", text: true },
     { key: "points", label: "Points", numeric: true, display: (row) => row.dim ? dash : formatNumber(row.points) },

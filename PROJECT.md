@@ -9115,6 +9115,8 @@ override.
 
 #### A — Application-wide natural sorting audit
 
+**Closed.** See the Assignment A closeout below.
+
 Apply the Section 60.10 rules to administrative and player-facing lists.
 Include Playlist editor Source and Destination songs, the Songmaster playlist
 selector, and interactive sorting on all five main Playlists columns. Preserve
@@ -9255,7 +9257,8 @@ tie-breaker. This preserves historical order within ties. Empty archived
 Artist and Title values are missing and sort last in either direction.
 
 Decisions 115 and 116 are implemented, owner-accepted, and closed with
-Increment A2b. Decision 117 is scheduled for Increment A2c.
+Increment A2b. Decision 117 was implemented in Increment A2c, accepted
+by the architect on the basis of automated verification, and is closed.
 
 ### Assignment A, Increment A2a
 
@@ -9501,3 +9504,89 @@ row at both desktop widths:
 - `/tmp/wst-v44.bkBQcG/v44-1920-short-integrity.png`
 - `/tmp/wst-v44.bkBQcG/v44-1920-long-healthy.png`
 - `/tmp/wst-v44.bkBQcG/v44-1920-long-integrity.png`
+
+
+### Assignment A, Increment A2c
+
+Catalog Problems and Resolve Relocation share a natural path comparator.
+It treats case, accent, Unicode normalization, and equivalent digit runs
+as equal for presentation, then compares exact paths. Identical paths
+compare equal. The assisted chooser continues to preview and submit the
+selected exact path.
+
+Fingerprint conflict records sort by original Artist, Title, and path,
+with missing values last and an exact track ID as the final tie-breaker.
+Details and assisted resolution use the same order for their problem-local
+numbers. Claims retain their causal sequence, and references still point to
+the corresponding records in claimants, rejected updates, and catalog
+owners. File rows retain natural path ordering with exact path ties broken
+deterministically.
+
+Round Details implements Decision 117. The initial order is ascending
+original deck position. Alternate sorts keep equal primary values in
+ascending deck order in both directions. Empty archived Artist and Title
+values sort last in both directions. Sorting preserves the selected round,
+the archived values displayed in Round Information, and the existing
+round identities.
+
+Administrative assets are v45. Production assets are v27, the Audio Test
+entry point is v1, and Alembic head is `0012_scoring_snapshots`.
+The architect accepted A2c and Decision 117 based on the automated
+verification below.
+
+#### A2c verification
+
+Focused coverage exercises identical paths, case and accent variants,
+composed and decomposed Unicode, equivalent digit runs, comparator
+reflexivity, antisymmetry and transitivity, and exact path and track ID
+ties. Firefox coverage verifies both directions of Round Details sorting,
+ascending deck position on ties, selection retention, and preserved
+archived information. The catalog regressions also verify the submitted
+relocation path, the retained conflict track ID, and the claim and owner
+references after reordering.
+
+The test runs use isolated databases and synthetic media. SHA-256 checks
+verified the development database and both retained backups. The changes
+are limited to ordering, so automated verification serves as owner
+acceptance for A2c.
+
+The complete suites passed 1,185 Python tests in 231.73 seconds and 129
+JavaScript tests. The focused suites passed 69 Python tests and six
+JavaScript tests. Catalog Problems, Catalog Mutations, Game History, and
+Administration passed in Firefox 155.0 with Playwright 1.56.0.
+Administration emitted the known `Target closed` teardown warning and
+exited successfully. Ruff lint, JavaScript syntax checks, and
+`git diff --check` passed. The optional Ruff format check still flags
+pre-existing formatting in the Game History runner and the administrative
+asset test, confirmed against the starting revision.
+
+
+### Assignment A closeout
+
+Assignment A is complete and closed. The accepted increments account for
+the approved sorting scope:
+
+- **A2a** applied the shared song ordering to the Playlist editor song
+  grids and made all five main Playlists columns sortable. Catalog Songs
+  and Resolved Songs already followed the song ordering standard.
+- **A2b** applied presentation ordering to the Songmaster Controls and
+  Audio Test playlist selectors, the voluntary transfer chooser, playlist
+  and directory browsing, membership legends, and the audited confirmation
+  and inspection lists. Decisions 115 and 116 are closed.
+- **A2c** completed relocation and fingerprint conflict candidate ordering
+  and implemented Decision 117 for Round Details. Architect acceptance
+  closes Decision 117.
+
+The approved exceptions remain in force. Explicit ranks and chronological
+displays retain their primary order. Fingerprint claims retain their causal
+sequence. Round Details opens in original deck order and uses ascending deck
+position on ties for alternate sorts. Playlist availability groups, folder
+and song grouping, directory hierarchy and special entries, and the leading
+direct-membership legend entry retain their documented precedence.
+
+Database identity normalization, fingerprint generation, reconciliation
+discovery order, portable playlist serialization, deck construction,
+gameplay, scoring, standings, and automatic Songmaster recovery remain
+outside the presentation sorting changes.
+
+The QR code investigation remains deferred. Assignment B has not started.

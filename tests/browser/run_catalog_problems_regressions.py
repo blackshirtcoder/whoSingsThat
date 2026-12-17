@@ -472,6 +472,30 @@ def check_claim_references(page, url, external, details):
                 range.selectNodeContents(span);
                 return range.getClientRects().length === 1 && cell.scrollWidth <= cell.clientWidth;
             }""")
+    tracks[0]["original"]["artist"] = ""
+    tracks[0]["original"]["title"] = ""
+    data["facts"]["tracks"] = tracks[::-1]
+    page.locator("#problems-table tbody tr").filter(has_text="Assisted").click()
+    page.route(endpoint, lambda route: route.fulfill(json=data), times=1)
+    external.click()
+    expect(details.locator("h4").filter(has_text=re.compile(r"^#"))).to_have_text(
+        [f"#1 — {names[1]}", f"#2 — {names[2]}", re.compile(r"^#3 — ")]
+    )
+    expect(claims.locator("tbody td:first-child")).to_have_text(
+        [
+            "Multiple catalog records proposed the same fingerprint",
+            "A rejected change restored the prior owner's fingerprint and blocked another claim",
+        ]
+    )
+    expect(claims.locator("tbody tr").first.locator("td").nth(3)).to_have_text(
+        "#3, #1, #2"
+    )
+    expect(claims.locator("tbody tr").first.locator("td").nth(4)).to_have_text(
+        "#3, #1, #2"
+    )
+    expect(
+        details.locator(".conflict-additional-files tbody td:last-child")
+    ).to_have_text("#1")
     page.set_viewport_size({"width": 1100, "height": 640})
 
 

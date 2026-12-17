@@ -267,7 +267,12 @@ def exercise(page: Page, url: str) -> None:
     problem_rows.filter(has_text="Paper Moon").click()
     page.get_by_role("button", name="Resolve Relocation", exact=True).click()
     dialog = page.get_by_role("dialog", name="Resolve Relocation")
-    expect(dialog.get_by_role("radio")).to_have_count(2)
+    expect(dialog.locator("label.mutation-choice")).to_have_text(
+        [
+            "Relocation/Candidate 2/Mira - Paper Moon.mp3",
+            "Relocation/Candidate 10/Mira - Paper Moon.mp3",
+        ]
+    )
     expect(apply).to_be_disabled()
     expect(dialog.get_by_role("button", name="Preview Song")).to_be_disabled()
     candidate = dialog.get_by_role(
@@ -281,7 +286,17 @@ def exercise(page: Page, url: str) -> None:
     player.wait_for_function("document.querySelector('audio')?.readyState >= 1")
     assert "Candidate+2" in player.locator("audio").get_attribute("src")
     player.evaluate("window.relocationPreview = document.querySelector('audio')")
-    apply.click()
+    with page.expect_request(
+        lambda request: (
+            request.url.endswith("/api/admin/catalog-mutations")
+            and request.method == "POST"
+        )
+    ) as submitted:
+        apply.click()
+    assert (
+        submitted.value.post_data_json["candidate_path"]
+        == "Relocation/Candidate 2/Mira - Paper Moon.mp3"
+    )
     expect(problem_feedback).to_contain_text("Relocation resolved.")
     expect(filter_control).to_have_value("ambiguous_relocation")
     expect(problem_rows).to_have_count(0)
@@ -291,6 +306,11 @@ def exercise(page: Page, url: str) -> None:
     expect(page.locator("#problem-details-content")).to_contain_text("Candidate 10")
 
     filter_control.select_option("fingerprint_conflict")
+    catalog_url = f"{url}api/admin/catalog"
+    before = {
+        track["relative_path"]: str(track["track_id"])
+        for track in page.request.get(catalog_url).json()["tracks"]
+    }
     problem_rows.first.click()
     page.get_by_role("button", name="Resolve Conflict", exact=True).click()
     dialog = page.get_by_role("dialog", name="Resolve Conflict")
@@ -310,6 +330,12 @@ def exercise(page: Page, url: str) -> None:
     apply.click()
     expect(problem_feedback).to_contain_text("Fingerprint conflict resolved.")
     expect(problem_rows).to_have_count(0)
+    after = {
+        track["relative_path"]: str(track["track_id"])
+        for track in page.request.get(catalog_url).json()["tracks"]
+    }
+    assert after["Conflict/Claimant.mp3"] == before["Conflict/Claimant.mp3"]
+    assert "Conflict/Owner.mp3" not in after
     filter_control.select_option("duplicate_recording")
     expect(problem_rows).to_have_count(2)
 

@@ -4,12 +4,15 @@ export function compareExact(left, right) {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-export function compareNames(left, right, leftId, rightId) {
+export function compareOptionalText(left, right, direction = 1) {
   const leftMissing = left == null || left === "";
   const rightMissing = right == null || right === "";
   return Number(leftMissing) - Number(rightMissing)
-    || (leftMissing ? 0 : naturalTextOrder.compare(left, right))
-    || compareExact(leftId, rightId);
+    || (leftMissing ? 0 : direction * naturalTextOrder.compare(left, right));
+}
+
+export function compareNames(left, right, leftId, rightId) {
+  return compareOptionalText(left, right) || compareExact(leftId, rightId);
 }
 
 export function comparePlaylistNames(a, b) {

@@ -1,5 +1,6 @@
 """Exercise Game History in Firefox using isolated archive and server fixtures."""
 
+import re
 import socket
 from argparse import ArgumentParser
 from contextlib import contextmanager
@@ -7,6 +8,7 @@ from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
 from time import monotonic
+from uuid import UUID
 
 from playwright.sync_api import Page, expect, sync_playwright
 from run_live_lifecycle import button, connect, identify, server
@@ -189,7 +191,14 @@ def verify(page, browser, url):
     )
     expect(rows(page, "round-history").locator("td:last-child").nth(4)).to_have_text("0")
     expect(rows(page, "round-history").locator("td:last-child").nth(1)).to_have_text("—")
-    verify_sorts(page, "round-history", ["Deck Position", "Artist", "Title", "Player", "Result", "Points"], {0, 5}, ["—"], -1)
+    verify_sorts(
+        page,
+        "round-history",
+        ["Deck Position", "Artist", "Title", "Player", "Result", "Points"],
+        {0, 5},
+        ["—", ""],
+        -1,
+    )
     heading.click()
     artist = rounds.get_by_label("Artist", exact=True)
     expect(button(rounds, "Round Information…")).to_be_disabled()
@@ -256,6 +265,24 @@ def verify(page, browser, url):
             expect(info.locator("#round-outcome-facts")).to_contain_text("Maya Ortiz")
         button(info, "Close").click()
         expect(entry).to_be_focused()
+
+    result.select_option("")
+    round_rows = rows(page, "round-history")
+    selected_round = round_rows.filter(
+        has=page.locator("td:first-child", has_text=re.compile(r"^2$"))
+    )
+    selected_round.click()
+    for column in ("Artist", "Title"):
+        for _ in range(2):
+            button(rounds, column).click()
+            expect(round_rows.locator("td:first-child")).to_have_text(
+                [re.compile(r"^[1456789]$")] * 7 + ["2", "3"]
+            )
+            expect(selected_round).to_have_attribute("aria-selected", "true")
+    open_info.click()
+    expect(info.locator("#round-song-facts dd")).to_have_text(["", "", "2", "12 s"])
+    expect(info.locator("#round-outcome-facts")).to_contain_text("Too short")
+    button(info, "Close").click()
 
     page.keyboard.press("Escape")
     expect(rounds).to_be_hidden()
@@ -393,6 +420,12 @@ if __name__ == "__main__":
         try:
             tie = fixture_game(6, "Zero-point Tie", BASE.replace(day=9), second_player="Casey Lane")
             save_completed_game_history(engine, tie)
+            with engine.begin() as connection:
+                connection.exec_driver_sql(
+                    "UPDATE completed_game_deck_entries SET artist = '', title = '' "
+                    "WHERE game_id = ? AND original_position IN (2, 3)",
+                    (str(UUID(int=1)),),
+                )
         finally:
             engine.dispose()
         fixture = args.fixture or root / "screenshots-fixture"
