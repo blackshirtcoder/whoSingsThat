@@ -1,5 +1,6 @@
 from bisect import bisect_right
 from decimal import Decimal
+from fractions import Fraction
 from math import inf, nextafter
 
 import pytest
@@ -23,6 +24,7 @@ from who_sings_that.domain.scoring import (
         (40, "0", 0, 1),
         (7, "1", 7, 3),
         (5, "0.99999999", 4.99999995, 1),
+        (2**53 - 1, "0.999999999999999999", float(2**53 - 1), 1),
     ],
 )
 def test_scoring_preview_matches_every_authoritative_point_boundary(
@@ -238,3 +240,35 @@ def test_multiplier_one_keeps_all_awards_constant():
         assert calculate_points(ScoringChoice.TITLE, 30, Decimal(".1"), elapsed, rules) == 0
         assert calculate_points(ScoringChoice.BOTH, 30, Decimal(".1"), elapsed, rules) == 47
     assert all(not choice["drop_times"] for choice in scoring_point_drops(30, Decimal(".1"), rules).values())
+
+
+@pytest.mark.parametrize(
+    ("duration", "plateau", "maximum", "base", "boundary", "award"),
+    [
+        (30, "0.1", "3", 60, 25.5, 80),
+        (30, "0", "3", 60, 20.5, 98),
+        (32, "0.25", "2.5", 40, 20.0, 70),
+        (19, "0", "1.75", 76, 9.0, 106),
+        (16, "0.5", "1.000001", 8_000_000, 9.0, 8_000_007),
+    ],
+)
+def test_integer_award_and_adjacent_timestamps_against_exact_oracle(
+    duration, plateau, maximum, base, boundary, award,
+) -> None:
+    configuration = (
+        DEFAULT_SCORING_CONFIGURATION
+        if (base, maximum) == (60, "3")
+        else ScoringConfiguration(0, 0, base, Decimal(maximum))
+    )
+    choice = ScoringChoice.BOTH
+    fraction = Decimal(plateau)
+    curve = scoring_point_drops(duration, fraction, configuration)["both"]
+    assert calculate_points(choice, duration, fraction, boundary, configuration) == award
+    for elapsed in (nextafter(boundary, -inf), boundary, nextafter(boundary, inf)):
+        # Independently interpolate the endpoint awards as a weighted average.
+        plateau_end = Fraction(plateau) * duration
+        progress = (Fraction(str(elapsed)) - plateau_end) / (duration - plateau_end)
+        peak_award = base * Fraction(maximum)
+        expected = int((1 - progress) * peak_award + progress * base)
+        assert calculate_points(choice, duration, fraction, elapsed, configuration) == expected
+        assert curve["initial_points"] - bisect_right(curve["drop_times"], elapsed) == expected

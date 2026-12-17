@@ -1,11 +1,11 @@
 """Pure scoring arithmetic for Who Sings That? V1."""
 
-from bisect import bisect_right
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from enum import Enum
-from functools import cache, lru_cache
-from struct import pack, unpack
+from fractions import Fraction
+from functools import lru_cache
+from math import inf, nextafter
 
 
 class ScoringChoice(Enum):
@@ -58,7 +58,7 @@ class ScoringConfiguration:
                 f"must be a number from 1 to {MAX_ROUND_POINTS:,} "
                 f"with at most {MAX_MULTIPLIER_DECIMAL_PLACES} digits after the decimal point",
             )
-        peak = {base: int(base * maximum) for base in bases}
+        peak = {base: int(base * Fraction(maximum)) for base in bases}
         if max(peak.values()) > MAX_ROUND_POINTS:
             raise InvalidScoringValue(
                 "maximum_score_multiplier", f"must keep each answer at or below {MAX_ROUND_POINTS:,} points"
@@ -126,7 +126,7 @@ def exact_speed_multiplier(
     elapsed_time: float | Decimal,
     configuration: ScoringConfiguration = DEFAULT_SCORING_CONFIGURATION,
 ) -> Decimal:
-    """Return the exact Decimal multiplier used by authoritative scoring."""
+    """Return the Decimal multiplier for display and archival."""
 
     duration_decimal, plateau_decimal, elapsed_decimal = _validated_inputs(
         duration, plateau_fraction, elapsed_time
@@ -165,8 +165,20 @@ def calculate_points(
     """Return awarded points, truncated after applying the speed multiplier."""
 
     base = configuration.base_score(choice)
-    multiplier = exact_speed_multiplier(duration, plateau_fraction, elapsed_time, configuration)
-    return int(Decimal(base) * multiplier)
+    duration_decimal, plateau_decimal, elapsed_decimal = _validated_inputs(
+        duration, plateau_fraction, elapsed_time
+    )
+    maximum = Fraction(configuration.maximum_score_multiplier)
+    duration_exact = Fraction(duration_decimal)
+    plateau_end = Fraction(plateau_decimal) * duration_exact
+    elapsed_exact = Fraction(elapsed_decimal)
+
+    if elapsed_exact <= plateau_end:
+        return int(base * maximum)
+
+    # Keep the ramp and the multiplication exact until the final truncation.
+    ramp_remaining = (duration_exact - elapsed_exact) / (duration_exact - plateau_end)
+    return base + int(base * (maximum - 1) * ramp_remaining)
 
 
 def scoring_curve(
@@ -198,25 +210,20 @@ def _point_drop_times(
     if start == end:
         return ()
 
-    # Positive double bit patterns sort in elapsed-time order. Find the first
-    # representable elapsed time below each award using the actual Decimal rule.
-    # This preserves inclusive integer-point boundaries without a JS epsilon.
-    last_elapsed = unpack(">Q", pack(">d", duration))[0]
-
-    def elapsed_for(bits: int) -> float:
-        return unpack(">d", pack(">Q", bits))[0]
-
-    @cache
-    def negative_points(bits: int) -> int:
-        return -calculate_points(
-            choice, duration, plateau_fraction, elapsed_for(bits), configuration
-        )
-
-    elapsed_bits = range(last_elapsed + 1)
-    return tuple(
-        elapsed_for(bisect_right(elapsed_bits, -points, key=negative_points))
-        for points in range(start, end, -1)
+    # Solve for the inclusive time of each integer award. Converting the exact
+    # boundary to a double gives either the first value below the award or its
+    # predecessor. As in calculate_points, compare the double's decimal spelling.
+    extra_points = configuration.base_score(choice) * (
+        Fraction(configuration.maximum_score_multiplier) - 1
     )
+    seconds_per_point = duration * (1 - Fraction(plateau_fraction)) / extra_points
+
+    def first_below(points: int) -> float:
+        boundary = duration - (points - end) * seconds_per_point
+        rounded = float(boundary)
+        return rounded if Fraction(str(rounded)) > boundary else nextafter(rounded, inf)
+
+    return tuple(first_below(points) for points in range(start, end, -1))
 
 
 @lru_cache(maxsize=128)

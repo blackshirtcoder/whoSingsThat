@@ -609,16 +609,17 @@ async def test_authoritative_settings_protocol_permissions_warning_and_broadcast
     songmaster, contestant, *_ = await _create_two_player_game(running_server)
     try:
         initial = await _next_state_after(contestant, state="lobby")
-        unrepresentable = await _command(
-            songmaster,
-            "set_game_settings",
-            {
-                "playback_offset_seconds": 0,
-                "playback_duration_seconds": 10**310,
-                "speed_bonus_plateau_percent": 10,
-            },
-        )
-        assert unrepresentable["error"]["code"] == "invalid_command"
+        for duration in (2**53, 2**63 - 1, 2**63, 10**310):
+            unrepresentable = await _command(
+                songmaster,
+                "set_game_settings",
+                {
+                    "playback_offset_seconds": 0,
+                    "playback_duration_seconds": duration,
+                    "speed_bonus_plateau_percent": 10,
+                },
+            )
+            assert unrepresentable["error"]["code"] == "invalid_command"
         unauthorized = await _command(
             contestant,
             "set_game_settings",

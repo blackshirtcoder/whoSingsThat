@@ -8,7 +8,8 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, event, text
+from sqlalchemy.exc import OperationalError
 
 from who_sings_that.application import (
     AcceptScoreRequest,
@@ -17,6 +18,7 @@ from who_sings_that.application import (
     CloseGameRequest,
     CorrectScoreRequest,
     CreateGameRequest,
+    EndGameRequest,
     FinishGameRequest,
     GameController,
     PlaySongRequest,
@@ -24,9 +26,17 @@ from who_sings_that.application import (
     SelectProvisionalScoreRequest,
     StaleGameSessionError,
 )
+from who_sings_that.application.start_game import is_track_available
+from who_sings_that.catalog import (
+    MediaStatus,
+    MetadataSource,
+    MetadataStatus,
+    TrackMetadata,
+)
 from who_sings_that.database import (
     create_sqlite_engine,
     get_completed_game_history,
+    import_tracks,
     upgrade_database,
 )
 from who_sings_that.database.playback_scoring import (
@@ -50,6 +60,7 @@ from who_sings_that.domain import (
 )
 from who_sings_that.domain.engine import (
     PlaySongNotAllowedError,
+    TrackAvailabilityError,
     UnauthorizedEndGameError,
 )
 from who_sings_that.domain.scoring import ScoringConfiguration
@@ -115,7 +126,7 @@ def resolved_playlist(*tracks: TrackReference) -> ResolvedPlaylist:
     )
 
 
-def scoring_engine(*tracks: TrackReference):
+def scoring_engine(*tracks: TrackReference, elapsed: float = 8):
     monotonic_clock = MutableMonotonicClock()
     engine = GameEngine(
         GameSettings(
@@ -147,7 +158,7 @@ def scoring_engine(*tracks: TrackReference):
         GAME_ID,
         active_round.round_id,
         "winner-token",
-        active_round.playback_started_monotonic + 8,
+        active_round.playback_started_monotonic + elapsed,
     )
     engine.reveal_answer(GAME_ID, active_round.round_id, "songmaster-token")
     return engine, game, monotonic_clock, active_round
@@ -652,3 +663,90 @@ async def test_two_successive_rounds_keep_cumulative_scoring_isolated(
     assert game.last_completed_round is second
     assert game.scoring_correction_round_id == second_round.round_id
     await controller.stop()
+
+
+@pytest.mark.asyncio
+async def test_score_acceptance_is_retryable_under_sqlite_exclusive_lock(
+    controller_storage: tuple[Engine, Path],
+) -> None:
+    database, music_root = controller_storage
+    relative_path = Path("next.mp3")
+    (music_root / relative_path).write_bytes(b"synthetic media")
+    stored, = import_tracks(database, [
+        TrackMetadata(
+            relative_path=relative_path,
+            artist="Next Artist",
+            title="Next Title",
+            duration_seconds=180,
+            file_size_bytes=15,
+            metadata_source=MetadataSource.FILENAME,
+            metadata_status=MetadataStatus.COMPLETE,
+            media_status=MediaStatus.VALID,
+        )
+    ])
+    next_track = TrackReference(stored.track_id, 180, "Next Artist", "Next Title")
+    engine, game, _, active = scoring_engine(TRACKS[0], next_track)
+    controller = make_controller(controller_storage, engine)
+
+    @event.listens_for(database, "connect")
+    def set_busy_timeout(connection, _):
+        connection.execute("PRAGMA busy_timeout = 0")
+
+    database.dispose()
+    engine._track_is_available = lambda track_id: is_track_available(database, music_root, track_id)
+    await controller.start()
+    try:
+        await controller.submit_request(
+            SelectProvisionalScoreRequest(GAME_ID, active.round_id, "songmaster-token", ScoringChoice.TITLE)
+        )
+        request = AcceptScoreRequest(GAME_ID, active.round_id, "songmaster-token", ScoringChoice.BOTH)
+        before = controller.latest_projection
+        with database.connect() as lock:
+            lock.exec_driver_sql("BEGIN EXCLUSIVE")
+            with pytest.raises(TrackAvailabilityError) as rejected:
+                await controller.submit_request(request)
+            assert isinstance(rejected.value.__cause__, OperationalError)
+            assert "database is locked" in str(rejected.value.__cause__)
+            assert controller.is_running
+            assert engine.state is GameState.SCORING and game.active_round is active
+            assert game.provisional_scoring_choice is ScoringChoice.TITLE
+            assert game.members["winner-token"].committed_score == game.deck_pointer == 0
+            assert game.completed_rounds == game.skipped_deck_entries == ()
+            assert controller.latest_projection is before
+
+        completed = await controller.submit_request(request)
+        assert completed.awarded_points == 157
+        assert game.completed_rounds == (completed,)
+        assert game.deck_pointer == 1 and game.skipped_deck_entries == ()
+        assert game.members["winner-token"].committed_score == 157
+        with pytest.raises(ScoringNotAllowedError):
+            await controller.submit_request(request)
+        assert game.members["winner-token"].committed_score == 157
+        assert game.deck_pointer == 1 and game.completed_rounds == (completed,)
+    finally:
+        await controller.stop()
+
+
+@pytest.mark.asyncio
+async def test_exact_boundary_award_agrees_in_projection_commit_and_history(
+    controller_storage: tuple[Engine, Path],
+) -> None:
+    engine, game, _, active = scoring_engine(TRACKS[0], elapsed=25.5)
+    controller = make_controller(controller_storage, engine)
+    await controller.start()
+    try:
+        request_args = (GAME_ID, active.round_id, "songmaster-token", ScoringChoice.BOTH)
+        await controller.submit_request(SelectProvisionalScoreRequest(*request_args))
+        scoring = controller.latest_projection.public.round_status
+        assert scoring["provisional_points"] == 80
+
+        completed = await controller.submit_request(AcceptScoreRequest(*request_args))
+        assert completed.awarded_points == game.members["winner-token"].committed_score == 80
+        await controller.submit_request(EndGameRequest(GAME_ID, "songmaster-token"))
+        archived = get_completed_game_history(controller_storage[0], GAME_ID)
+        entry, = archived.deck_entries
+        assert entry.awarded_points == 80 and entry.buzz_elapsed_seconds == Decimal("25.5")
+        assert entry.scoring_multiplier is not None
+        assert archived.scoring_configuration == game.scoring_configuration
+    finally:
+        await controller.stop()

@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -406,3 +407,46 @@ def test_songmaster_history_distinguishes_reconnect_and_role_succession() -> Non
     ]
     assert history.songmaster_events[-1].previous_participant_id == 2
     assert history.songmaster_events[-1].resulting_participant_id == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("overflow_at", ["root", "deck_entry"])
+async def test_sqlite_history_binding_overflow_uses_recoverable_persistence_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, overflow_at: str,
+) -> None:
+    database_path = tmp_path / "overflow.sqlite3"
+    upgrade_database(database_path)
+    music_root = tmp_path / "music"
+    music_root.mkdir()
+    engine, _ = started_game(TrackReference(1, 30, "Artist", "Title"))
+    controller, database = controller_for(engine, database_path, music_root)
+    persist = controller_module.save_completed_game_history
+
+    def write_with_overflow(database, history):
+        # Simulate a conversion failure after producing the valid frozen
+        # snapshot, at either the root or a child SQLite integer binding.
+        if overflow_at == "root":
+            history = replace(history, playback_offset_seconds=2**63)
+        else:
+            entry, = history.deck_entries
+            history = replace(
+                history,
+                deck_entries=(replace(entry, configured_playback_offset_seconds=2**63),),
+            )
+        return persist(database, history)
+
+    monkeypatch.setattr(controller_module, "save_completed_game_history", write_with_overflow)
+    await controller.start()
+    try:
+        with pytest.raises(CompletedGameHistoryPersistenceError) as error:
+            await controller.submit_request(EndGameRequest(GAME_IDS[0], "sm"))
+        assert isinstance(error.value.__cause__, OverflowError)
+        assert controller.is_running and engine.state is GameState.FINISHED
+        assert list_completed_games(database) == ()
+        assert not controller.is_completed_history_persisted(GAME_IDS[0])
+        monkeypatch.setattr(controller_module, "save_completed_game_history", persist)
+        await controller.submit_request(RetryCompletedGamePersistenceRequest(GAME_IDS[0], "sm"))
+        assert get_completed_game_history(database, GAME_IDS[0]) == engine.active_game.completed_game_history
+    finally:
+        await controller.stop()
+        database.dispose()

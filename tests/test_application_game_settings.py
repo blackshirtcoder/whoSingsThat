@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 
@@ -9,11 +10,13 @@ from who_sings_that.application import (
     CancelGameRequest,
     CreateGameRequest,
     CurrentConnectionRequest,
+    EndGameRequest,
     GameController,
     SetGameSettingsRequest,
 )
 from who_sings_that.database import (
     create_sqlite_engine,
+    get_completed_game_history,
     upgrade_database,
 )
 from who_sings_that.database.playback_preferences import (
@@ -169,5 +172,53 @@ async def test_failed_sqlite_write_rolls_back_live_settings_and_projection(
         assert applied.applied
         assert game.settings == request.settings
         assert load_playback_preferences(database_engine, "remembered") == request.settings
+    finally:
+        await controller.stop()
+
+
+@pytest.mark.asyncio
+async def test_repair_legacy_seconds_and_archive_maximum_accepted_settings(
+    storage: tuple[Engine, Path],
+) -> None:
+    database, music_root = storage
+    with database.begin() as connection:
+        connection.exec_driver_sql("""
+            UPDATE playback_preferences SET playback_offset_seconds = '9223372036854775808'
+            WHERE kind = 'remembered'
+        """)
+    maximum = 2**53 - 1
+    accepted = GameSettings(maximum, maximum)
+    controller = GameController(database, music_root)
+    await controller.start()
+    try:
+        game = await controller.submit_request(
+            CreateGameRequest("sm", "Songmaster", "sm-a")
+        )
+        assert game.settings == GameSettings()
+        before = controller.latest_projection
+        for rejected in (maximum + 1, 2**63 - 1, 2**63):
+            for field in ("playback_offset_seconds", "playback_duration_seconds"):
+                proposed = replace(GameSettings(), **{field: rejected})
+                with pytest.raises(InvalidGameSettingsError) as error:
+                    await controller.submit_request(
+                        SetGameSettingsRequest(game.game_session_id, "sm", proposed)
+                    )
+                assert error.value.field == field
+                assert controller.latest_projection is before
+        warning = await controller.submit_request(
+            SetGameSettingsRequest(game.game_session_id, "sm", accepted)
+        )
+        assert warning.confirmations_required == ("long_offset",)
+        result = await controller.submit_request(
+            SetGameSettingsRequest(game.game_session_id, "sm", accepted, ("long_offset",))
+        )
+        assert result.applied
+        assert load_playback_preferences(database, "remembered") == accepted
+
+        await controller.submit_request(EndGameRequest(game.game_session_id, "sm"))
+        archived = get_completed_game_history(database, game.game_session_id)
+        assert archived == game.completed_game_history
+        assert archived.playback_offset_seconds == archived.playback_duration_seconds == maximum
+        assert controller.is_running
     finally:
         await controller.stop()

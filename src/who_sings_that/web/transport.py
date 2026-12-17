@@ -1167,6 +1167,7 @@ _ERROR_CODES_BY_CLASS: Final[dict[str, str]] = {
     "NoStructurallyEligibleTracksError": "no_eligible_tracks",
     "GameSuspendedForSongmasterRecoveryError": "game_suspended",
     "ScoringConfigurationError": "scoring_configuration_invalid",
+    "TrackAvailabilityError": "track_availability_failed",
     "PlaybackPreferencesError": "playback_preferences_failed",
     "CompletedGameHistoryPersistenceError": "history_persistence_failed",
     "CompletedGameHistoryConflictError": "history_persistence_failed",
@@ -1194,6 +1195,7 @@ _PUBLIC_MESSAGES: Final[dict[str, str]] = {
         "Scoring configuration is missing, invalid, or unreadable. "
         "Check Playback and Scoring in Administration before creating a game."
     ),
+    "track_availability_failed": "Song availability could not be checked. Try again.",
     "playback_preferences_failed": "Playback preferences could not be read or saved.",
     "history_persistence_failed": "Completed game history could not be saved.",
     "server_shutting_down": "The server is shutting down.",

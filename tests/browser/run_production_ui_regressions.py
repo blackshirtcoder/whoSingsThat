@@ -5,6 +5,7 @@ import re
 from decimal import Decimal
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from math import inf, nextafter
 from pathlib import Path
 from threading import Thread
 
@@ -1235,6 +1236,20 @@ def check_result_case(
     page.close()
 
 
+def check_exact_scoring_boundary(page: Page, url: str) -> None:
+    page.goto(url)
+    curve = scoring_point_drops(30, Decimal("0.1"))["both"]
+    timestamps = [nextafter(25.5, -inf), 25.5, nextafter(25.5, inf)]
+    points = page.evaluate(
+        """async ([curve, timestamps]) => {
+            const { previewPoints } = await import("/static/scoring-graph.js");
+            return timestamps.map((elapsed) => previewPoints(curve, elapsed));
+        }""",
+        [curve, timestamps],
+    )
+    assert points == [80, 80, 79], points
+
+
 def main() -> None:
     root = Path(__file__).resolve().parents[2]
     handler = partial(FixtureHandler, directory=str(root))
@@ -1245,6 +1260,10 @@ def main() -> None:
         try:
             with sync_playwright() as playwright:
                 browser = playwright.firefox.launch()
+                page = browser.new_page()
+                check_exact_scoring_boundary(page, url)
+                page.close()
+                print("PASS Firefox scoring preview at and adjacent to the exact 80-point boundary")
                 for width, height in [(1280, 800), (360, 640)]:
                     for configuration in (
                         DEFAULT_SCORING_CONFIGURATION,

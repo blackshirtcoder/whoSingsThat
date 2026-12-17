@@ -970,6 +970,13 @@ Play Song returns the immutable pending preparation when it finds a playable
 candidate. If the scan exhausts the deck, the game stays in `ROUND_COMPLETE`
 with Finish Game available and any score-correction window still open. Finish
 Game returns finalization facts after the synchronous archive write.
+
+The availability read runs before the corresponding transition commits.
+A catalog read failure leaves a requested Start, Play Song, timeout Reveal,
+Accept Score, or preparation failure acknowledgement available for retry.
+Disconnect and connection replacement still normalize the game in the same
+event during a catalog read failure. Their normalization applies only a duration scan in that
+case. The next authorized Play Song rescans media before binding a preparation.
 Exhaustion and transition K create no preparation UUID or timer.
 
 Target: `FINISHED`.
@@ -8741,11 +8748,12 @@ their own validated snapshot for all authoritative calculations and
 projections.
 
 Playback uses integer seconds and Decimal percent, with the established
-nonnegative offset, positive duration, finite numeric seconds, and 0–100
-inclusive plateau bounds. The existing Songmaster browser editor represents
-seconds as safe JavaScript integers and submits its plateau as a JavaScript
-number. Administrative and factory persistence retain the text precision
-accepted by the shared server validation.
+nonnegative offset, positive duration, and 0–100 inclusive plateau bounds.
+The server accepts at most 9,007,199,254,740,991 seconds for offset and
+duration. Both fields round-trip through browser safe integers and SQLite
+history integers. The Songmaster browser editor submits its plateau as a
+JavaScript number. Administrative and factory persistence retain the text
+precision accepted by the shared server validation.
 
 Scoring accepts plain ASCII integers and plain decimal text. The technical
 limits are 2,147,483,647 for a base award, the multiplier, and the resulting
@@ -8756,9 +8764,9 @@ calculations. The exact JSON playback preview is limited to 4,096 serialized
 point-change cutoffs across Artist, Title, and Both. This bounds the
 time spent calculating its exact thresholds and the snapshot size. The
 limit depends on the product of each base award and the change in
-multiplier. With multiplier 1.0 there are zero cutoffs. Authoritative
-scoring keeps the existing Decimal ramp and truncates the multiplied
-award to an integer.
+multiplier. With multiplier 1.0 there are zero cutoffs. The authoritative
+award uses exact rational interpolation and truncates once to an integer.
+The Decimal multiplier remains available for display and archival.
 
 The `completed_games` root stores the three base awards as integers and
 the maximum multiplier as exact decimal text. Older development archives
@@ -10087,3 +10095,126 @@ if [ "$(realpath -e -- "$wst_audition")" = "$wst_audition" ] &&
   rm -rI -- "$wst_audition"
 fi
 ```
+
+### Assignment D1, Increment D1a
+
+The architect and owner approved remediation of findings D1-01 through
+D1-04 from GPT-6.3-Astra's independent Assignment D1 audit. The complete
+[original report](docs/assignment-d1-independent-audit.md) is retained
+verbatim. The reviewed baseline is `f4b8663e22dc48ed971873c5f59afd9c41cfd2c8` on `master`,
+matching `origin/master`, with Assignments A through C accepted.
+The baseline is application v0.3.0, Administration assets v46, production
+assets v30, sound assets v2, Audio Test entry point v2, and Alembic head
+`0012_scoring_snapshots`. Its accepted automated totals are 1,188 Python
+and 129 JavaScript tests.
+
+Confirm each finding against the baseline, then make the smallest correction
+that preserves the approved gameplay and persistence rules. Use disposable
+databases and synthetic media for focused and full verification. D1-05
+through D1-09 and diagnostic exception retention are outside D1a.
+
+#### D1-01 — Songmaster recovery continuation
+
+With an earlier scored round, reveal the next buzzed answer and disconnect
+the Songmaster before score acceptance. Both a returning incumbent and an
+automatically promoted contestant recovered authority, then hit the
+`AUDIO_PREPARING` previous-answer invariant on Play Song. The controller
+stopped because the retained display identified the revealed void while the
+invariant required the earlier scored answer.
+
+The invariant now recognizes the revealed Songmaster-loss void from the
+in-memory round history. The revealed answer remains on screen during
+preparation and the new answer becomes hidden on entry to `PLAYING`, as in
+the approved display sequence. Live void status clears at the established
+boundary. Tests go through the controller, restore capability, start actual
+playback of the third deck entry in both recovery modes, and check the
+earlier award, one void, the deck pointer, and the persisted history.
+
+#### D1-02 — Database failures during gameplay transitions
+
+An isolated SQLite exclusive lock reproduced a controller failure during
+score acceptance. The controller stopped in `ROUND_COMPLETE` after awarding
+157 points, recording one completed round, and advancing the pointer to 1.
+Fault injection also reproduced failures at Start Game, Play Song, timeout Reveal,
+preparation failure acknowledgement, Songmaster disconnect or replacement,
+and contestant playback-client disconnect or replacement. Start Game
+previously scanned twice, including once after committing the game start.
+
+An unavailable catalog read yields a retryable operation error. Requested
+operations preflight their availability scan before changing live facts,
+and commit the resulting deck selection once. Retry uses the same request
+while its original state and authorization still hold. The scan preserves
+existing missing-media and duration-ineligible outcomes when it completes.
+
+A connection loss or replacement is an observation of an already changed
+connection. It still normalizes the game and retires the relevant timers if
+the catalog read fails. In this case the engine can establish duration
+eligibility from the prepared deck and defers the media check to the next
+Play Song scan. This is an outage-only exception to the entry scan in
+Section 29. Any incomplete media scan is discarded, so a catalog outage
+cannot create a media skip or false exhaustion. Preparation loss keeps the
+prospective entry, while a played interruption still consumes its entry once.
+Exclusive SQLite locks cover score acceptance, timeout Reveal, preparation
+failure acknowledgement, and contestant playback-client loss. Regression
+coverage checks the retained provisional score, duplicate acceptance rejection,
+unchanged projection for rejected requests, timers, membership, normalization,
+and retry with the same or next correct deck entry.
+
+#### D1-03 — Persistable playback settings
+
+Previously the server accepted playback seconds up to the largest finite
+Python float, although the production editor already required JavaScript
+safe integers. The baseline accepted 9,223,372,036,854,775,808 seconds as a
+game duration through the settings payload and persisted it as remembered
+text. End Game entered `FINISHED` and the SQLite integer binding stopped the
+controller. A binding overflow also reproduced the controller failure at a
+deck-entry write.
+
+The shared validator caps both seconds fields at 9,007,199,254,740,991.
+Remembered and factory settings, live commands, and remembered writes use
+the same bound. Previously stored invalid remembered settings use the
+existing default fallback and can be overwritten by an accepted settings
+save. Invalid factory settings still return the existing error to the game
+editor and are editable with field diagnostics in Administration. The
+long-offset confirmation still applies. History conversion failures use the
+existing recoverable persistence path and preserve the frozen game for retry.
+
+Tests cover the maximum, the next integer, SQLite's signed-integer limit
+and its first overflow value, including rejection through the WebSocket API, invalid stored rows, factory repair,
+remembered repair followed by successful archival, and atomic rollback and
+retry after binding overflow. The database schema required no migration.
+
+#### D1-04 — Exact scoring boundaries
+
+The default 30-second round with 10% plateau, 3× maximum, a 25.5-second
+buzz, and the Both base of 60 reproduced an award of 79. Decimal division
+rounded the repeating multiplier before multiplication and truncation.
+The final award now retains the rational ramp through multiplication and
+truncates once. This awards 80 at the boundary and 79 at the next
+representable timestamp above it. The audit's second example with no plateau
+and a 20.5-second buzz awards 98.
+
+An independent weighted-endpoint oracle checks the boundary and adjacent
+timestamps across varied scoring configurations. The preview cutoffs use
+the same exact scoring rule, and the controller test verifies 80 in the
+provisional projection, committed score, and persisted round. Existing
+archived scores are read as stored. Game scoring snapshots and the Decimal
+multiplier representation are preserved.
+
+#### Verification and open items
+
+The four approved findings were independently reproduced and checked against
+the full audit. The complete regression suites passed 1,216 Python tests
+and 129 JavaScript tests. The focused controller, domain scoring, settings,
+and history run passed 120 Python tests. An additional fixed-seed comparison ran 6,095
+exact award and preview checks across 80 valid configurations.
+
+Firefox 155.0 with Playwright 1.56.0 passed production gameplay and scoring
+at desktop and mobile sizes, live lifecycle, and Playback and Scoring.
+The production suite checks the 80-point boundary and both neighboring
+browser timestamps. Tests used disposable databases and synthetic media.
+Checksums matched the original development database and both retained backups.
+Ruff, Git whitespace validation, and the Alembic head check passed.
+
+Findings D1-05 through D1-09 and diagnostic exception retention remain open
+for separately authorized work.

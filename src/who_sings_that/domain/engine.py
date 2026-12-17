@@ -6,10 +6,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from enum import Enum
+from logging import getLogger
 from math import isfinite
 from numbers import Real
 from random import shuffle as random_shuffle
-from sys import float_info
 from time import monotonic
 from uuid import UUID, uuid4
 
@@ -71,9 +71,16 @@ from .scoring import (
     exact_speed_multiplier,
 )
 
+logger = getLogger(__name__)
+MAX_PLAYBACK_SECONDS = 2**53 - 1  # JavaScript Number.MAX_SAFE_INTEGER
+
 
 class GameEngineError(RuntimeError):
     """Base class for game-engine request failures."""
+
+
+class TrackAvailabilityError(GameEngineError):
+    """A catalog read could not determine whether a track is available."""
 
 
 class ActiveGameExistsError(GameEngineError):
@@ -589,12 +596,7 @@ class GameEngine:
             raise NoPlaylistSelectedError(
                 "a prepared playlist deck is required before Start Game"
             )
-        selection = select_deck_candidate(
-            deck,
-            game.deck_pointer,
-            game.settings.playback_duration_seconds,
-            track_is_available=self._track_is_available,
-        )
+        selection = self._scan_next_candidate(game, game.deck_pointer)
         if selection.exhausted:
             raise StartGameNotAllowedError(
                 "Start Game requires at least one playable deck entry"
@@ -615,7 +617,7 @@ class GameEngine:
         game.playlist_selection_editable = False
         game.started_at = started_at
 
-        self._transition_to(GameState.ROUND_COMPLETE)
+        self._enter_round_complete(game, selection)
 
         return game
 
@@ -806,12 +808,12 @@ class GameEngine:
             raise InvalidGameSettingsError(
                 "Playback duration must be greater than zero.", field="playback_duration_seconds"
             )
-        # Browser projections and playback clocks represent seconds as doubles.
+        # Seconds must round-trip through browser numbers and SQLite history integers.
         for value, field, label in (
             (offset, "playback_offset_seconds", "Playback offset"),
             (duration, "playback_duration_seconds", "Playback duration"),
         ):
-            if value > float_info.max:
+            if value > MAX_PLAYBACK_SECONDS:
                 raise InvalidGameSettingsError(
                     f"{label} is too large. Enter a smaller number of seconds.", field=field
                 )
@@ -929,12 +931,7 @@ class GameEngine:
                 "with usable audio"
             )
 
-        selection = select_deck_candidate(
-            deck,
-            game.deck_pointer,
-            game.settings.playback_duration_seconds,
-            track_is_available=self._track_is_available,
-        )
+        selection = self._scan_next_candidate(game, game.deck_pointer)
         deck_entry = selection.candidate
         if deck_entry is None:
             # Media can become unavailable while waiting in ROUND_COMPLETE.
@@ -1241,6 +1238,7 @@ class GameEngine:
                 "preparation failure is not pending acknowledgement"
             )
 
+        selection = self._scan_next_candidate(game, game.deck_pointer + 1)
         entry = pending.deck_entry
         game.skipped_deck_entries += (
             SkippedDeckEntry(
@@ -1257,10 +1255,9 @@ class GameEngine:
                 speed_bonus_plateau_percent=(pending.speed_bonus_plateau_percent),
             ),
         )
-        game.deck_pointer += 1
         game.pending_audio_preparation = None
         game.audio_preparation_responses = None
-        self._transition_to(GameState.ROUND_COMPLETE)
+        self._enter_round_complete(game, selection)
         return game
 
     def accept_buzz(
@@ -1388,17 +1385,18 @@ class GameEngine:
         if not isinstance(termination, RoundTermination):
             raise DomainInvariantError("AWAITING_REVEAL requires a termination outcome")
 
+        selection = None
+        if termination.reason is RoundTerminationReason.PLAYBACK_TIMEOUT:
+            selection = self._scan_next_candidate(game, game.deck_pointer + 1)
+
         # Revealing the answer is transition-specific work shared by H and I.
-        # The established display position already identifies this actual round.
         game.displayed_artist = artist
         game.displayed_title = title
 
         if termination.reason is RoundTerminationReason.BUZZ:
             self._transition_to(GameState.SCORING)
             return game
-        if termination.reason is RoundTerminationReason.PLAYBACK_TIMEOUT:
-            # Transition I finalizes the zero-point round and consumes its bound
-            # entry before normal ROUND_COMPLETE candidate scanning runs.
+        if selection is not None:
             completed = CompletedRound(
                 active_round=active_round,
                 termination=termination,
@@ -1407,10 +1405,9 @@ class GameEngine:
             )
             self._record_completed_round(game, completed)
             game.scoring_correction_round_id = None
-            game.deck_pointer += 1
             game.active_round = None
             game.round_termination = None
-            self._transition_to(GameState.ROUND_COMPLETE)
+            self._enter_round_complete(game, selection)
             return game
         raise DomainInvariantError("round termination reason is not supported")
 
@@ -1456,10 +1453,7 @@ class GameEngine:
         if winner_token is None or elapsed is None:  # pragma: no cover
             raise DomainInvariantError("SCORING requires winner and elapsed facts")
 
-        # Phase A combined selection and acceptance. Preserve that operation
-        # while using the same provisional choice projected by Phase B.
-        game.provisional_scoring_choice = scoring_choice
-
+        selection = self._scan_next_candidate(game, game.deck_pointer + 1)
         awarded_points = self._calculate_round_points(
             active_round,
             elapsed,
@@ -1473,16 +1467,14 @@ class GameEngine:
             awarded_points=awarded_points,
         )
 
-        # Transition-J-specific work is committed exactly once before normal
-        # ROUND_COMPLETE entry scanning executes without finalizing the game.
+        # Commit the award and its history once, then apply the candidate scan.
         game.members[winner_token].committed_score += awarded_points
         self._record_completed_round(game, completed)
         game.scoring_correction_round_id = round_id
-        game.deck_pointer += 1
         game.active_round = None
         game.round_termination = None
         game.provisional_scoring_choice = None
-        self._transition_to(GameState.ROUND_COMPLETE)
+        self._enter_round_complete(game, selection)
         return completed
 
     def select_provisional_score(
@@ -1709,20 +1701,24 @@ class GameEngine:
         self._validate_state_invariants(interrupted_state)
 
         normalized_state = interrupted_state
-        preparation_discarded = False
+        selection = None
+        preparation_discarded = interrupted_state is GameState.AUDIO_PREPARING
         voided_round_id: UUID | None = None
-        if interrupted_state is GameState.AUDIO_PREPARING:
-            preparation_discarded = True
-            game.pending_audio_preparation = None
-            game.audio_preparation_responses = None
-            normalized_state = GameState.ROUND_COMPLETE
-        elif interrupted_state in {
+        played_round = interrupted_state in {
             GameState.PLAYING,
             GameState.AWAITING_REVEAL,
             GameState.SCORING,
-        }:
-            voided_round_id = self._void_round_for_songmaster_loss(interrupted_state)
+        }
+        if preparation_discarded or played_round:
+            selection = self._scan_next_candidate(
+                game, game.deck_pointer + int(played_round), allow_deferred_media_check=True
+            )
             normalized_state = GameState.ROUND_COMPLETE
+        if preparation_discarded:
+            game.pending_audio_preparation = None
+            game.audio_preparation_responses = None
+        if played_round:
+            voided_round_id = self._void_round_for_songmaster_loss(interrupted_state)
 
         member.connected = False
         member.browser_audio_usable = False
@@ -1738,8 +1734,8 @@ class GameEngine:
             voided_round_id=voided_round_id,
         )
         game.songmaster_recovery = recovery
-        if normalized_state is not interrupted_state:
-            self._transition_to(normalized_state)
+        if selection is not None:
+            self._enter_round_complete(game, selection)
         else:
             self._validate_state_invariants(self._state)
         return recovery
@@ -1974,7 +1970,6 @@ class GameEngine:
             answer_revealed=source_state is GameState.SCORING,
         )
         self._record_voided_round(game, voided)
-        game.deck_pointer += 1
         game.active_round = None
         game.round_termination = None
         game.provisional_scoring_choice = None
@@ -2448,6 +2443,9 @@ class GameEngine:
         if browser_token not in active_round.playback_clients:
             return False
 
+        selection = self._scan_next_candidate(
+            game, game.deck_pointer + 1, allow_deferred_media_check=True
+        )
         voided = VoidedRound(
             active_round=active_round,
             reason=RoundVoidReason.PLAYBACK_CLIENT_LOST,
@@ -2456,14 +2454,13 @@ class GameEngine:
             lost_playback_client_browser_token=browser_token,
         )
         self._record_voided_round(game, voided)
-        game.deck_pointer += 1
         game.active_round = None
         game.round_termination = None
         game.buzzing_enabled = False
 
         self._restore_completed_round_display(game)
 
-        self._transition_to(GameState.ROUND_COMPLETE)
+        self._enter_round_complete(game, selection)
         return True
 
     def _restore_completed_round_display(self, game: GameSession) -> None:
@@ -2693,11 +2690,8 @@ class GameEngine:
 
     def _enter_state(self, state: GameState) -> None:
         match state:
-            case GameState.NO_GAME | GameState.LOBBY:
-                # These states have invariants but no entry actions in this phase.
+            case GameState.NO_GAME | GameState.LOBBY | GameState.ROUND_COMPLETE:
                 return
-            case GameState.ROUND_COMPLETE:
-                self._enter_round_complete()
             case GameState.AUDIO_PREPARING:
                 self._enter_audio_preparing()
             case GameState.PLAYING:
@@ -2713,20 +2707,35 @@ class GameEngine:
                     f"entry behavior for {state.name} is outside the current phase"
                 )
 
-    def _enter_round_complete(self) -> None:
-        game = self._active_game
-        if game is None or game.deck is None:
-            raise DomainInvariantError(
-                "ROUND_COMPLETE entry requires an active game with a deck"
+    def _scan_next_candidate(
+        self,
+        game: GameSession,
+        pointer: int,
+        *,
+        allow_deferred_media_check: bool = False,
+    ) -> DeckCandidateSelection:
+        deck = game.deck
+        if deck is None:
+            raise DomainInvariantError("candidate scanning requires a prepared deck")
+        duration = game.settings.playback_duration_seconds
+        try:
+            return select_deck_candidate(
+                deck, pointer, duration, track_is_available=self._track_is_available
             )
+        except TrackAvailabilityError:
+            if not allow_deferred_media_check:
+                raise
+            # Disconnects and connection replacements must take effect even
+            # during a database outage. Play Song rechecks media from this
+            # duration-eligible pointer before it binds the next preparation.
+            logger.warning("Deferring the media availability scan after connection loss.")
+            return select_deck_candidate(deck, pointer, duration)
 
-        selection = select_deck_candidate(
-            game.deck,
-            game.deck_pointer,
-            game.settings.playback_duration_seconds,
-            track_is_available=self._track_is_available,
-        )
+    def _enter_round_complete(
+        self, game: GameSession, selection: DeckCandidateSelection
+    ) -> None:
         self._apply_deck_selection(game, selection)
+        self._transition_to(GameState.ROUND_COMPLETE)
 
     @staticmethod
     def _apply_deck_selection(
@@ -3657,16 +3666,29 @@ class GameEngine:
             )
         self._answer_for_reveal(active_round)
 
-    def _validate_completed_round_display(
+    def _validate_previous_answer_display(
         self,
         game: GameSession,
         *,
         state_name: str,
     ) -> None:
         completed = game.last_completed_round
-        if completed is None:
+        active_round = None if completed is None else completed.active_round
+        # Preparation clears the live void status, but the revealed answer
+        # remains visible until a new round plays or an unrevealed void resets it.
+        if game.voided_rounds:
+            voided = game.voided_rounds[-1]
+            if (
+                voided.reason is RoundVoidReason.SONGMASTER_DISCONNECTED
+                and voided.answer_revealed
+                and (
+                    active_round is None
+                    or voided.active_round.original_deck_position > active_round.original_deck_position
+                )
+            ):
+                active_round = voided.active_round
+        if active_round is None:
             return
-        active_round = completed.active_round
         artist, title = self._answer_for_reveal(active_round)
         if (
             game.displayed_deck_position != active_round.original_deck_position
@@ -3674,7 +3696,7 @@ class GameEngine:
             or game.displayed_title != title
         ):
             raise DomainInvariantError(
-                f"{state_name} must preserve the last completed answer display"
+                f"{state_name} must preserve the previous revealed answer display"
             )
 
     def _validate_round_complete_invariants(self) -> None:
@@ -3725,15 +3747,7 @@ class GameEngine:
             raise DomainInvariantError(
                 "score correction eligibility must identify the completed buzz round"
             )
-        if not (
-            game.last_voided_round is not None
-            and game.last_voided_round.reason is RoundVoidReason.SONGMASTER_DISCONNECTED
-            and game.last_voided_round.answer_revealed
-        ):
-            self._validate_completed_round_display(
-                game,
-                state_name="ROUND_COMPLETE",
-            )
+        self._validate_previous_answer_display(game, state_name="ROUND_COMPLETE")
         if not isinstance(game.deck_exhausted, bool):
             raise DomainInvariantError("deck exhaustion must be boolean")
         assessment = assess_remaining_deck_eligibility(
@@ -3883,7 +3897,7 @@ class GameEngine:
             raise DomainInvariantError(
                 "audio targets must be connected prospective players"
             )
-        self._validate_completed_round_display(
+        self._validate_previous_answer_display(
             game,
             state_name="AUDIO_PREPARING",
         )
@@ -4166,7 +4180,7 @@ class GameEngine:
         if not isinstance(game.final_standings, tuple):
             raise DomainInvariantError("final standings must be immutable")
         if game.last_voided_round is None:
-            self._validate_completed_round_display(
+            self._validate_previous_answer_display(
                 game,
                 state_name="FINISHED",
             )

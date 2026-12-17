@@ -40,6 +40,9 @@ def save(admin_client, original, values):
     ("playback_duration_seconds", "0", "Playback duration must be greater than zero."),
     ("playback_duration_seconds", "1.5", "Playback duration must be a whole number of seconds."),
     ("playback_duration_seconds", "1" + "0" * 309, "Enter a smaller number of seconds."),
+    ("playback_duration_seconds", "9007199254740992", "Enter a smaller number of seconds."),
+    ("playback_offset_seconds", "9223372036854775807", "Enter a smaller number of seconds."),
+    ("playback_offset_seconds", "9223372036854775808", "Enter a smaller number of seconds."),
     ("speed_bonus_plateau_percent", "100.001", "from 0 to 100 percent"),
     ("speed_bonus_plateau_percent", "NaN", "Enter a number from 0 to 100"),
     ("speed_bonus_plateau_percent", "1_0", "Enter a number from 0 to 100"),
@@ -123,3 +126,24 @@ def test_game_creation_and_editor_read_during_uncommitted_save(admin_client):
         assert pending.result(timeout=5).status_code == 200
         assert admin_client.get(PATH).json()["values"] == CUSTOM
         assert game.scoring_configuration.artist_base_score == 20
+
+
+def test_factory_invalid_seconds_are_editable_and_repairable(admin_client):
+    database = admin_client.app.state.database_engine
+    with database.begin() as connection:
+        connection.exec_driver_sql("""
+            UPDATE playback_preferences SET playback_duration_seconds = '9223372036854775808'
+            WHERE kind = 'factory'
+        """)
+    original = admin_client.get(PATH).json()
+    assert original["values"]["playback_duration_seconds"] == "9223372036854775808"
+    assert "playback_duration_seconds" in original["field_errors"]
+    maximum = "9007199254740991"
+    repaired = original["values"] | {
+        "playback_duration_seconds": maximum, "playback_offset_seconds": maximum,
+    }
+    assert save(admin_client, original, repaired).json() == {"saved": True}
+    assert admin_client.get(PATH).json()["field_errors"] == {}
+    factory = admin_client.get("/api/playback-factory-defaults")
+    assert factory.json()["playback_offset_seconds"] == int(maximum)
+    assert factory.json()["playback_duration_seconds"] == int(maximum)

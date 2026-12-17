@@ -75,6 +75,7 @@ def load_playback_preferences(
 
 
 def save_remembered_playback_preferences(engine: Engine, settings: GameSettings) -> None:
+    settings = GameEngine.validate_game_settings(settings)
     values = {field: str(getattr(settings, field)) for field in PLAYBACK_FIELDS}
     try:
         with Session(engine) as session, session.begin():

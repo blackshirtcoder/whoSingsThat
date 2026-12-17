@@ -4,9 +4,12 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from sqlalchemy import Engine
+from sqlalchemy import Engine, event
+from sqlalchemy.exc import OperationalError
 
 from who_sings_that.application import (
+    AcknowledgeAudioPreparationFailureRequest,
+    AudioPreparationFailedEvent,
     AudioPreparationReadyEvent,
     AudioStopReason,
     BrowserAudioCapabilityChangedEvent,
@@ -19,12 +22,19 @@ from who_sings_that.application import (
     PlaybackTimeoutEvent,
     PlaySongRequest,
     RegisterConnectionRequest,
+    RevealRequest,
     SongmasterReconnectGraceExpiredEvent,
     StaleConnectionError,
+    StartGameRequest,
     StopAudioCommand,
     TransferSongmasterRequest,
 )
-from who_sings_that.database import create_sqlite_engine, upgrade_database
+from who_sings_that.application.start_game import is_track_available
+from who_sings_that.database import (
+    create_sqlite_engine,
+    get_completed_game_history,
+    upgrade_database,
+)
 from who_sings_that.domain import (
     GameEngine,
     GameSettings,
@@ -32,6 +42,7 @@ from who_sings_that.domain import (
     GameSuspendedForSongmasterRecoveryError,
     ResolvedPlaylist,
     RoundVoidReason,
+    ScoringChoice,
     SelectedPlaylistSnapshot,
     SongmasterRecoveryInapplicableError,
     SongmasterRecoveryResolution,
@@ -39,6 +50,7 @@ from who_sings_that.domain import (
     SongmasterTransferNotAllowedError,
     TrackReference,
 )
+from who_sings_that.domain.engine import TrackAvailabilityError
 
 GAME_ID = UUID(int=4101)
 PREPARATION_IDS = tuple(UUID(int=value) for value in range(4201, 4210))
@@ -728,3 +740,207 @@ def test_songmaster_change_preserves_playlist_deck_and_audio_selection(automatic
     assert engine.play_song("p1").audio_target_browser_tokens == (
         {"p2"} if automatic else {"sm", "p2"}
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("incumbent_returns", [True, False])
+async def test_recovery_after_reveal_keeps_answer_until_next_playback(
+    storage: tuple[Engine, Path], incumbent_returns: bool,
+) -> None:
+    engine, clock = game_engine(contestants=("p1",))
+    enter_state(engine, GameState.SCORING)
+    game = engine.active_game
+    first = engine.accept_score(GAME_ID, game.active_round.round_id, "sm", ScoringChoice.BOTH)
+    enter_state(engine, GameState.SCORING)
+    interrupted = game.active_round
+    revealed = (game.displayed_deck_position, game.displayed_artist, game.displayed_title)
+
+    controller = controller_for(storage, engine, NeverSleep())
+    await controller.start()
+    try:
+        recovery_id = await disconnect_songmaster(controller)
+        if incumbent_returns:
+            token, connection = "sm", "sm-b"
+            await controller.submit_request(RegisterConnectionRequest(GAME_ID, token, connection))
+        else:
+            token, connection = "p1", "p1-a"
+            clock.value = 110.0
+            controller.post_system_event(SongmasterReconnectGraceExpiredEvent(GAME_ID, recovery_id))
+            await controller._queue.join()
+            engine.set_audio_preference(token, True)
+
+        controller.post_system_event(
+            BrowserAudioCapabilityChangedEvent(GAME_ID, token, connection, True)
+        )
+        await controller._queue.join()
+        pending = await controller.submit_request(PlaySongRequest(GAME_ID, token))
+        assert controller.is_running
+        assert engine.state is GameState.AUDIO_PREPARING
+        assert (game.displayed_deck_position, game.displayed_artist, game.displayed_title) == revealed
+        assert pending.deck_entry.original_position == 3
+
+        controller.post_system_event(
+            AudioPreparationReadyEvent(GAME_ID, pending.preparation_id, token, connection)
+        )
+        await controller._queue.join()
+        assert engine.state is GameState.PLAYING
+        assert game.active_round.original_deck_position == 3
+        assert game.displayed_artist is game.displayed_title is None
+        assert game.deck_pointer == 2 and game.skipped_deck_entries == ()
+        assert game.completed_rounds == (first,)
+        voided, = game.voided_rounds
+        assert voided.active_round == interrupted and voided.answer_revealed
+        assert game.members["p1"].committed_score == first.awarded_points
+        await controller.submit_request(EndGameRequest(GAME_ID, token))
+        archived = get_completed_game_history(storage[0], GAME_ID)
+        assert archived == game.completed_game_history
+        assert [entry.outcome.value for entry in archived.deck_entries][:2] == ["completed", "voided"]
+    finally:
+        await controller.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", [
+    "start", "play", "reveal_timeout", "acknowledge_failure",
+    "songmaster_loss", "songmaster_loss_preparing", "songmaster_replacement",
+    "contestant_loss", "contestant_replacement",
+])
+async def test_availability_read_failure_keeps_transitions_coherent(
+    storage: tuple[Engine, Path], monkeypatch: pytest.MonkeyPatch, operation: str,
+) -> None:
+    engine, clock = game_engine(started=operation != "start")
+    game = engine.active_game
+    assert game is not None
+    if operation == "start":
+        engine.select_playlist("sm", playlist())
+    engine.set_audio_preference("sm", True)
+    engine.set_browser_audio_capability("sm", True)
+    if operation.startswith("contestant"):
+        engine.set_audio_preference("p1", True)
+        engine.set_browser_audio_capability("p1", True)
+
+    controller = controller_for(storage, engine, NeverSleep())
+    use_sqlite_lock = operation in {"reveal_timeout", "acknowledge_failure", "contestant_loss"}
+    database, _ = storage
+    lock = None
+    if use_sqlite_lock:
+        @event.listens_for(database, "connect")
+        def set_busy_timeout(connection, _):
+            connection.execute("PRAGMA busy_timeout = 0")
+    await controller.start()
+    try:
+        if operation in {"start", "play"}:
+            request_type = StartGameRequest if operation == "start" else PlaySongRequest
+            request = request_type(GAME_ID, "sm")
+        else:
+            pending = await controller.submit_request(PlaySongRequest(GAME_ID, "sm"))
+            if operation == "acknowledge_failure":
+                controller.post_system_event(
+                    AudioPreparationFailedEvent(GAME_ID, pending.preparation_id, "sm", "sm-a")
+                )
+                await controller._queue.join()
+                request = AcknowledgeAudioPreparationFailureRequest(
+                    GAME_ID, pending.preparation_id, "sm"
+                )
+            elif operation != "songmaster_loss_preparing":
+                for token in pending.audio_target_browser_tokens:
+                    controller.post_system_event(
+                        AudioPreparationReadyEvent(GAME_ID, pending.preparation_id, token, f"{token}-a")
+                    )
+                await controller._queue.join()
+                assert game.active_round is not None
+                if operation == "reveal_timeout":
+                    clock.value = game.active_round.playback_deadline_monotonic
+                    round_id = game.active_round.round_id
+                    controller.post_system_event(PlaybackTimeoutEvent(GAME_ID, round_id))
+                    await controller._queue.join()
+                    request = RevealRequest(GAME_ID, round_id, "sm")
+
+        controller.post_system_event(
+            BrowserAudioCapabilityChangedEvent(GAME_ID, "sm", "sm-a", True)
+        )
+        await controller._queue.join()
+        source = engine.state
+        revision = controller.latest_projection
+        active = game.active_round
+        responses = game.audio_preparation_responses
+        checked_tracks = []
+
+        def unavailable(_database, track_id):
+            if operation == "play" and track_id == 1:
+                return  # A missing entry precedes the read failure in this scan.
+            raise OperationalError("SELECT", {}, RuntimeError("injected catalog read failure"))
+
+        def check_availability(track_id):
+            checked_tracks.append(track_id)
+            return is_track_available(*storage, track_id)
+
+        if use_sqlite_lock:
+            lock = database.connect()
+            lock.exec_driver_sql("BEGIN EXCLUSIVE")
+        else:
+            monkeypatch.setattr("who_sings_that.application.start_game.get_track_by_id", unavailable)
+        monkeypatch.setattr(engine, "_track_is_available", check_availability)
+        if operation in {"start", "play", "reveal_timeout", "acknowledge_failure"}:
+            with pytest.raises(TrackAvailabilityError) as rejected:
+                await controller.submit_request(request)
+            if lock is not None:
+                assert "database is locked" in str(rejected.value.__cause__)
+                lock.close()
+            assert controller.is_running
+            assert engine.state is source and controller.latest_projection is revision
+            assert game.deck_pointer == 0
+            assert game.active_round is active and game.audio_preparation_responses is responses
+            assert game.skipped_deck_entries == game.completed_rounds == ()
+            if operation == "start":
+                assert game.started_at is None and game.playlist_selection_editable
+            elif operation == "reveal_timeout":
+                assert game.displayed_artist is game.displayed_title is None
+
+            available_checks = []
+
+            def available(track_id):
+                available_checks.append(track_id)
+                return True
+
+            monkeypatch.setattr(engine, "_track_is_available", available)
+            await controller.submit_request(request)
+            assert len(available_checks) == 1
+            assert game.deck_pointer == int(operation in {"reveal_timeout", "acknowledge_failure"})
+        else:
+            token = "p1" if operation.startswith("contestant") else "sm"
+            if operation.endswith("replacement"):
+                await controller.submit_request(RegisterConnectionRequest(GAME_ID, token, f"{token}-b"))
+                assert game.members[token].connected
+            else:
+                controller.post_system_event(MemberDisconnectedEvent(GAME_ID, token, f"{token}-a"))
+                await controller._queue.join()
+                assert not game.members[token].connected
+
+            assert controller.is_running and engine.state is GameState.ROUND_COMPLETE
+            assert not controller.playback_timeout_active and not controller.preparation_timeout_active
+            assert game.pending_audio_preparation is game.active_round is None
+            assert game.skipped_deck_entries == () and not game.deck_exhausted
+            consumed = int(operation != "songmaster_loss_preparing")
+            assert game.deck_pointer == len(game.voided_rounds) == consumed
+            if game.songmaster_recovery:
+                await controller.submit_request(RegisterConnectionRequest(GAME_ID, "sm", "sm-b"))
+            controller.post_system_event(
+                BrowserAudioCapabilityChangedEvent(GAME_ID, "sm", "sm-a" if token == "p1" else "sm-b", True)
+            )
+            await controller._queue.join()
+            with pytest.raises(TrackAvailabilityError) as rejected:
+                await controller.submit_request(PlaySongRequest(GAME_ID, "sm"))
+            if lock is not None:
+                assert "database is locked" in str(rejected.value.__cause__)
+                lock.close()
+            assert game.deck_pointer == consumed and game.skipped_deck_entries == ()
+            monkeypatch.setattr(engine, "_track_is_available", lambda _: True)
+            next_pending = await controller.submit_request(PlaySongRequest(GAME_ID, "sm"))
+            assert next_pending.deck_entry.original_position == consumed + 1
+        assert checked_tracks
+        assert all(member.committed_score == 0 for member in game.members.values())
+    finally:
+        if lock is not None:
+            lock.close()
+        await controller.stop()

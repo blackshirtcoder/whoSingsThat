@@ -38,10 +38,10 @@ def test_migration_seeds_both_rows_and_preserves_custom_values(tmp_path: Path) -
                     speed_bonus_plateau_percent = '8.5'
                 WHERE kind = 'factory'
             """))
-        save_remembered_playback_preferences(engine, GameSettings(10**20, 15, Decimal("3.75")))
+        save_remembered_playback_preferences(engine, GameSettings(2**53 - 1, 15, Decimal("3.75")))
         upgrade_database(path)
         assert load_playback_preferences(engine, "factory") == GameSettings(45, 20, Decimal("8.5"))
-        assert load_playback_preferences(engine, "remembered") == GameSettings(10**20, 15, Decimal("3.75"))
+        assert load_playback_preferences(engine, "remembered") == GameSettings(2**53 - 1, 15, Decimal("3.75"))
     finally:
         engine.dispose()
 
@@ -49,6 +49,8 @@ def test_migration_seeds_both_rows_and_preserves_custom_values(tmp_path: Path) -
 @pytest.mark.parametrize("corrupt", [
     "DELETE FROM playback_preferences",
     "UPDATE playback_preferences SET playback_duration_seconds = '0'",
+    "UPDATE playback_preferences SET playback_offset_seconds = '9007199254740992'",
+    "UPDATE playback_preferences SET playback_duration_seconds = '9223372036854775808'",
     "UPDATE playback_preferences SET playback_duration_seconds = '1' || printf('%0310d', 0)",
     "UPDATE playback_preferences SET speed_bonus_plateau_percent = 'NaN'",
     "UPDATE playback_preferences SET playback_offset_seconds = '3.5'",

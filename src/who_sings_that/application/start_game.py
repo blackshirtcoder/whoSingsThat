@@ -12,6 +12,7 @@ from pathlib import Path
 from stat import S_ISDIR
 
 from sqlalchemy import Engine
+from sqlalchemy.exc import SQLAlchemyError
 
 from who_sings_that.catalog import MediaStatus, TrackMetadata, extract_track_metadata
 from who_sings_that.catalog.media_paths import (
@@ -34,6 +35,7 @@ from who_sings_that.domain import (
     SelectedPlaylistSnapshot,
     TrackReference,
 )
+from who_sings_that.domain.engine import TrackAvailabilityError
 
 MediaInspector = Callable[[str | PathLike[str], str | PathLike[str]], TrackMetadata]
 
@@ -242,7 +244,10 @@ def is_track_available(
 ) -> bool:
     """Check current filesystem availability of a track in the locked deck."""
 
-    track = get_track_by_id(database_engine, track_id)
+    try:
+        track = get_track_by_id(database_engine, track_id)
+    except SQLAlchemyError as error:
+        raise TrackAvailabilityError("Could not read song availability.") from error
     if track is None:
         return False
     try:

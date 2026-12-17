@@ -78,8 +78,8 @@ def save_completed_game_history(
     if not isinstance(history, CompletedGameHistory):
         raise TypeError("history must be a CompletedGameHistory")
     game_id = str(history.game_session_id)
-    history_hash = _history_hash(history)
     try:
+        history_hash = _history_hash(history)
         with Session(engine) as session, session.begin():
             existing = session.get(CompletedGameRow, game_id)
             if existing is not None:
@@ -158,7 +158,7 @@ def save_completed_game_history(
             )
     except CompletedGameHistoryConflictError:
         raise
-    except SQLAlchemyError as error:
+    except (SQLAlchemyError, OverflowError, ValueError) as error:
         raise CompletedGameHistoryPersistenceError(
             f"could not persist completed game {game_id}"
         ) from error
