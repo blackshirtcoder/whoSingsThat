@@ -2,6 +2,7 @@ import asyncio
 import json
 from dataclasses import replace
 from datetime import UTC, datetime
+from threading import Event
 from uuid import uuid4
 
 import pytest
@@ -314,6 +315,126 @@ async def membership_transport(tmp_path):
         await transport.shutdown()
         await controller.stop()
         database.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("end_idle", [False, True], ids=["new-game-active", "new-game-closed"])
+async def test_idle_discovery_coalesces_across_game_and_socket_replacement(
+    membership_transport, monkeypatch, end_idle,
+) -> None:
+    controller, transport, connect = membership_transport
+    connections = transport.connections
+    read_scoring = connections._idle_scoring
+    loop = asyncio.get_running_loop()
+    started = asyncio.Event()
+    release = Event()
+    reads = []
+
+    def hold_first_read():
+        scoring = read_scoring()
+        reads.append(scoring)
+        if len(reads) == 1:
+            scoring["base_points"]["both"] = 999
+            loop.call_soon_threadsafe(started.set)
+            assert release.wait(5)
+        return scoring
+
+    monkeypatch.setattr(connections, "_idle_scoring", hold_first_read)
+    try:
+        host = await connect()
+        async with asyncio.timeout(2):
+            await started.wait()
+        observer = await connect()
+        for _ in range(8):
+            await observer.command("establish_identity")
+        task = connections._idle_discovery_task
+        assert task is not None and not task.done()
+        assert connections._pending_idle_discovery == {host.connection_id, observer.connection_id}
+        created = await host.command("create_game", display_name="Host")
+        game_id = created["game_session_id"]
+        assert (await observer.message("game_discovery"))["payload"]["state"] == "lobby"
+        replacement = await connect(host.token)
+        await replacement.command("resume_player")
+        await host.disconnect()
+        assert host.connection_id not in connections._sessions
+
+        for _ in range(4):
+            await replacement.command("cancel_game", game_session_id=game_id)
+            game_id = (await replacement.command("create_game"))["game_session_id"]
+        await controller._queue.join()
+        assert connections._idle_discovery_task is task
+        assert len(reads) == 1
+        assert not connections._pending_idle_discovery
+        active = await observer.message("game_discovery")
+        assert active["payload"]["active_game_exists"]
+        if end_idle:
+            await replacement.command("cancel_game", game_session_id=game_id)
+            assert connections._pending_idle_discovery == {
+                replacement.connection_id, observer.connection_id,
+            }
+        else:
+            # Detect even a stale record that is enqueued but has yet to be sent.
+            def unexpected_discovery(message):
+                pytest.fail(f"obsolete discovery was queued: {message}")
+
+            for socket in (observer, replacement):
+                mailbox = connections._sessions[socket.connection_id].mailbox
+                monkeypatch.setattr(mailbox, "put_discovery", unexpected_discovery)
+    finally:
+        release.set()
+    await asyncio.wait_for(task, timeout=2)
+    assert connections._idle_discovery_task is None
+    assert not connections._pending_idle_discovery
+    if end_idle:
+        assert len(reads) == 2
+        for socket in (observer, replacement):
+            idle = await socket.message("game_discovery")
+            while idle["payload"]["active_game_exists"]:
+                idle = await socket.message("game_discovery")
+            assert idle["payload"]["revision"] == controller.latest_projection.revision
+            assert idle["payload"]["scoring"]["base_points"]["both"] == 60
+    else:
+        assert len(reads) == 1
+
+
+@pytest.mark.asyncio
+async def test_idle_discovery_disconnect_and_shutdown_drain_one_read(
+    membership_transport, monkeypatch,
+) -> None:
+    _, transport, connect = membership_transport
+    connections = transport.connections
+    read_scoring = connections._idle_scoring
+    loop = asyncio.get_running_loop()
+    started = asyncio.Event()
+    release = Event()
+
+    def hold_read():
+        loop.call_soon_threadsafe(started.set)
+        assert release.wait(5)
+        return read_scoring()
+
+    monkeypatch.setattr(connections, "_idle_scoring", hold_read)
+    shutdown = None
+    try:
+        dropped = await connect()
+        async with asyncio.timeout(2):
+            await started.wait()
+        await dropped.disconnect()
+        assert not connections._pending_idle_discovery
+        waiting = await connect()
+        assert connections._pending_idle_discovery == {waiting.connection_id}
+        shutdown = asyncio.create_task(transport.shutdown())
+        async with asyncio.timeout(2):
+            closed = await waiting.outbound.get()
+            assert closed == {"type": "websocket.close", "code": 1012, "reason": ""}
+        assert not shutdown.done()
+        assert not connections._pending_idle_discovery
+    finally:
+        release.set()
+        if shutdown is not None:
+            await asyncio.wait_for(shutdown, timeout=2)
+    assert connections._idle_discovery_task is None
+    assert waiting.outbound.empty()
 
 
 @pytest.mark.asyncio

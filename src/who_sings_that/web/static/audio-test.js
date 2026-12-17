@@ -166,7 +166,7 @@ function renderState(state) {
 function renderDiscovery(discovery) {
   const active = Boolean(discovery?.active_game_exists);
   elements["game-id"].textContent = active ? "active (ID managed by server)" : "none";
-  elements["game-state"].textContent = discovery?.state ?? "no game";
+  elements["game-state"].textContent = active ? discovery.state : "no game";
   elements.songmaster.textContent = discovery?.songmaster_display_name ?? "—";
 }
 

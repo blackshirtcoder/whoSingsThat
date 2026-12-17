@@ -279,6 +279,83 @@ async def _eventually(predicate, timeout: float = 2.0) -> None:
         await asyncio.sleep(0.01)
 
 
+@pytest.mark.asyncio
+async def test_locked_idle_scoring_read_allows_other_requests_and_recovers(
+    running_server: RunningServer,
+) -> None:
+    app = running_server.app
+    engine = app.state.database_engine
+    attempted = Event()
+    failures = []
+
+    def scoring_read(_connection, cursor, statement, _params, _context, _many):
+        if "FROM scoring_configuration" in statement:
+            cursor.execute("PRAGMA busy_timeout=1500")
+            attempted.set()
+
+    def record_failure(context):
+        failures.append(context.original_exception)
+
+    event.listen(engine, "before_cursor_execute", scoring_read)
+    event.listen(engine, "handle_error", record_failure)
+    host, _ = await _connect(running_server)
+    async with host, httpx.AsyncClient(base_url=running_server.http_url) as http:
+        with sqlite_connect(app.state.settings.database_path, timeout=0) as lock:
+            lock.execute("BEGIN EXCLUSIVE")
+            await _identity(host)
+            await _eventually(attempted.is_set)
+            assert (await http.get("/")).status_code == 200
+            assert not failures, "unrelated HTTP work waited for the scoring read"
+            idle = await _next_discovery_after(host, state="no_game", timeout=3)
+            assert "scoring" not in idle["payload"]
+            assert len(failures) == 1 and failures[0].sqlite_errorname == "SQLITE_BUSY"
+
+        await _identity(host)
+        recovered = await _next_discovery_after(host, state="no_game")
+        assert recovered["payload"]["scoring"]["base_points"]["both"] == 60
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("close", ["cancel_game", "close_game"])
+@pytest.mark.parametrize("valid_scoring", [True, False])
+async def test_game_invalidation_precedes_current_idle_discovery(
+    running_server: RunningServer, close: str, valid_scoring: bool,
+) -> None:
+    host, guest, _, _, game_id = await _create_two_player_game(running_server)
+    observer, _ = await _connect(running_server)
+    async with host, guest, observer:
+        await _identity(observer)
+        await _next_discovery_after(observer, state="lobby")
+        if close == "close_game":
+            assert (await _command(host, "end_game", {"game_session_id": game_id}))["ok"]
+        engine = running_server.app.state.database_engine
+        with engine.begin() as connection:
+            connection.exec_driver_sql(
+                "UPDATE scoring_configuration SET both_base_score = ?",
+                ("73" if valid_scoring else "invalid",),
+            )
+        assert (await _command(host, close, {"game_session_id": game_id}))["ok"]
+
+        for member in (host, guest):
+            while True:
+                message = await _next_unsolicited(member)
+                payload = message.get("payload", {})
+                if message["type"] == "game_discovery" and payload["state"] == "no_game":
+                    # An initial revision-zero discovery can precede the first membership.
+                    assert payload["revision"] == 0
+                if message["type"] == "state_snapshot" and payload["active"] is False:
+                    assert payload["game_session_id"] == game_id
+                    closure_revision = payload["revision"]
+                    break
+            idle = await _next_discovery_after(member, state="no_game")
+            assert idle["payload"]["revision"] == closure_revision
+            if valid_scoring:
+                assert idle["payload"]["scoring"]["base_points"]["both"] == 73
+            else:
+                assert "scoring" not in idle["payload"]
+        assert (await _next_discovery_after(observer, state="no_game")) == idle
+
+
 def _add_secret_playlist(
     server: RunningServer,
     *,
@@ -1308,6 +1385,64 @@ async def test_authorized_media_range_and_audio_control_lifecycle(
 
 
 @pytest.mark.asyncio
+async def test_authorized_media_catalog_lock_returns_protected_503(
+    running_server: RunningServer, monkeypatch, caplog,
+) -> None:
+    app = running_server.app
+    playlist = _add_secret_playlist(running_server)
+    media_bytes = b"synthetic private media" * 100
+    track_path = app.state.settings.music_root / "private/Secret Artist - Secret Title.mp3"
+    track_path.write_bytes(media_bytes)
+    host, _ = await _connect(running_server)
+    async with host, httpx.AsyncClient(base_url=running_server.http_url) as http:
+        await _identity(host)
+        for operation, payload in (
+            ("create_game", {"display_name": "Host"}),
+            ("select_playlist", {"playlist_id": playlist}),
+            ("set_audio_preference", {"audio_enabled": True}),
+            ("set_audio_capability", {"browser_audio_usable": True}),
+            ("start_game", {}),
+            ("play_song", {}),
+        ):
+            assert (await _command(host, operation, payload))["ok"]
+        media = (await _next_unsolicited(host, message_type="prepare_audio"))["payload"]["media_url"]
+        assert (await http.get(media)).content == media_bytes
+
+        def shorten_catalog_timeout(_connection, cursor, statement, _params, _context, _many):
+            if "FROM tracks" in statement:
+                cursor.execute("PRAGMA busy_timeout=0")
+
+        event.listen(app.state.database_engine, "before_cursor_execute", shorten_catalog_timeout)
+        controller = running_server.controllers[0]
+        authorize = controller.authorize_media_capability
+        with sqlite_connect(app.state.settings.database_path, timeout=0) as lock:
+            def authorize_then_lock(opaque_capability):
+                capability = authorize(opaque_capability)
+                lock.execute("BEGIN EXCLUSIVE")
+                return capability
+
+            with monkeypatch.context() as patch:
+                patch.setattr(controller, "authorize_media_capability", authorize_then_lock)
+                outage = await http.get(media, headers={"Range": "bytes=0-9"})
+                invalid = await http.get("/media/invalid")
+            assert outage.status_code == 503
+            assert outage.json() == {"detail": "Media is temporarily unavailable."}
+            assert "content-range" not in outage.headers
+            assert "database is locked" in caplog.text
+            assert invalid.status_code == 404
+            assert invalid.json() == {"detail": "Media is unavailable."}
+            for response in (outage, invalid):
+                assert response.headers["cache-control"] == "private, no-store, max-age=0"
+                assert response.headers["pragma"] == "no-cache"
+                assert response.headers["x-content-type-options"] == "nosniff"
+
+        fresh = await http.get(media, headers={"Range": "bytes=0-9"})
+        assert fresh.status_code == 206
+        assert fresh.content == media_bytes[:10]
+        assert fresh.headers["content-range"] == f"bytes 0-9/{len(media_bytes)}"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("host_audio", "guest_audio", "guest_disconnects"),
     [
@@ -1623,7 +1758,7 @@ async def test_audio_diagnostic_assets_and_safe_playlist_metadata_are_served(
         player = await client.get("/static/audio-player.js?v=32")
         audio_protocol = await client.get("/static/audio-protocol.js")
         socket_module = await client.get("/static/socket-client.js")
-        diagnostic = await client.get("/static/audio-test.js?v=5")
+        diagnostic = await client.get("/static/audio-test.js?v=6")
         stylesheet = await client.get("/static/audio-test.css")
         playlists = await client.get("/api/playlists")
 
@@ -1632,7 +1767,7 @@ async def test_audio_diagnostic_assets_and_safe_playlist_metadata_are_served(
     assert "no-store" in production_page.headers["cache-control"]
     assert "uuid" not in production_page.text.lower()
     assert page.status_code == 200
-    assert 'src="/static/audio-test.js?v=5"' in page.text
+    assert 'src="/static/audio-test.js?v=6"' in page.text
     assert './audio-player.js?v=32' in diagnostic.text
     assert './socket-client.js?v=33' in diagnostic.text
     assert "Enable Local Audio" in page.text

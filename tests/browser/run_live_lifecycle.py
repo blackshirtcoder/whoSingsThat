@@ -7,6 +7,7 @@ FFmpeg on PATH, and the repository's application dependencies in .venv.
 import json
 import os
 import socket
+import sqlite3
 import subprocess
 import time
 from collections.abc import Iterator
@@ -371,6 +372,7 @@ def main() -> None:
                     check_cross_game_name_collision(browser, url)
                 with server(root, port) as url:
                     check_competing_tabs_during_automatic_restore(browser, url)
+                    check_entry_scoring_guide_after_closure(browser, root, url)
             finally:
                 browser.close()
 
@@ -530,6 +532,48 @@ def check_competing_tabs_during_automatic_restore(browser: Browser, url: str) ->
         button(original, "Close Game").click()
         expect(button(original, "Create Game")).to_be_enabled()
         print("PASS live Firefox competing tabs during automatic restore and explicit Connect")
+
+
+def check_entry_scoring_guide_after_closure(browser: Browser, root: Path, url: str) -> None:
+    def check_guide(page: Page, both_points: str) -> None:
+        page.locator("#entry-scoring-guide-button").click()
+        guide = page.get_by_role("dialog", name="Scoring Guide")
+        expect(guide.locator('[data-guide-base="both"]')).to_have_text(both_points)
+        guide.get_by_role("button", name="Close", exact=True).click()
+
+    pages = [browser.new_page() for _ in range(3)]
+    host, guest, observer = pages
+    try:
+        for page, name in zip(pages, ("Guide Host", "Guide Guest", "Observer"), strict=True):
+            page.goto(url)
+            connect(page)
+            identify(page, name)
+            check_guide(page, "60")
+
+        for discard, points in ((True, "73"), (False, "82")):
+            button(host, "Create Game").click()
+            button(guest, "Join Game").click()
+            expect(guest.locator("#lobby-view")).to_be_visible()
+            expect(button(observer, "Join Game")).to_be_visible()
+            with sqlite3.connect(root / "catalog.sqlite3") as database:
+                database.execute(
+                    "UPDATE scoring_configuration SET both_base_score = ?", (points,),
+                )
+            if discard:
+                button(host, "Controls").click()
+                button(host, "Discard Game…").click()
+                host.locator("#confirm-action").click()
+            else:
+                button(host, "End Game…").click()
+                host.locator("#confirm-action").click()
+                button(host, "Close Game").click()
+            for page in pages:
+                expect(button(page, "Create Game")).to_be_enabled()
+                check_guide(page, points)
+        print("PASS live Firefox entry Scoring Guide after Discard Game and Close Game")
+    finally:
+        for page in pages:
+            page.close()
 
 
 if __name__ == "__main__":

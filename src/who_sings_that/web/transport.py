@@ -4,12 +4,13 @@ import asyncio
 import json
 import logging
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from secrets import token_urlsafe
 from typing import Any, Final
 from uuid import UUID, uuid4
 
+from fastapi.concurrency import run_in_threadpool
 from pydantic import ValidationError
 from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 
@@ -303,6 +304,9 @@ class TransportConnections:
         self._sessions: dict[str, TransportSession] = {}
         self._current_memberships: dict[tuple[UUID, str], str] = {}
         self._current_browsers: dict[tuple[UUID, str], str] = {}
+        self._discovery_projection: AuthoritativeProjectionUpdate | None = None
+        self._pending_idle_discovery: set[str] = set()
+        self._idle_discovery_task: asyncio.Task[None] | None = None
         self._accepting = True
 
     @property
@@ -340,9 +344,13 @@ class TransportConnections:
                 )
             if not session.mailbox.put_state("state_snapshot", update, recipient):
                 _schedule_slow_client_close(session)
-            session.mailbox.clear_discovery()
             if update.invalidated:
+                # A delayed bind can queue an invalidation after discovery was
+                # already sent. Follow it with discovery for the current game.
+                self.publish_discovery_to(session)
                 return
+            session.mailbox.clear_discovery()
+            self._pending_idle_discovery.discard(session.connection_id)
             prior_member_token = session.member_browser_token
             if prior_member_token is not None and prior_member_token != member_token:
                 prior_key = (game_id, prior_member_token)
@@ -394,28 +402,50 @@ class TransportConnections:
 
     def publish_discovery(
         self,
-        update: AuthoritativeProjectionUpdate | None,
+        update: AuthoritativeProjectionUpdate,
     ) -> None:
         """Coalesce public status for identity-established nonmembers."""
 
         if not self._accepting:
             return
-        message = _game_discovery_message(update, self._idle_scoring)
-        for session in self._sessions.values():
-            if session.browser_token is not None and session.game_session_id is None:
-                session.mailbox.put_discovery(message)
+        self._discovery_projection = update
+        self._pending_idle_discovery.clear()
+        self._publish_discovery(self._sessions.values())
 
-    def publish_discovery_to(
-        self,
-        session: TransportSession,
-        update: AuthoritativeProjectionUpdate | None,
-    ) -> None:
-        if (
-            self._accepting
-            and session.browser_token is not None
-            and session.game_session_id is None
-        ):
-            session.mailbox.put_discovery(_game_discovery_message(update, self._idle_scoring))
+    def publish_discovery_to(self, session: TransportSession) -> None:
+        self._publish_discovery((session,))
+
+    def _publish_discovery(self, sessions: Iterable[TransportSession]) -> None:
+        if not self._accepting:
+            return
+        update = self._discovery_projection
+        message = None if update is None or update.invalidated else _game_discovery_message(update)
+        for session in sessions:
+            if session.browser_token is None or session.game_session_id is not None:
+                continue
+            if message is not None:
+                session.mailbox.put_discovery(message)
+            else:
+                session.mailbox.clear_discovery()
+                self._pending_idle_discovery.add(session.connection_id)
+        if self._pending_idle_discovery and self._idle_discovery_task is None:
+            self._idle_discovery_task = asyncio.create_task(
+                self._deliver_idle_discovery(), name="wst-idle-discovery",
+            )
+
+    async def _deliver_idle_discovery(self) -> None:
+        try:
+            while self._pending_idle_discovery:
+                update = self._discovery_projection
+                scoring = await run_in_threadpool(self._idle_scoring)
+                if not self._accepting or update is not self._discovery_projection:
+                    continue
+                message = _game_discovery_message(update, scoring)
+                for connection_id in self._pending_idle_discovery:
+                    self._sessions[connection_id].mailbox.put_discovery(message)
+                self._pending_idle_discovery.clear()
+        finally:
+            self._idle_discovery_task = None
 
     def publish_audio(
         self,
@@ -435,25 +465,26 @@ class TransportConnections:
             return session
         return None
 
-    async def clear_game(self, game_id: UUID) -> None:
-        async with self._lock:
-            keys = tuple(key for key in self._current_memberships if key[0] == game_id)
-            for key in keys:
-                connection_id = self._current_memberships.pop(key)
-                session = self._sessions.get(connection_id)
-                if session is not None and session.game_session_id == game_id:
-                    session.game_session_id = None
-                    session.member_browser_token = None
-                    session.accepted_play_song_ids.clear()
-            browser_keys = tuple(key for key in self._current_browsers if key[0] == game_id)
-            for key in browser_keys:
-                self._current_browsers.pop(key, None)
+    def clear_game(self, game_id: UUID) -> None:
+        # Registry mutations run on the event loop without yielding.
+        keys = tuple(key for key in self._current_memberships if key[0] == game_id)
+        for key in keys:
+            connection_id = self._current_memberships.pop(key)
+            session = self._sessions.get(connection_id)
+            if session is not None and session.game_session_id == game_id:
+                session.game_session_id = None
+                session.member_browser_token = None
+                session.accepted_play_song_ids.clear()
+        browser_keys = tuple(key for key in self._current_browsers if key[0] == game_id)
+        for key in browser_keys:
+            self._current_browsers.pop(key, None)
 
     async def release(self, session: TransportSession) -> bool:
         """Release a socket and report whether it was still membership-current."""
 
         async with self._lock:
             self._sessions.pop(session.connection_id, None)
+            self._pending_idle_discovery.discard(session.connection_id)
             session.mailbox.close()
             token = session.member_browser_token
             identity_token = session.browser_token
@@ -473,6 +504,8 @@ class TransportConnections:
     async def shutdown(self) -> None:
         async with self._lock:
             self._accepting = False
+            self._pending_idle_discovery.clear()
+            idle_discovery_task = self._idle_discovery_task
             sessions = tuple(self._sessions.values())
             self._current_memberships.clear()
             self._current_browsers.clear()
@@ -506,6 +539,9 @@ class TransportConnections:
                     if not task.done():
                         task.cancel()
                 await asyncio.gather(*overload_tasks, return_exceptions=True)
+        if idle_discovery_task is not None:
+            # Let the one in-flight read release its connection before disposal.
+            await idle_discovery_task
 
 
 class WebSocketTransport:
@@ -596,9 +632,11 @@ class WebSocketTransport:
     ) -> None:
         """Controller callback: enqueue only; never perform network I/O."""
 
-        self.connections.publish_discovery(update)
         for session in self.connections.publish(update):
             _schedule_slow_client_close(session)
+        if update.invalidated:
+            self.connections.clear_game(update.game_session_id)
+        self.connections.publish_discovery(update)
 
     def _publish_audio_control(self, command: AudioControlCommand) -> None:
         """Controller callback: enqueue an ordered control without network I/O."""
@@ -736,10 +774,7 @@ class WebSocketTransport:
                     "identity_already_established",
                     "This transport already has a browser identity.",
                 )
-            self.connections.publish_discovery_to(
-                session,
-                self._controller.latest_projection,
-            )
+            self.connections.publish_discovery_to(session)
             return {
                 "browser_token": session.browser_token,
                 "display_name": self._controller.browser_player_name(session.browser_token),
@@ -811,7 +846,6 @@ class WebSocketTransport:
             except NoActiveGameError:
                 if operation != "resume_player":
                     raise
-                self.connections.publish_discovery_to(session, self._controller.latest_projection)
                 return {"display_name": self._controller.browser_player_name(token)}
             finally:
                 if membership.done():
@@ -858,14 +892,11 @@ class WebSocketTransport:
                 CurrentConnectionRequest(request, session.connection_id),
                 member_token,
             )
-        response = _command_result(
+        return _command_result(
             synchronized.update,
             operation,
             synchronized.result,
         )
-        if operation in {"cancel_game", "close_game"}:
-            await self.connections.clear_game(game_id)
-        return response
 
     async def _complete_membership(
         self,
@@ -1070,7 +1101,7 @@ def _membership_result(
 
 def _game_discovery_message(
     update: AuthoritativeProjectionUpdate | None,
-    idle_scoring: Callable[[], dict[str, Any] | None],
+    scoring: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     public = None if update is None else update.public
     songmaster_name = None
@@ -1094,7 +1125,7 @@ def _game_discovery_message(
         "state": "no_game" if public is None else public.state.value,
         "songmaster_display_name": songmaster_name,
     }
-    if public is None and (scoring := idle_scoring()) is not None:
+    if public is None and scoring is not None:
         payload["scoring"] = scoring
     return {
         "version": PROTOCOL_VERSION,

@@ -2366,8 +2366,13 @@ After identity establishment, nonmember sockets receive coalesced
 `game_discovery` records derived from authoritative projection revisions. They
 contain active/joinable status, lifecycle state, and the Songmaster display
 name. With no active game and valid persisted scoring settings, discovery
-supplies the current Scoring Guide curve and base awards at example timing. Discovery carries no game UUID,
-browser token, playlist, player totals, song, or media capability data.
+supplies the current Scoring Guide curve and base awards at example timing.
+One shared worker reads the optional settings off the event loop. Only a
+result for the current projection can reach sockets still waiting for idle
+discovery. A failed read omits the guide. When a game closes, its invalidation
+is queued before discovery for the newly unbound sockets. Discovery carries
+no game UUID, browser token, playlist, player totals, song, or media
+capability data.
 
 After successful create, join, or reconnect, the socket is bound to that one
 game-local member token. Controller registration/replacement remains the
@@ -2797,7 +2802,9 @@ byte ranges are streamed by Starlette's asynchronous file response rather than
 loading the MP3 into memory. Malformed ranges return 400; unsatisfiable ranges
 return 416 with `Content-Range: bytes */{size}`. Protected success and error
 responses use `Cache-Control: private, no-store, max-age=0`, `Pragma: no-cache`,
-and `X-Content-Type-Options: nosniff`. There is no generic static music route,
+and `X-Content-Type-Options: nosniff`. If the catalog lookup fails with a
+database operational error after authorization, the route logs the failure
+and returns a generic protected 503. There is no generic static music route,
 redirect, or identifying content-disposition filename.
 
 ### 53.3 WebSocket audio-control contracts
@@ -9181,6 +9188,8 @@ winner-celebration behavior.
 
 #### D — Final code and documentation audits
 
+D1, D2, and D3 are closed. See their closeout records below.
+
 Conduct the independent audits in Decision 114 and resolve approved findings.
 Confirm invariants and operator instructions against the installed
 application, resolve defects found during stabilization, and rerun full
@@ -10860,5 +10869,125 @@ checks passed.
 D3b took approximately 14 minutes. Both Git refs remain at `834d818`
 with D3b changes unstaged and the index clean.
 
-D3-03, D3-04, and D3-05 remain assigned to D3c. Assignment D3 remains
-open.
+#### D3c implementation
+
+D3c started with a clean working tree at `32cb692` on `master`, matching
+`origin/master`. The accepted baseline was 1,254 Python tests and 145
+JavaScript tests. D3a and D3b were already accepted and pushed.
+
+**D3-03.** A live loopback probe held `BEGIN EXCLUSIVE` on a second
+connection to a disposable SQLite database and sent `establish_identity`.
+The synchronous scoring read delayed a server-loop callback scheduled for
+100 ms until **5.019 s**. The same probe with the correction and the
+default five-second SQLite busy timeout ran that callback at **0.101 s**,
+while the read was still outstanding. Identity could complete during the
+wait, and discovery omitted scoring on read failure. The controller's
+game-admission scoring read retains its existing behavior.
+
+The transport schedules one shared off-loop idle lookup. Repeated requests
+share it, with at most one pending discovery per eligible connection.
+New projections supersede obsolete requests and results. Binding or
+disconnecting removes a socket from the pending set. Shutdown clears
+pending delivery and lets the one outstanding read release its database
+connection before disposal. Tests cover a real exclusive lock, unrelated
+HTTP progress, the scoring fallback and recovery, replacement sockets, and
+repeated game transitions while a read is held.
+
+**D3-04.** Live Firefox reproduced the missing entry Scoring Guide after
+both Discard Game and End Game followed by Close Game. Observers who were
+already idle received their guide. The transport had published discovery
+before clearing the old membership, leaving former participants with
+only the browser's provisional idle display. The authoritative
+invalidation now queues the final state snapshot, unbinds the game, and
+requests discovery through the same worker. Pending closure snapshots
+retain delivery priority. A delayed binding to an invalidated game also
+receives current discovery after its final snapshot. Tests exercise both
+closure paths, former participants and idle observers, updated scoring
+rules, failed and delayed reads, and rapid subsequent game creation.
+The diagnostic now consistently displays its existing `no game` label
+when the idle record arrives after closure. The Audio Test entry point
+advances to v6.
+
+**D3-05.** An already-authorized synthetic-media request returned plain
+500 without cache protection while SQLite was exclusively locked. The
+catalog lookup raised an uncaught operational error. The route now logs
+that failure and returns a generic 503 with all protected response
+headers. Coverage checks a lock acquired after successful authorization,
+generic 404 for an invalid capability during the outage, successful fresh
+requests after recovery, and existing capability, range, and containment
+behavior.
+
+#### D3 finding disposition
+
+| Finding | Disposition |
+| --- | --- |
+| D3-01 — Rejected speaker-disable request | Corrected and accepted in D3a |
+| D3-02 — Automatic reconnect after replacement | Corrected and accepted in D3b |
+| D3-03 — Blocking idle scoring lookup | Corrected and accepted in D3c |
+| D3-04 — Missing entry Scoring Guide after closure | Corrected and accepted in D3c |
+| D3-05 — Media response during database outage | Corrected and accepted in D3c |
+| D3-06 — Stale speaker-check rejection | Corrected and accepted in D3a |
+| D3-07 — Per-game revision retention | Corrected and accepted in D3b |
+| D3-08 — Audio Test evidence cleanup | Corrected and accepted in D3a |
+
+#### D3c verification
+
+The complete Python suite passed **1,263 tests** in 349.09 seconds with
+Python 3.14.10 and SQLite 3.53.1. The complete JavaScript suite passed
+**145 tests** with Node.js 22.23.3. Ruff and Git whitespace checks passed.
+A live Uvicorn shutdown probe disconnected the last waiting socket while
+the database was locked and verified that application shutdown drained the
+read before engine disposal.
+
+All **13 browser suites passed** with launched Firefox 155.0 and
+Playwright 1.56.0. They covered Production UI at desktop and mobile sizes,
+Live Lifecycle, Audio Lifecycle, Playback and Scoring, Game History,
+Portable Playlists, Administration, catalog mutations, Catalog Problems,
+catalog rebuild, Catalog Songs, playlist sorting, and presentation sorting.
+The first Live Lifecycle run caught the Audio Test idle label regression.
+The final run passed with v6, including the new entry guide checks for the
+host, former participant, and idle observer. Administration emitted the
+previously recorded Playwright `Target closed` teardown warning and
+completed successfully.
+
+An isolated wheel reported application and OpenAPI v0.3.0, Administration
+assets v46, Production assets v33, Audio Test entry point v6, and sound
+assets v2. A fresh database reached `0012_scoring_snapshots` and passed
+SQLite integrity and foreign-key checks. Verification used disposable
+databases, loopback servers, and synthetic media. The development database,
+both retained backups, and all three independent audit reports matched
+their starting SHA-256 hashes. Existing music collections were outside the
+fixtures.
+
+D3c took approximately 14 minutes. Both Git refs remain at `32cb692`, with
+eight modified files in the working tree and an empty index.
+
+### Assignment D3 closeout
+
+**Closed.** The architect accepted D3a, D3b, D3c, and the complete
+disposition of Assignment D3. All eight findings in the
+[independent D3 audit](docs/assignment-d3-independent-audit.md) are resolved.
+Zero approved D3 requirements or defects remain outstanding.
+
+The owner completed physical acceptance of D3a on the Google Pixel 6 Pro
+using Firefox. Automated functional acceptance is complete for D3b and
+D3c, and the architect approved both increments. No additional owner
+visual or physical acceptance is needed.
+
+Under comparable exclusive SQLite lock conditions, the server callback
+scheduled for 100 ms ran at **5.019 seconds** before the D3c correction
+and **0.101 seconds** afterward. Final verification passed **1,263 Python
+tests**, **145 JavaScript tests**, and **all 13 browser suites** using
+Firefox 155.0 and Playwright 1.56.0.
+
+| Component | Accepted version |
+| --- | --- |
+| Application | v0.3.0 |
+| Administration assets | v46 |
+| Production assets | v33 |
+| Audio Test entry point | v6 |
+| Sound assets | v2 |
+| Alembic head | `0012_scoring_snapshots` |
+
+D2-01 remains assigned to E under the approved v1.0.0 roadmap.
+D4 and Assignment E have yet to begin.

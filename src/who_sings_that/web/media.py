@@ -1,8 +1,11 @@
 """Private HTTP delivery of catalog media authorized by opaque capabilities."""
 
+import logging
+
 from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
 from starlette.responses import (
     FileResponse,
     MalformedRangeHeader,
@@ -13,6 +16,7 @@ from who_sings_that.application import MediaCapabilityUnavailable
 from who_sings_that.catalog.media_paths import resolve_readable_music_file
 from who_sings_that.database import get_track_by_id
 
+LOGGER = logging.getLogger(__name__)
 _PROTECTED_HEADERS = {
     "Cache-Control": "private, no-store, max-age=0",
     "Pragma": "no-cache",
@@ -31,11 +35,19 @@ async def media_response(request: Request, opaque_capability: str):
 
     database_engine = request.app.state.database_engine
     music_root = request.app.state.settings.music_root
-    track = await run_in_threadpool(
-        get_track_by_id,
-        database_engine,
-        capability.track_id,
-    )
+    try:
+        track = await run_in_threadpool(
+            get_track_by_id,
+            database_engine,
+            capability.track_id,
+        )
+    except OperationalError:
+        LOGGER.warning("Authorized media catalog lookup failed", exc_info=True)
+        return JSONResponse(
+            {"detail": "Media is temporarily unavailable."},
+            status_code=503,
+            headers=_PROTECTED_HEADERS,
+        )
     if track is None:
         return _unavailable_response()
     try:
