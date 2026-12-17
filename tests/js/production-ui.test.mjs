@@ -15,7 +15,7 @@ import {
   playerNamePresentation,
   validateSettingsProposal,
 } from "../../src/who_sings_that/web/static/production-ui.js";
-import { CommandError } from "../../src/who_sings_that/web/static/socket-client.js?v=31";
+import { CommandError } from "../../src/who_sings_that/web/static/socket-client.js?v=32";
 
 function deferred() {
   let resolve;

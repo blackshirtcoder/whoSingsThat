@@ -75,7 +75,6 @@ export class BrowserAudioPlayer {
     this._cancelAsyncWork();
     this.media.pause();
     this._releaseMedia();
-    this._cleanupUnlockSource();
     this._identity = null;
     this._capable = true;
     this._setState(
@@ -94,27 +93,19 @@ export class BrowserAudioPlayer {
     this._capable = false;
     this._setState(AudioState.IDLE, "Checking this browser's audio output…");
 
-    const unlock = this._createUnlockSource();
-    this._unlockCleanup = unlock.cleanup;
-    this.media.volume = 0.12;
-    this.media.src = unlock.src;
-    this.media.load();
-
     try {
-      const evidence = waitForAnyEvent(
-        this.media,
-        ["playing", "timeupdate", "ended"],
-        ["error", "abort"],
-        2000,
-        this._setTimer,
-        this._clearTimer,
-      );
-      const playPromise = this.media.play();
-      if (playPromise && typeof playPromise.then === "function") {
-        await playPromise;
-      }
-      await evidence;
-      if (generation !== this._generation) {
+      const unlock = this._createUnlockSource();
+      let evidence;
+      this._unlockCleanup = () => {
+        evidence?.cancel();
+        this.media.volume = 1;
+        unlock.cleanup();
+      };
+      this.media.volume = 0.12;
+      this.media.src = unlock.src;
+      this.media.load();
+      evidence = collectPlaybackEvidence(this.media, this._setTimer, this._clearTimer);
+      if (!await evidence.result || generation !== this._generation) {
         return false;
       }
       this._capable = true;
@@ -133,7 +124,6 @@ export class BrowserAudioPlayer {
     } finally {
       if (generation === this._generation) {
         this.media.pause();
-        this.media.volume = 1;
         this._releaseMedia();
         this._cleanupUnlockSource();
       }
@@ -283,7 +273,6 @@ export class BrowserAudioPlayer {
     this._cancelAsyncWork();
     this.media.pause();
     this._releaseMedia();
-    this._cleanupUnlockSource();
     this._identity = null;
     if (!retainCapability) this._capable = false;
     this._seenPreparations.clear();
@@ -400,6 +389,7 @@ export class BrowserAudioPlayer {
   _cancelAsyncWork() {
     this._clearPreparationCleanup();
     this._clearDurationTimer();
+    this._cleanupUnlockSource();
   }
 
   _clearPreparationCleanup() {
@@ -544,34 +534,54 @@ function safeMediaError(error, fallback) {
   return fallback;
 }
 
-function waitForAnyEvent(media, successNames, failureNames, timeoutMs, setTimer, clearTimer) {
-  return new Promise((resolve, reject) => {
+function collectPlaybackEvidence(media, setTimer, clearTimer) {
+  let cancel;
+  const result = new Promise((resolve, reject) => {
     const listeners = [];
+    let hasEvidence = false;
+    let playResolved = false;
     let settled = false;
     let timer = null;
     const cleanup = () => {
       listeners.forEach(([name, listener]) => media.removeEventListener(name, listener));
       clearTimer(timer);
     };
-    const finish = (error = null) => {
+    const finish = (value, error) => {
       if (settled) return;
       settled = true;
       cleanup();
       if (error) reject(error);
-      else resolve();
+      else resolve(value);
     };
-    for (const name of successNames) {
-      const listener = () => finish();
+    cancel = () => finish(false);
+    const confirm = () => {
+      if (playResolved && hasEvidence) finish(true);
+    };
+    for (const name of ["playing", "timeupdate", "ended"]) {
+      const listener = () => {
+        hasEvidence = true;
+        confirm();
+      };
       listeners.push([name, listener]);
       media.addEventListener(name, listener);
     }
-    for (const name of failureNames) {
-      const listener = () => finish(mediaElementError(media));
+    for (const name of ["error", "abort"]) {
+      const listener = () => finish(false, mediaElementError(media));
       listeners.push([name, listener]);
       media.addEventListener(name, listener);
     }
-    timer = setTimer(() => finish(new Error("Audio output confirmation timed out.")), timeoutMs);
+    const fail = (error) => finish(false, error || new Error("Audio could not be enabled."));
+    timer = setTimer(() => fail(new Error("Audio output confirmation timed out.")), 2000);
+    try {
+      void Promise.resolve(media.play()).then(() => {
+        playResolved = true;
+        confirm();
+      }, fail);
+    } catch (error) {
+      fail(error);
+    }
   });
+  return { result, cancel };
 }
 
 /** Create a short audible 880 Hz WAV; this is an honest output check, not silent autoplay. */

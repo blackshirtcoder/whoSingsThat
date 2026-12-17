@@ -1,4 +1,4 @@
-import { AUDIO_READY_SOUND_URL } from "./sound-assets.js?v=31";
+import { AUDIO_READY_SOUND_URL } from "./sound-assets.js?v=32";
 
 /**
  * Owns the human-audible music-output check. The check element is deliberately
@@ -21,20 +21,10 @@ export class MusicOutputWorkflow {
     this.playbackStarted = false;
     this.pending = false;
     this.generation = 0;
+    this.attempt = null;
+    this.mediaUsed = false;
     this.media.preload = "auto";
     this.media.src = AUDIO_READY_SOUND_URL;
-    this.media.addEventListener("playing", () => {
-      if (this.state !== "checking") return;
-      this.playbackStarted = true;
-      this._emit();
-    });
-    this.media.addEventListener("ended", () => this._emit());
-    this.media.addEventListener("error", () => {
-      if (this.state !== "checking") return;
-      this.state = "error";
-      this.onError("The voice recording could not play. Try again or cancel.");
-      this._emit();
-    });
   }
 
   begin({ retainOutput = false, alreadyEnabled = false } = {}) {
@@ -101,18 +91,14 @@ export class MusicOutputWorkflow {
       return true;
     }
     this._stopCheck();
-    this.player.reset("Music playback is off on this device.");
     this.state = "idle";
-    this._emit();
     return this._disableOnServer();
   }
 
   async disable() {
     if (this.pending) return false;
     this._stopCheck();
-    this.player.reset("Music playback is off on this device.");
     this.state = "idle";
-    this._emit();
     return this._disableOnServer();
   }
 
@@ -120,7 +106,6 @@ export class MusicOutputWorkflow {
     if (this.pending || !["checking", "error"].includes(this.state)) return;
     this._stopCheck();
     this.state = "idle";
-    this.playbackStarted = false;
     this._emit();
   }
 
@@ -150,7 +135,6 @@ export class MusicOutputWorkflow {
     this.player.reset(undefined, { retainCapability });
     this.pending = false;
     this.state = "idle";
-    this.playbackStarted = false;
     this._emit();
   }
 
@@ -163,6 +147,9 @@ export class MusicOutputWorkflow {
       // cannot remain selectable if the later capability event is delayed.
       await this.sendCommand("set_audio_preference", { audio_enabled: false });
       if (generation !== this.generation) return false;
+      // A competing Play Song can freeze this device into the preparation
+      // before the disable is processed. Keep it usable until acceptance.
+      this.player.reset("Music playback is off on this device.");
       await this.sendCommand("set_audio_capability", { browser_audio_usable: false });
       return generation === this.generation;
     } catch (error) {
@@ -177,25 +164,54 @@ export class MusicOutputWorkflow {
   }
 
   _playCheck() {
+    this._stopCheck();
+    if (this.mediaUsed) {
+      // Media events do not identify the play() call that queued them.
+      // Give replay a different event target from the previous attempt.
+      const previous = this.media;
+      this.media = previous.cloneNode();
+      previous.replaceWith(this.media);
+      previous.removeAttribute("src");
+      previous.load();
+    }
+    this.mediaUsed = true;
+    const media = this.media;
+    const attempt = this.attempt = new AbortController();
+    const options = { signal: attempt.signal };
+    media.addEventListener("playing", () => {
+      if (this.attempt !== attempt || this.state !== "checking") return;
+      this.playbackStarted = true;
+      this._emit();
+    }, options);
+    media.addEventListener("ended", () => attempt.abort(), options);
+    media.addEventListener("error", () => {
+      this._playFailed(attempt, "The voice recording could not play. Try again or cancel.");
+    }, options);
+    const blocked = () => {
+      this._playFailed(attempt, "The voice recording was blocked. Tap Play Again to retry.");
+    };
     try {
-      this.media.currentTime = 0;
-      const promise = this.media.play();
-      if (promise && typeof promise.catch === "function") {
-        void promise.catch(() => this._playFailed());
-      }
+      media.currentTime = 0;
+      void Promise.resolve(media.play()).catch(blocked);
     } catch {
-      this._playFailed();
+      blocked();
     }
   }
 
-  _playFailed() {
-    if (this.state !== "checking") return;
+  _playFailed(attempt, message) {
+    if (this.attempt !== attempt || attempt.signal.aborted || this.state !== "checking") return;
+    attempt.abort();
     this.state = "error";
-    this.onError("The voice recording was blocked. Tap Play Again to retry.");
+    this.playbackStarted = false;
+    this.onError(message);
     this._emit();
   }
 
   _stopCheck() {
+    this.playbackStarted = false;
+    if (!this.attempt) return;
+    this.attempt.abort();
+    this.attempt = null;
     this.media.pause();
     try { this.media.currentTime = 0; } catch { /* media may not be loaded */ }
   }

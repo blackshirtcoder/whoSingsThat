@@ -130,7 +130,7 @@ function stopPayload(preparationId = PREP1, roundId = ROUND1) {
   };
 }
 
-async function makeEnabledPlayer(overrides = {}) {
+function makePlayer(overrides = {}) {
   const media = overrides.media ?? new FakeMedia();
   const timers = overrides.timers ?? new FakeTimers();
   const issues = [];
@@ -138,11 +138,18 @@ async function makeEnabledPlayer(overrides = {}) {
     mediaElement: media,
     setTimer: timers.set,
     clearTimer: timers.clear,
-    createUnlockSource: () => ({ src: "blob:audible-test-tone", cleanup: () => {} }),
+    createUnlockSource: overrides.createUnlockSource ?? (() => ({
+      src: "blob:audible-test-tone", cleanup: () => {},
+    })),
     onRuntimeIssue: (message) => issues.push(message),
   });
-  assert.equal(await player.initializeFromUserGesture(), true);
   return { player, media, timers, issues };
+}
+
+async function makeEnabledPlayer(overrides = {}) {
+  const fixture = makePlayer(overrides);
+  assert.equal(await fixture.player.initializeFromUserGesture(), true);
+  return fixture;
 }
 
 async function completePreparation(player, media, payload = preparePayload()) {
@@ -371,4 +378,80 @@ test("Connection reset stops audio, clears capability, and permits a fresh prepa
   assert.equal(await player.initializeFromUserGesture(), true);
   const prepared = await completePreparation(player, media, preparePayload(PREP2));
   assert.equal(prepared.outcome, "ready");
+});
+
+function assertUnlockReleased(media, timers) {
+  assert.equal([...media.listeners.values()].flat().length, 0);
+  assert.equal(timers.timers.size, 0);
+  assert.equal(media.src, "");
+  assert.equal(media.volume, 1);
+}
+
+test("rejected unlock playback cleans up immediately and allows a successful retry", async () => {
+  let releases = 0;
+  const { player, media, timers } = makePlayer({
+    createUnlockSource: () => ({ src: "blob:tone", cleanup: () => { releases += 1; } }),
+  });
+  const normalPlay = media.playBehavior;
+  media.playBehavior = () => Promise.reject(new Error("Playback blocked"));
+  assert.equal(await player.initializeFromUserGesture(), false);
+  assert.equal(player.status.state, AudioState.FAILED);
+  assert.equal(player.status.detail, "Playback blocked");
+  assertUnlockReleased(media, timers);
+  assert.equal(releases, 1);
+
+  media.playBehavior = normalPlay;
+  assert.equal(await player.initializeFromUserGesture(), true);
+  assert.equal(player.status.browserAudioUsable, true);
+  assertUnlockReleased(media, timers);
+  assert.equal(releases, 2);
+});
+
+test("the unlock deadline can settle while play is pending, even after media evidence", async () => {
+  const { player, media, timers } = makePlayer();
+  const play = Promise.withResolvers();
+  media.playBehavior = () => play.promise;
+  const initializing = player.initializeFromUserGesture();
+  media.emit("playing");
+  assert.equal(player.status.browserAudioUsable, false);
+  timers.fireByDelay(2000);
+  assert.equal(await initializing, false);
+  assert.match(player.status.detail, /timed out/);
+  assertUnlockReleased(media, timers);
+  play.reject(new Error("late rejection"));
+  await Promise.resolve();
+  assert.match(player.status.detail, /timed out/);
+});
+
+test("reset cancels pending unlock evidence and play without waiting for either", async () => {
+  const { player, media, timers } = makePlayer();
+  const play = Promise.withResolvers();
+  media.playBehavior = () => play.promise;
+  const initializing = player.initializeFromUserGesture();
+  assert.equal(timers.timers.size, 1);
+  player.reset("Connection changed");
+  assertUnlockReleased(media, timers);
+  assert.equal(await initializing, false);
+  play.reject(new Error("previous connection"));
+  assert.equal(player.status.detail, "Connection changed");
+});
+
+test("rapid unlock retry retires previous evidence and ignores a late play rejection", async () => {
+  const { player, media, timers } = makePlayer();
+  const normalPlay = media.playBehavior;
+  const play = Promise.withResolvers();
+  media.playBehavior = () => play.promise;
+  const first = player.initializeFromUserGesture();
+  const oldPlaying = media.listeners.get("playing")[0].listener;
+  const oldDeadline = timers.callbackByDelay(2000);
+
+  media.playBehavior = normalPlay;
+  const second = player.initializeFromUserGesture();
+  oldPlaying();
+  oldDeadline();
+  play.reject(new Error("previous unlock"));
+  assert.equal(await first, false);
+  assert.equal(await second, true);
+  assert.equal(player.status.browserAudioUsable, true);
+  assertUnlockReleased(media, timers);
 });

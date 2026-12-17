@@ -6,9 +6,9 @@ import {
   musicOutputCheckUrlForTests,
 } from "../../src/who_sings_that/web/static/music-output.js";
 
-class FakeMedia {
+class FakeMedia extends EventTarget {
   constructor(src = "") {
-    this.listeners = new Map();
+    super();
     this.currentTime = 4;
     this.src = src;
     this.playCalls = 0;
@@ -16,13 +16,11 @@ class FakeMedia {
     this.playBehavior = () => Promise.resolve();
   }
 
-  getAttribute(name) { return name === "src" && this.src ? this.src : null; }
-  addEventListener(name, callback) {
-    const callbacks = this.listeners.get(name) ?? [];
-    callbacks.push(callback);
-    this.listeners.set(name, callbacks);
-  }
-  emit(name) { for (const callback of this.listeners.get(name) ?? []) callback(); }
+  cloneNode() { return new FakeMedia(this.src); }
+  replaceWith(media) { this.replacement = media; }
+  removeAttribute(name) { if (name === "src") this.src = ""; }
+  load() {}
+  emit(name) { this.dispatchEvent(new Event(name)); }
   play() { this.playCalls += 1; return this.playBehavior(); }
   pause() { this.pauseCalls += 1; }
 }
@@ -93,8 +91,15 @@ test("output check can replay and cancellation leaves the device unselected", as
   workflow.begin();
   media.emit("playing");
   assert.equal(workflow.replay(), true);
-  assert.equal(media.playCalls, 2);
-  assert.equal(await workflow.cancel(), true);
+  const replay = media.replacement;
+  assert.equal(media.pauseCalls, 1);
+  assert.equal(media.src, "");
+  assert.equal(replay.playCalls, 1);
+  assert.equal(replay.currentTime, 0);
+  assert.equal(replay.src, musicOutputCheckUrlForTests);
+  const cancellation = workflow.cancel();
+  assert.equal(replay.pauseCalls, 1);
+  assert.equal(await cancellation, true);
   assert.equal(player.confirmations, 0);
   assert.equal(player.resets, 1);
   assert.ok(media.pauseCalls > 0);
@@ -127,9 +132,113 @@ test("blocked check offers retry or cancel without claiming capability", async (
   assert.deepEqual(commands, []);
   assert.match(issues.at(-1), /blocked/i);
 
-  media.playBehavior = () => Promise.resolve();
   assert.equal(workflow.replay(), true);
-  assert.equal(media.playCalls, 2);
+  assert.equal(media.replacement.playCalls, 1);
+});
+
+test("obsolete playback evidence, completion, and rejection cannot affect Play Again", async () => {
+  const { workflow, media, issues } = makeWorkflow();
+  const first = Promise.withResolvers();
+  media.playBehavior = () => first.promise;
+  workflow.begin();
+  workflow.replay();
+
+  media.emit("playing");
+  media.emit("ended");
+  media.emit("error");
+  assert.equal(await workflow.confirmHeard(), false);
+  media.replacement.emit("playing");
+  first.reject(new Error("old playback was blocked"));
+  await Promise.resolve();
+  assert.equal(workflow.state, "checking");
+  assert.equal(workflow.playbackStarted, true);
+  assert.deepEqual(issues, []);
+  assert.equal(await workflow.confirmHeard(), true);
+  media.replacement.emit("ended");
+  assert.equal(media.replacement.pauseCalls, 0);
+});
+
+test("reset and dismissal invalidate old speaker evidence even after a new check starts", async () => {
+  const { workflow, media, issues } = makeWorkflow();
+  const first = Promise.withResolvers();
+  media.playBehavior = () => first.promise;
+  workflow.begin();
+  workflow.dismissUnconfirmedCheck();
+  workflow.begin();
+  const second = media.replacement;
+  workflow.reset();
+  workflow.begin();
+  assert.equal(media.pauseCalls, 1);
+  assert.equal(second.pauseCalls, 1);
+  media.emit("playing");
+  second.emit("playing");
+  first.reject(new Error("obsolete rejection"));
+  assert.equal(await workflow.confirmHeard(), false);
+  assert.deepEqual(issues, []);
+  second.replacement.emit("error");
+  assert.equal(workflow.playbackStarted, false);
+  assert.match(issues.at(-1), /could not play/);
+});
+
+test("a rejected disable leaves confirmed local playback usable", async () => {
+  const { workflow, player, commands, issues } = makeWorkflow();
+  player.confirmOutputFromDedicatedCheck();
+  const preference = Promise.withResolvers();
+  workflow.sendCommand = (type) => {
+    commands.push(type);
+    return preference.promise;
+  };
+  const disabling = workflow.disable();
+  assert.equal(player.status.browserAudioUsable, true);
+  preference.reject(new Error("That operation is not allowed in the current game state."));
+  assert.equal(await disabling, false);
+  assert.equal(player.status.browserAudioUsable, true);
+  assert.equal(player.resets, 0);
+  assert.deepEqual(commands, ["set_audio_preference"]);
+  assert.match(issues.at(-1), /not allowed/);
+});
+
+test("disable clears capability only after the preference succeeds", async () => {
+  const { workflow, player, commands } = makeWorkflow();
+  player.confirmOutputFromDedicatedCheck();
+  const preference = Promise.withResolvers();
+  workflow.sendCommand = (type) => {
+    commands.push(type);
+    return type === "set_audio_preference" ? preference.promise : Promise.resolve();
+  };
+  const disabling = workflow.disable();
+  assert.equal(player.status.browserAudioUsable, true);
+  assert.deepEqual(commands, ["set_audio_preference"]);
+  preference.resolve();
+  assert.equal(await disabling, true);
+  assert.equal(player.status.browserAudioUsable, false);
+  assert.deepEqual(commands, ["set_audio_preference", "set_audio_capability"]);
+});
+
+test("late disable results cannot clear capability or show errors after an output reset", async () => {
+  for (const retainCapability of [false, true]) {
+    for (const accepted of [false, true]) {
+      const { workflow, player, commands, issues } = makeWorkflow();
+      player.confirmOutputFromDedicatedCheck();
+      const preference = Promise.withResolvers();
+      workflow.sendCommand = (type) => {
+        commands.push(type);
+        return preference.promise;
+      };
+      const disabling = workflow.disable();
+      workflow.reset({ retainCapability });
+      if (!retainCapability) player.confirmOutputFromDedicatedCheck();
+      workflow.begin({ retainOutput: true });
+      if (accepted) preference.resolve();
+      else preference.reject(new Error("previous membership"));
+      assert.equal(await disabling, false);
+      assert.equal(workflow.state, "checking");
+      assert.equal(player.status.browserAudioUsable, true);
+      assert.equal(player.resets, 1);
+      assert.deepEqual(commands, ["set_audio_preference"]);
+      assert.deepEqual(issues, []);
+    }
+  }
 });
 
 test("a connection reset during confirmation prevents capability from reaching the new membership", async () => {
@@ -159,7 +268,7 @@ test("retesting an already ready speaker leaves its eligibility intact", async (
 
   workflow.begin({ retainOutput: true });
   assert.equal(await workflow.confirmHeard(), false);
-  media.emit("playing");
+  media.replacement.emit("playing");
   assert.equal(await workflow.confirmHeard(), true);
   assert.equal(player.confirmations, 0);
   assert.deepEqual(commands, []);
@@ -194,7 +303,7 @@ test("reconfirming a server-enabled target only sends the capability", async () 
   await workflow.cancel();
   assert.deepEqual(commands, []);
   workflow.begin({ alreadyEnabled: true });
-  media.emit("playing");
+  media.replacement.emit("playing");
   assert.equal(await workflow.confirmHeard(), true);
   assert.deepEqual(commands, [
     { type: "set_audio_capability", payload: { browser_audio_usable: true } },

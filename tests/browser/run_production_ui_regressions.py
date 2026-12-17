@@ -951,9 +951,10 @@ def check_gameplay(
     assert page.evaluate("document.documentElement.scrollWidth") == width
     expect(page.get_by_role("button", name="Change Player")).to_be_enabled()
     page.evaluate("""() => {
-      const audio = document.querySelector("#output-check-audio");
-      audio.play = () => {
-        audio.dataset.gesture = String(navigator.userActivation.isActive);
+      const play = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () {
+        if (this.id !== "output-check-audio") return play.call(this);
+        this.dataset.gesture = String(navigator.userActivation.isActive);
         return Promise.resolve();
       };
     }""")

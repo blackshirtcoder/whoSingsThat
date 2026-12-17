@@ -10680,3 +10680,95 @@ JavaScript tests.
 | Audio Test entry point | v3 |
 | Sound assets | v2 |
 | Alembic head | `0012_scoring_snapshots` |
+
+### Assignment D3 audit disposition and remediation sequence
+
+The architect and owner approved narrowly scoped corrections for all eight
+findings from the [independent Assignment D3 audit](docs/assignment-d3-independent-audit.md).
+The preserved report records the audited baseline, original reproductions,
+and recommended coverage. The clean implementation baseline is
+`dcd47680715ca69b7caf4ba0a78c31f56f27b7ef` on `master`, matching
+`origin/master`. It passed 1,250 Python and 130 JavaScript tests.
+
+| Increment | Approved findings |
+| --- | --- |
+| D3a | D3-01, D3-06, D3-08 |
+| D3b | D3-02, D3-07 |
+| D3c | D3-03, D3-04, D3-05 |
+
+#### D3a implementation
+
+**D3-01.** A disable request that lost the race to Play Song previously
+cleared the browser's confirmed capability before the server rejected the
+preference change. An otherwise viable preparation failed when this was
+the only ready device. Production now waits for the accepted preference
+result before resetting the local player and reporting capability false.
+The workflow generation guards that reset and the follow-up command.
+Disconnect and membership changes invalidate outstanding work. The
+controller's preference guard and target snapshot remain authoritative.
+
+**D3-06.** A late rejection from one attempt previously failed a newer
+speaker-check replay. Each attempt now has its own event target and
+listener lifetime. Replay retires the previous source and starts the
+packaged recording at the beginning. Cancel and lifecycle resets pause the
+check and invalidate its callbacks. Confirmation allows the current
+recording to finish. Retesting a confirmed speaker preserves readiness.
+
+**D3-08.** A rejected diagnostic `play()` previously abandoned the
+evidence promise and left five listeners and a two-second timer until
+failure or timeout. Unlock now observes playback and evidence together.
+Failure, deadline, reset, and supersession retire evidence immediately.
+A late `play()` result cannot change the outcome of a newer attempt.
+The diagnostic releases the tone source and restores media volume on
+completion or cancellation.
+
+Production assets advance to v32 and the Audio Test entry point to v4.
+The diagnostic imports the updated player at v32. Application v0.3.0,
+Administration assets v46, sound assets v2, and Alembic head
+`0012_scoring_snapshots` remain at the accepted baseline.
+
+#### D3a verification
+
+The complete Python suite passed 1,250 tests in 274.28 seconds with
+Python 3.14.10 and SQLite 3.53.1. The complete JavaScript suite passed
+139 tests across 18 files with Node.js 22.23.3. Ruff and Git whitespace
+checks passed.
+
+Firefox 155.0 with Playwright 1.56.0 passed Production UI at desktop and
+mobile viewport sizes, Live Lifecycle, and the focused Audio Lifecycle
+suite. The focused suite verified both server orderings with real
+synthetic MP3 playback. An accepted disable excluded that device. When
+Play Song won the race, the only ready device prepared and played despite
+the rejected disable. Delayed successful responses had no effect after
+disconnect, reconnect, Change Player, socket replacement, or a new game.
+
+The same Firefox suite verified the real spoken recording restarting on
+Play Again, finishing after I Heard It, and stopping on Cancel while
+preserving prior readiness. It reproduced a controlled Audio Test
+playback rejection, superseded a pending attempt, and enabled audio on
+retry without an unhandled rejection. JavaScript tests also exercised
+obsolete playback events, current failure feedback, timer and listener
+cleanup, and diagnostic reset.
+
+An isolated wheel reported application and OpenAPI v0.3.0. A fresh
+database reached `0012_scoring_snapshots` and passed its integrity check.
+Verification used disposable databases and synthetic media. The
+development database, retained backups, packaged WAVs, and the D1 and D2
+reports matched their starting checksums.
+
+#### D3a owner physical acceptance and architect approval
+
+The owner completed focused physical acceptance on the Google Pixel 6 Pro
+using Firefox. All four checks passed:
+
+- Speaker verification played the complete spoken recording.
+- **Play Again** restarted the recording from the beginning.
+- **I Heard It** during playback allowed the recording to finish naturally.
+- **Cancel** during retest stopped playback immediately.
+
+The owner remains satisfied with the spoken recording. The architect
+accepted the automated functional verification and approved D3a. No
+outstanding D3a defects remain.
+
+D3-02 and D3-07 remain assigned to D3b. D3-03, D3-04, and D3-05 remain
+assigned to D3c. Assignment D3 remains open.

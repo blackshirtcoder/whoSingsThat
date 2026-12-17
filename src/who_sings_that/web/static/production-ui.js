@@ -1,10 +1,10 @@
-import { compareNames, comparePlaylistNames } from "./presentation-order.js?v=31";
-import { AudioCommandRouter } from "./audio-protocol.js?v=31";
-import { BrowserAudioPlayer } from "./audio-player.js?v=31";
-import { MusicOutputWorkflow } from "./music-output.js?v=31";
-import { NotificationSoundManager } from "./notification-sounds.js?v=31";
-import { drawScoringGraph, LiveScoring } from "./scoring-graph.js?v=31";
-import { CommandError, WstSocketClient } from "./socket-client.js?v=31";
+import { compareNames, comparePlaylistNames } from "./presentation-order.js?v=32";
+import { AudioCommandRouter } from "./audio-protocol.js?v=32";
+import { BrowserAudioPlayer } from "./audio-player.js?v=32";
+import { MusicOutputWorkflow } from "./music-output.js?v=32";
+import { NotificationSoundManager } from "./notification-sounds.js?v=32";
+import { drawScoringGraph, LiveScoring } from "./scoring-graph.js?v=32";
+import { CommandError, WstSocketClient } from "./socket-client.js?v=32";
 
 const ACTION_SOUNDS = Object.freeze({
   connect: "connected",
@@ -492,7 +492,7 @@ export class ProductionApp {
       onIssue: (message) => this.showError(message),
     });
     this.output = new MusicOutputWorkflow({
-      mediaElement: this.elements.outputCheckAudio,
+      mediaElement: this.document.getElementById("output-check-audio"),
       mysteryPlayer: this.player,
       sendCommand: (type, payload) => this.socket.sendCommand(type, payload),
       onChange: (state) => {
@@ -1861,7 +1861,7 @@ function collectElements(documentImpl) {
     eligibilityWarningSheet: get("eligibility-warning-sheet"), warningConditions: get("warning-conditions"), acknowledgeEligibilityWarning: get("acknowledge-eligibility-warning"),
     outputCheckSheet: get("output-check-sheet"), outputCheckDetail: get("output-check-detail"), heardOutput: get("heard-output"), replayOutput: get("replay-output"), cancelOutput: get("cancel-output"),
     confirmSheet: get("confirm-sheet"), confirmTitle: get("confirm-title"), confirmDetail: get("confirm-detail"), confirmCancel: get("confirm-cancel"), confirmAction: get("confirm-action"),
-    mysteryAudio: get("mystery-audio"), outputCheckAudio: get("output-check-audio"),
+    mysteryAudio: get("mystery-audio"),
   };
 }
 

@@ -1,5 +1,5 @@
 import { comparePlaylistNames } from "./presentation-order.js?v=2";
-import { BrowserAudioPlayer } from "./audio-player.js";
+import { AudioState, BrowserAudioPlayer } from "./audio-player.js?v=32";
 import { AudioCommandRouter } from "./audio-protocol.js";
 import { CommandError, WstSocketClient } from "./socket-client.js?v=31";
 
@@ -424,7 +424,7 @@ export function buzzerDisplayName(state) {
 elements["enable-audio"].addEventListener("click", async () => {
   const usable = await audio.initializeFromUserGesture();
   if (!usable) {
-    showError(audio.status.detail);
+    if (audio.status.state === AudioState.FAILED) showError(audio.status.detail);
     return;
   }
   try {

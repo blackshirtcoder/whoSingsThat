@@ -1620,10 +1620,10 @@ async def test_audio_diagnostic_assets_and_safe_playlist_metadata_are_served(
         sound_assets = await client.get("/static/sound-assets.js")
         connected_sound = await client.get("/static/sounds/connected.wav?v=2")
         audio_ready_sound = await client.get("/static/sounds/audio-ready.wav?v=2")
-        player = await client.get("/static/audio-player.js")
+        player = await client.get("/static/audio-player.js?v=32")
         audio_protocol = await client.get("/static/audio-protocol.js")
         socket_module = await client.get("/static/socket-client.js")
-        diagnostic = await client.get("/static/audio-test.js?v=3")
+        diagnostic = await client.get("/static/audio-test.js?v=4")
         stylesheet = await client.get("/static/audio-test.css")
         playlists = await client.get("/api/playlists")
 
@@ -1632,7 +1632,8 @@ async def test_audio_diagnostic_assets_and_safe_playlist_metadata_are_served(
     assert "no-store" in production_page.headers["cache-control"]
     assert "uuid" not in production_page.text.lower()
     assert page.status_code == 200
-    assert 'src="/static/audio-test.js?v=3"' in page.text
+    assert 'src="/static/audio-test.js?v=4"' in page.text
+    assert './audio-player.js?v=32' in diagnostic.text
     assert "Enable Local Audio" in page.text
     assert "no-store" in page.headers["cache-control"]
     assert player.status_code == 200
