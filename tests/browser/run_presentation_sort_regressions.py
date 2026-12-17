@@ -5,7 +5,6 @@ import shutil
 import socket
 import subprocess
 from argparse import ArgumentParser
-from importlib.metadata import version
 from pathlib import Path
 from sqlite3 import connect as sqlite_connect
 from tempfile import TemporaryDirectory
@@ -292,6 +291,7 @@ def main():
     if not (args.fixture / MARKER).is_file():
         parser.error("Run --seed on an empty fixture directory first.")
 
+    from firefox_runner import launch_firefox
     from playwright.sync_api import sync_playwright
     from run_live_lifecycle import server
 
@@ -307,12 +307,8 @@ def main():
         )
         shutil.copytree(args.fixture / "music", run_fixture / "music")
         with server(run_fixture, port) as url, sync_playwright() as playwright:
-            browser = playwright.firefox.launch(executable_path=args.firefox)
+            browser = launch_firefox(playwright.firefox, args.firefox)
             try:
-                print(
-                    f"Firefox {browser.version}, Playwright {version('playwright')}",
-                    flush=True,
-                )
                 assert int(browser.version.split(".")[0]) >= 155
                 exercise(browser, url, screenshots)
                 print("PASS A2b presentation and interaction checks", flush=True)

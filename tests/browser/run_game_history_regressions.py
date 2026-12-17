@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from time import monotonic
 from uuid import UUID
 
+from firefox_runner import launch_firefox
 from playwright.sync_api import Page, expect, sync_playwright
 from run_live_lifecycle import button, connect, identify, server
 
@@ -432,7 +433,7 @@ if __name__ == "__main__":
         if args.fixture is None:
             fixture.mkdir()
             prepare(fixture)
-        browser = playwright.firefox.launch()
+        browser = launch_firefox(playwright.firefox)
         capture(browser, fixture, args.screenshots)
         with serve(scale) as url, browser.new_page(viewport=VIEWPORT, locale="en-US", timezone_id="America/Los_Angeles") as page:
             verify(page, browser, url)

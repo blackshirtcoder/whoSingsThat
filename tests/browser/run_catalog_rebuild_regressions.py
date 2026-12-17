@@ -9,6 +9,7 @@ from sqlite3 import connect
 from tempfile import TemporaryDirectory
 
 from admin_preview_checks import _playing
+from firefox_runner import launch_firefox
 from playwright.sync_api import Browser, expect, sync_playwright
 from run_live_lifecycle import button, confirm_output, identify, server
 from run_live_lifecycle import connect as connect_game
@@ -504,7 +505,7 @@ def main():
             sync_playwright() as playwright,
             server(root, port, arguments=command) as url,
         ):
-            browser = playwright.firefox.launch()
+            browser = launch_firefox(playwright.firefox)
             try:
                 run_workflow(browser, url, root, arguments.screenshots)
             finally:

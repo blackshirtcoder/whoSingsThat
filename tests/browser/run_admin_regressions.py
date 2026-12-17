@@ -10,6 +10,7 @@ from time import perf_counter
 from urllib.parse import urljoin
 
 from admin_preview_checks import check_admin_preview
+from firefox_runner import launch_firefox
 from playwright.sync_api import Browser, Page, Route, expect, sync_playwright
 from run_live_lifecycle import ROOT, button, connect, identify, server
 
@@ -3559,7 +3560,7 @@ def main() -> None:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
         with server(root, port) as url, sync_playwright() as playwright:
-            browser = playwright.firefox.launch()
+            browser = launch_firefox(playwright.firefox)
             try:
                 run(browser, url, root / "catalog.sqlite3")
             finally:

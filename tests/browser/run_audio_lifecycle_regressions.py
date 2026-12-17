@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from firefox_runner import launch_firefox
 from playwright.sync_api import Page, expect, sync_playwright
 from run_live_lifecycle import (
     APP_PYTHON,
@@ -326,7 +327,7 @@ def main() -> None:
             check=True,
         )
         subprocess.run([str(APP_PYTHON), "-c", SEED, str(root)], cwd=ROOT, check=True)
-        browser = playwright.firefox.launch()
+        browser = launch_firefox(playwright.firefox)
         try:
             cases = [
                 (

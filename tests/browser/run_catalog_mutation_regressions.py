@@ -6,6 +6,7 @@ from pathlib import Path
 from subprocess import run
 from tempfile import TemporaryDirectory
 
+from firefox_runner import launch_firefox
 from playwright.sync_api import Page, expect, sync_playwright
 from run_live_lifecycle import APP_PYTHON, ROOT, server
 
@@ -364,7 +365,7 @@ def main() -> None:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
         with server(root, port) as url, sync_playwright() as playwright:
-            browser = playwright.firefox.launch()
+            browser = launch_firefox(playwright.firefox)
             try:
                 exercise(browser.new_page(viewport={"width": 1280, "height": 850}), url)
             finally:

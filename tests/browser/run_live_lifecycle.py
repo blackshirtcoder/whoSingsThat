@@ -16,6 +16,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 
+from firefox_runner import launch_firefox
 from playwright.sync_api import Browser, Page, WebSocketRoute, expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -364,7 +365,7 @@ def main() -> None:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
         with sync_playwright() as playwright:
-            browser = playwright.firefox.launch()
+            browser = launch_firefox(playwright.firefox)
             try:
                 run(browser, root, port)
                 with server(root, port) as url:

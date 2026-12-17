@@ -9,6 +9,7 @@ from math import inf, nextafter
 from pathlib import Path
 from threading import Thread
 
+from firefox_runner import launch_firefox
 from playwright.sync_api import Browser, Page, WebSocketRoute, expect, sync_playwright
 
 from who_sings_that.domain.scoring import (
@@ -1270,7 +1271,7 @@ def main() -> None:
         url = f"http://127.0.0.1:{server.server_port}/tests/browser/production-ui-regressions.html"
         try:
             with sync_playwright() as playwright:
-                browser = playwright.firefox.launch()
+                browser = launch_firefox(playwright.firefox)
                 page = browser.new_page()
                 check_exact_scoring_boundary(page, url)
                 page.close()

@@ -35,3 +35,10 @@ Thumbs.db
 
 # Local SQLite database backups
 *.sqlite3.*.bak
+*.sqlite3.bak
+*.sqlite.bak
+*.db.bak
+
+# Local Python build output
+/build/
+/dist/

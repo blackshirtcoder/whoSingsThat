@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 
 from admin_preview_checks import _playing
+from firefox_runner import launch_firefox
 from playwright.sync_api import Page, Route, expect, sync_playwright
 from run_live_lifecycle import server
 
@@ -794,7 +795,7 @@ def main():
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
         with sync_playwright() as playwright, server(root, port) as url:
-            browser = playwright.firefox.launch()
+            browser = launch_firefox(playwright.firefox)
             try:
                 with browser.new_context(
                     viewport={"width": 1280, "height": 800}

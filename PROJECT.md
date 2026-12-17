@@ -188,7 +188,7 @@ The installation configuration supplies an absolute music root, for example:
 ```text
 /mnt/nas/audio
 /mnt/thumbdrive/music
-/home/chubbard/WST/music
+/srv/example/music
 D:\Music
 ```
 
@@ -2215,19 +2215,27 @@ WST_MAX_WEBSOCKET_MESSAGE_BYTES    default: 65536
 WST_MEDIA_CAPABILITY_LIFETIME_SECONDS default: 120
 ```
 
-The basic environment-backed launch command is:
+The [current local setup](README.md#run-locally) uses the application module
+runner. The basic launch command is:
 
 ```bash
 WST_DATABASE_PATH=/path/to/wst.sqlite3 \
 WST_MUSIC_ROOT=/path/to/music \
-uv run python -m who_sings_that.web
+uv run --locked python -m who_sings_that.web
 ```
 
-The equivalent direct Uvicorn form is:
+The direct Uvicorn form supplies its listener and logging options as CLI
+flags. Set `--host`, `--port`, `--log-level`, and `--ws-max-size` to match
+`WST_HOST`, `WST_PORT`, `WST_LOG_LEVEL`, and
+`WST_MAX_WEBSOCKET_MESSAGE_BYTES` when overriding the defaults. Keep the
+application environment settings and use one worker. With default listener
+and logging settings:
 
 ```bash
-uv run uvicorn who_sings_that.web:app \
-  --host 127.0.0.1 --port 8000 --workers 1 --ws-max-size 65536
+WST_DATABASE_PATH=/path/to/wst.sqlite3 \
+WST_MUSIC_ROOT=/path/to/music \
+uv run --locked uvicorn who_sings_that.web:app \
+  --host 127.0.0.1 --port 8000 --workers 1 --log-level info --ws-max-size 65536
 ```
 
 Use `--host 0.0.0.0` (or `WST_HOST=0.0.0.0` with the module runner) for LAN
@@ -2241,16 +2249,18 @@ The server uses Segno to render an SVG QR code locally with medium error correct
 and a four-module quiet zone. The QR and the displayed joining address use
 the same normalized `WST_PUBLIC_URL`.
 
-On `steve`, launch with the usual database and music settings and add:
+Launch with explicit database and music paths and a joining address for
+your own LAN. For example:
 
 ```bash
-WST_HOST=0.0.0.0 WST_PORT=8000 WST_PUBLIC_URL=http://steve.local:8000/ \
+WST_DATABASE_PATH=/path/to/wst.sqlite3 \
+WST_MUSIC_ROOT=/path/to/music \
+WST_HOST=0.0.0.0 WST_PORT=8000 WST_PUBLIC_URL=http://192.168.1.20:8000/ \
 uv run --locked python -m who_sings_that.web
 ```
 
-Use the LAN IPv4 address of `steve` in place of `steve.local` if the other
-phone cannot resolve the hostname. The setting accepts an absolute HTTP(S)
-URL for the root page and normalizes it to a trailing slash. Invalid values,
+Use an address reachable by the player devices. The setting accepts an
+absolute HTTP(S) URL for the root page and normalizes it to a trailing slash. Invalid values,
 including loopback and wildcard hosts, credentials, paths, queries, and
 fragments, cause a configuration error. If unset or blank, the Songmaster's
 Invite Players button is disabled. WST uses the configured address directly.
@@ -2263,34 +2273,8 @@ and contains no player credential.
 
 ### Development and verification
 
-Run from the repository root with the locked application and development
-dependencies.
-
-```bash
-uv sync --locked
-uv run --locked pytest
-node --test tests/js/*.test.mjs
-uv run --locked ruff check .
-git diff --check
-```
-
-The Python suite includes WebSocket and HTTP tests on ephemeral loopback ports.
-The browser suites use optional Playwright and its matching Firefox. The live
-suite requires FFmpeg with MP3 encoding.
-
-```bash
-uv run --locked --with playwright python -m playwright install firefox
-uv run --locked --with playwright python tests/browser/run_production_ui_regressions.py
-uv run --locked --with playwright python tests/browser/run_live_lifecycle.py
-uv run --locked --with playwright python tests/browser/run_admin_regressions.py
-```
-
-The production fixture covers desktop (1280×800) and touch-sized mobile
-(360×640) viewports. The live suite starts FastAPI on loopback with
-`.venv/bin/python` from the initial sync, migrates and seeds temporary SQLite,
-generates MP3 fixtures, and uses three Firefox contexts across a server
-restart. These suites leave the development database and playlists alone.
-Physical speaker verification requires an audible check on the intended device.
+Use the [development and verification guide](docs/development.md) for the
+current toolchain, isolated fixture setup, and complete verification commands.
 
 #### Pre-v0.2.0 WebSocket fixture investigation
 
@@ -2783,11 +2767,13 @@ is not intended as DRM.
 ### 53.2 Filesystem and HTTP behavior
 
 Media resolution is lazy, so application startup does not require the music
-root or any real MP3 to be present. At request time the catalog-relative path
-must be nonempty and relative under both POSIX and Windows path rules. Absolute
-paths, drive-qualified paths, `..`, non-files, missing/unreadable files, and
-resolved symlinks outside the configured music root are rejected without
-placing filesystem or catalog details in the response.
+root or any real MP3 to be present. The catalog path must be a nonempty UTF-8
+native relative file path and contain no NUL. Native anchors, absolute paths under POSIX or Windows rules,
+and `..` components under either set of rules are rejected. A drive-like
+prefix in a legitimate Linux filename (such as `C: Song.mp3`) is allowed.
+At delivery, the resolved path must remain beneath the configured music root
+and identify an existing, readable regular file. Rejections do not expose
+filesystem or catalog details in the response.
 
 Playlist preparation uses the same containment check before inspecting an MP3.
 Missing files and paths that escape the root are excluded. In-root symlinks
@@ -3017,28 +3003,33 @@ through C1 capabilities.
 
 ### 54.6 Manual real-media test
 
-Use the already-populated catalog database and its matching music root; opening
-the page never scans or changes either:
+Use a disposable database populated with synthetic MP3s using the
+[local setup instructions](README.md#run-locally), or use an isolated copy of
+a populated catalog and its matching read-only music root. Start the server
+with those explicit paths. Startup applies migrations to the selected
+database. Loading the Audio Test page itself does not scan the music root or
+write to the database. Gameplay can persist data, including the remembered
+playlist on Start Game and history when a game is archived.
 
 ```bash
-WST_DATABASE_PATH=/absolute/path/to/wst.sqlite3 \
+WST_DATABASE_PATH=/absolute/path/to/disposable/wst.sqlite3 \
 WST_MUSIC_ROOT=/absolute/path/to/music \
-uv run python -m who_sings_that.web
+uv run --locked python -m who_sings_that.web
 ```
 
 Then:
 
 1. Open `http://127.0.0.1:8000/audio-test` in Firefox (or use the configured LAN
    host from the intended playback device).
-2. Press **Connect**. The page establishes a new opaque browser identity or
-   restores the retained one; the token is never displayed.
+2. Press **Connect to Game**. The page establishes a new opaque browser
+   identity or restores the retained one. The token stays hidden.
 3. Enter a display name and press **Create Game**. On another browser, connect,
    enter a display name, and use **Join Game** when discovery reports the active
    game as joinable; no game UUID entry is required.
 4. Select one of the names under **Development playlists**. Do not paste or
    hardcode a playlist ID.
 5. Press **Start Game**. Music output may still be off on every device.
-6. On any connected player device, press **Enable audio on this device** and
+6. On any connected player device, press **Enable Local Audio** and
    confirm that the tone is audible and both preference and connection
    capability become `true`. As Songmaster, press **Play Song**.
    Observe `preparing` and `ready`; transition E then supplies Play and the
@@ -9188,7 +9179,8 @@ winner-celebration behavior.
 
 #### D — Final code and documentation audits
 
-D1, D2, and D3 are closed. See their closeout records below.
+**Closed.** D1 through D4 are complete. See the Assignment D closeout
+below. Assignment E is next.
 
 Conduct the independent audits in Decision 114 and resolve approved findings.
 Confirm invariants and operator instructions against the installed
@@ -10595,10 +10587,11 @@ Rebuild Catalog, and Administration suites against isolated live
 servers and synthetic media. Administration emitted the previously
 recorded asynchronous Playwright `Target closed` warning and exited
 successfully. The oversized feedback uses the current
-Administration message styling. Architect review captures show
-[Export Selected](artifacts/assignment-d2b/oversized-export-selected.png),
-[Export All](artifacts/assignment-d2b/oversized-export-all.png), and
-[Rebuild Catalog](artifacts/assignment-d2b/oversized-export-rebuild.png).
+Administration message styling. The original architect review included
+run-local captures for Export Selected (`oversized-export-selected.png`),
+Export All (`oversized-export-all.png`),
+and Rebuild Catalog (`oversized-export-rebuild.png`) in
+`artifacts/assignment-d2b/`. These captures are outside the committed checkout.
 
 The isolated wheel reported application and OpenAPI v0.3.0. A freshly
 migrated SQLite database reached `0012_scoring_snapshots`, passed the
@@ -10990,4 +10983,110 @@ Firefox 155.0 and Playwright 1.56.0.
 | Alembic head | `0012_scoring_snapshots` |
 
 D2-01 remains assigned to E under the approved v1.0.0 roadmap.
-D4 and Assignment E have yet to begin.
+At D3 closeout, D4 and Assignment E had yet to begin.
+
+### Assignment D4 implementation and architect review
+
+The architect and owner approved all eight findings in the
+[independent D4 audit](docs/assignment-d4-independent-audit.md), with
+historical records and intentional repository assets preserved. The audit
+records the read-only review of baseline `f0f2a6e`. The changes below are
+the subsequent D4 implementation.
+
+| Finding | Implementation |
+| --- | --- |
+| D4-01 | The README distinguishes the published v0.3.0 release from post-release development and links to the approved roadmap. |
+| D4-02 | Local setup covers a writable SQLite parent, absolute paths, module launch, developmental migration, catalog population, playlist setup, and game start. It describes Rebuild Catalog's destructive scope. Section 51 explains the direct Uvicorn flag mapping. |
+| D4-03 | The current development guide documents all 13 Firefox runners, verified tools, isolated fixtures, and the POSIX application interpreter. The shared browser launcher accepts `WST_TEST_FIREFOX` and reports actual Firefox and Playwright versions. Explicit Firefox arguments retain precedence. |
+| D4-04 | The guide records the verified Node.js version and the command that reports individual JavaScript cases. |
+| D4-05 | Section 53.2 documents native UTF-8 relative paths and the existing rejection and containment checks, including the accepted POSIX filename behavior. |
+| D4-06 | Section 54.6 uses the current Audio Test controls and distinguishes page loading from startup migrations and gameplay persistence. Its walkthrough uses synthetic media or a disposable catalog copy with read-only media access. |
+| D4-07 | The D2b captures are identified as run-local evidence. The D1 through D4 reports and historical decisions, verification, and acceptance records are retained. |
+| D4-08 | Git ignores root Python build outputs and simple SQLite backup names in addition to the existing timestamped backup pattern. |
+
+The historical D1 through D4 reports can contain paths from the original audit
+machines. Recover source context with `git show REVISION:path/to/file` using
+the report's baseline. The D1 baseline is `f4b8663`, D2 is
+`43e9572e3f3af7226cc517da3f93f7069f68bcc9`, D3 is
+`dcd47680715ca69b7caf4ba0a78c31f56f27b7ef`, and D4 is
+`f0f2a6e35179dabc3d9cb4a11789d163c97f2563`. Screenshots and logs cited as
+run-local evidence may be unavailable in another checkout.
+
+The [development guide](docs/development.md) also distinguishes the installed
+application and runtime data from the complete tools and regression suites in
+a checkout.
+
+#### D4 implementation verification
+
+The local setup rehearsal started the application module against a new
+SQLite path and synthetic MP3. Startup reached `0012_scoring_snapshots`.
+Administration Reconcile Catalog admitted the song. A playlist created in
+Administration appeared with one song in public playlist discovery, and a
+production game started with that playlist. A separate Audio Test session
+used the same disposable catalog to connect two players, start the game,
+enable local audio, play the recording, buzz, reveal, and score.
+
+CPython 3.14.10 passed 62 targeted media, catalog mutation, and web tests,
+including the POSIX colon filename and the traversal and symlink checks.
+Node.js 22.23.3 passed all 145 cases across 18 JavaScript files. The prior
+1,263-test Python result remains the accepted baseline. The Python
+application and its runtime assets and migrations were unchanged.
+
+All 13 browser regression runners passed against disposable fixtures with
+launched Firefox 155.0 and Playwright 1.56.0. Administration completed on
+a longer retry after the initial verification timeout and emitted the
+previously recorded Playwright `Target closed` warning while exiting
+successfully. Production UI also passed using the documented pinned
+`uv run` command from the network-fresh checkout.
+
+The offline lock check and sdist and wheel builds passed. The installed
+wheel and OpenAPI reported v0.3.0. All 62 expected web and migration resources
+were present in the wheel. Administration v46, Production v33, Audio Test
+v6, and Sound v2 matched the accepted baseline. The sandboxed clean `uv sync --locked` failed
+at package-host DNS resolution. A separate clean checkout with an empty
+cache and network access completed `uv sync --locked`. Both that install
+and the disposable wheel environment passed `uv pip check`.
+
+Current documentation links and browser command coverage, Ruff, Git
+whitespace checks, and representative ignore and eligibility checks passed.
+The development database and both retained backups retained their starting
+SHA-256 checksums. The development virtual environment and existing music
+collections were left untouched.
+
+### Assignment D4 closeout
+
+**Closed.** Automated functional acceptance is complete. The architect
+reviewed and accepted all eight D4 corrections and their verification.
+No additional owner acceptance is required for D4.
+
+The accepted baseline is 1,263 Python tests from the previously accepted
+full run, 145 JavaScript tests across 18 files, and 13 Firefox regression
+suites. D4 newly passed 62 targeted Python tests, all 145 JavaScript tests,
+and all 13 browser suites using Firefox 155.0 and Playwright 1.56.0.
+D4 also verified a clean, empty-cache dependency installation, the sdist
+and wheel, and isolated local setup and Audio Test walkthroughs.
+
+| Component | Accepted version |
+| --- | --- |
+| Application | v0.3.0 |
+| Administration assets | v46 |
+| Production assets | v33 |
+| Audio Test entry point | v6 |
+| Sound assets | v2 |
+| Alembic head | `0012_scoring_snapshots` |
+
+### Assignment D closeout
+
+**Closed.** All four independent audit areas are closed. They cover the gameplay engine
+and lifecycle (D1), persistence and catalog administration (D2), the web
+application and transport (D3), and documentation, repository hygiene,
+and development reproducibility (D4). Across D1 through D4, 32 findings
+were resolved. Zero approved implementation requirements remain
+outstanding within Assignment D scope.
+
+D2-01 remains unresolved under its approved transfer to Assignment E.
+E will retire the legacy developmental migrations and address
+transactional initializer recovery after failed initialization and safe
+retry. Assignment E is the next authorized roadmap assignment and has
+yet to begin. The approved E through H scope and deferred features
+remain in effect.

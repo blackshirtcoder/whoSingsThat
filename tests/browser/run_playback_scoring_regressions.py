@@ -5,6 +5,7 @@ from argparse import ArgumentParser
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from firefox_runner import launch_firefox
 from playwright.sync_api import Browser, Page, expect, sync_playwright
 from run_live_lifecycle import button, connect, identify, server
 
@@ -184,7 +185,7 @@ if __name__ == "__main__":
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
         with server(root, port) as url, sync_playwright() as playwright:
-            browser = playwright.firefox.launch()
+            browser = launch_firefox(playwright.firefox)
             verify(browser, url, args.screenshots)
             browser.close()
     print("Firefox Playback and Scoring regressions passed.")

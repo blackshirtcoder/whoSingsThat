@@ -3,10 +3,10 @@
 import runpy
 import socket
 from argparse import ArgumentParser
-from importlib.metadata import version
 from pathlib import Path
 from sqlite3 import connect
 
+from firefox_runner import launch_firefox
 from playwright.sync_api import Page, expect, sync_playwright
 from run_live_lifecycle import ROOT, button, server
 
@@ -348,12 +348,8 @@ def main() -> None:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     with server(root, port) as url, sync_playwright() as playwright:
-        browser = playwright.firefox.launch(executable_path=args.firefox)
+        browser = launch_firefox(playwright.firefox, args.firefox)
         try:
-            print(
-                f"Firefox {browser.version}, Playwright {version('playwright')}",
-                flush=True,
-            )
             exercise(
                 browser.new_page(viewport={"width": 1440, "height": 900}), url, root
             )
