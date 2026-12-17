@@ -109,12 +109,15 @@ class MediaCapabilityStore:
         game_session_id: UUID,
         browser_token: str,
         connection_id: str | None = None,
+        *,
+        preparation_id: UUID | None = None,
     ) -> None:
         self._revoke_where(
             lambda record: (
                 record.game_session_id == game_session_id
                 and record.browser_token == browser_token
                 and (connection_id is None or record.connection_id == connection_id)
+                and (preparation_id is None or record.preparation_id == preparation_id)
             )
         )
 

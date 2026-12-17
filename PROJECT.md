@@ -2380,6 +2380,8 @@ therefore cannot authenticate as the old socket. Late predecessor cleanup is
 also transport-current checked and cannot disconnect the replacement.
 
 Current-socket close posts the existing trusted `MemberDisconnectedEvent`.
+If a handler is cancelled while establishing membership, the accepted
+operation and its transport binding settle before current-socket cleanup.
 Controller/domain code—not the WebSocket handler—owns contestant round voiding,
 Songmaster grace, normalization, automatic failover, and stale-event rejection.
 
@@ -2475,6 +2477,9 @@ The original application API combines scoring selection and score commit, so
 or `neither`) for compatibility. Phase B additionally exposes `select_score`,
 which replaces the current projected provisional choice without committing it.
 `correct_score` uses the same choice values after transition J.
+
+`finish_game`, `end_game`, `cancel_game`, and `close_game` require the
+originating `game_session_id` in their payload.
 
 `transfer_songmaster` carries a public participant UUID. The
 controller resolves that UUID inside the active game and delegates to the
@@ -2683,8 +2688,9 @@ projection. It never awaits a WebSocket send. Every socket owns one sender task,
 one mandatory not-yet-sent initial snapshot, one replaceable later-state slot,
 and a bounded queue of at most 32 transient events. Rapid state revisions
 coalesce to the newest pending capture while an initial or already-sending older
-revision completes first; revision ordering therefore never regresses. Command
-responses share a per-socket send lock but a slow response affects only that
+revision completes first. When a newer membership snapshot replaces the pending
+snapshot, it also supersedes any updates queued behind the earlier snapshot.
+Command responses share a per-socket send lock but a slow response affects only that
 socket's handler, not the controller.
 
 If a socket cannot drain its transient queue, the server closes it with 1013.
@@ -10216,5 +10222,111 @@ browser timestamps. Tests used disposable databases and synthetic media.
 Checksums matched the original development database and both retained backups.
 Ruff, Git whitespace validation, and the Alembic head check passed.
 
-Findings D1-05 through D1-09 and diagnostic exception retention remain open
-for separately authorized work.
+At the D1a handoff, findings D1-05 through D1-09 and diagnostic exception
+retention were open for separately authorized work.
+
+### Assignment D1, Increment D1b
+
+D1b addresses D1-05 through D1-08 from the
+[preserved independent audit](docs/assignment-d1-independent-audit.md).
+The clean starting commit was `81b1c81` on `master`, matching
+`origin/master`. D1a's starting verification totals were 1,216 Python and
+129 JavaScript tests.
+
+#### D1-05 — Audio authorization
+
+On the baseline, a FAILED report after READY revoked the recipient's media
+capability both while other audio targets were still preparing and during
+playback. A FAILED report from a previous preparation also revoked the
+same socket's new capability during preparation and playback. The engine
+rejected these reports without changing the authoritative state. The
+controller still ran the FAILED revocation on its expected-rejection path
+and matched all capability records belonging to the connection.
+
+Only a FAILED dispatch with an accepted preparation result now triggers
+recipient revocation. The store matches the preparation, game, member, and
+connection. The existing outcome effects still retire the preparation when
+every target fails. Regression tests verify accepted revocation for one
+recipient, another target's continued authorization, duplicate FAILED in
+the same preparation, and late and repeated reports across preparations
+and playback. They assert unchanged projections on rejected reports and
+verify capability authorization through the controller's media entry point.
+
+#### D1-06 — Discard Game scope
+
+Replaying the original request ID and empty Discard Game payload on the
+same socket discarded a subsequent game in both `LOBBY` and
+`ROUND_COMPLETE`. The protocol accepted an empty payload and the adapter
+substituted the socket's current game UUID.
+
+`cancel_game` now requires `game_session_id` and the adapter checks it
+against the bound game before submitting the existing connection- and
+Songmaster-authorized request. Production captures the game UUID when the
+confirmation opens and dismisses a confirmation whose game changes.
+Audio Test sends the game UUID from its current projection. Regression
+coverage replays the complete originating request in both states and checks
+the newer game and projection are preserved, validates missing and malformed
+scope, and verifies discard still creates no history. The browser runs
+exercise the production confirmation and the real Audio Test caller.
+
+#### D1-07 — Cancelled membership handlers
+
+Controlled cancellation immediately after FIFO admission reproduced a
+connected member with no physical socket for Create Game, Join Game,
+Reconnect, and Change Player. In the incumbent cases the authoritative
+Songmaster appeared connected, so recovery did not start or resume.
+An orderly WebSocket close separately exercised the normal disconnect
+path and started incumbent recovery. The reproduced race was cancellation
+before the handler observed and bound the accepted membership result.
+
+The transport starts controller submission at the existing ingress
+boundary and shields the accompanying membership binding. Handler cleanup
+waits for the membership operation to settle before releasing the physical
+socket and posting the existing connection-scoped disconnect. Change Player
+therefore cleans up the new member assigned to the cancelled socket.
+Regression tests check both connection registries, grace and incumbent
+return, and automatic promotion after a cancelled Change Player. A
+controlled successor binds before the cancelled predecessor's delayed
+cleanup and retains authoritative membership and Songmaster control.
+
+#### D1-08 — State delivery order
+
+With the sender held, an initial snapshot and a later update were pending
+when Change Player inserted a replacement snapshot. The mailbox delivered
+the replacement first and still held the older update. The socket client
+applied both, allowing the earlier recipient role to overwrite the newer
+one.
+
+A replacement snapshot now clears state pending behind the superseded
+snapshot. An in-flight send can complete, and a pending initial snapshot
+still precedes subsequent updates when there is no replacement snapshot.
+The audio-control and event queues and command results keep their existing
+delivery rules. The socket client validates each state record's game ID and
+revision, rejects stale updates and retired game captures, and accepts a
+new game's snapshot with its own revision sequence. Coverage includes a
+held sender across Change Player, reconnection plus Songmaster transfer,
+and a replacement game on the retained socket. Tests also check control
+and close-event delivery, and browser ingress with an old game's late
+captures and a replacement starting at revision 1.
+
+#### Verification and open items
+
+Production assets are v31 and the Audio Test entry point is v3. The
+application remains v0.3.0, Administration assets v46, sound assets v2,
+and Alembic head `0012_scoring_snapshots`.
+
+The complete suites passed 1,232 Python tests in 239.09 seconds and 130
+JavaScript tests. The focused run passed 24 outbound delivery and audio
+preparation tests, plus all six WebSocket audio and discard reproduction cases.
+
+Firefox 142.0.1 with Playwright 1.56.0 passed the production UI suite at
+desktop and mobile sizes, the live lifecycle suite, and Playback and
+Scoring. The live tests included production reconnection and game
+replacement across browser contexts and Audio Test discard followed by
+creation and discard of a new game. Verification used disposable
+databases and synthetic media. The development database and both retained
+backups matched their original SHA-256 checksums. Ruff and Git whitespace
+checks passed.
+
+D1-09 and diagnostic exception retention remain open for D1c. Assignment
+D1 remains open.

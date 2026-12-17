@@ -3,7 +3,7 @@ import {
   ToastMessageCenter,
   participantElement,
   playerNamePresentation,
-} from "/src/who_sings_that/web/static/production-ui.js?v=30";
+} from "/src/who_sings_that/web/static/production-ui.js?v=31";
 
 const fixture = document.querySelector("#fixture");
 const results = document.querySelector("#results");
@@ -614,6 +614,7 @@ async function checkSongmasterControls() {
   await settle();
   assertEqual(commands.length, 4, "only one discard command was sent");
   assertEqual(commands[3].operation, "cancel_game", "confirmed discard sends the existing command");
+  assertEqual(commands[3].payload.game_session_id, projection.game_session_id, "discard identifies the confirmed game");
   assertEqual(id("entry-view").hidden, false, "discard clears room membership view");
   assertEqual(document.activeElement, id("membership-action"), "focus moves to Create Game");
 }

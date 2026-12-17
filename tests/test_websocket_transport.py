@@ -1546,7 +1546,7 @@ async def test_play_song_waits_for_reveal_after_solo_playback_timeout(
         assert waiting["participants"][0]["committed_score"] == 0
         assert waiting["recipient"]["eligible_to_buzz"] is False
         assert "cancel_game" not in waiting["recipient"]["available_songmaster_operations"]
-        denied = await _command(host, "cancel_game")
+        denied = await _command(host, "cancel_game", {"game_session_id": waiting["game_session_id"]})
         assert denied["error"]["code"] == "illegal_state"
         game = running_server.controllers[0].game_engine.active_game
         assert game.deck_pointer == 0
@@ -1612,7 +1612,7 @@ async def test_audio_diagnostic_assets_and_safe_playlist_metadata_are_served(
         player = await client.get("/static/audio-player.js")
         audio_protocol = await client.get("/static/audio-protocol.js")
         socket_module = await client.get("/static/socket-client.js")
-        diagnostic = await client.get("/static/audio-test.js?v=2")
+        diagnostic = await client.get("/static/audio-test.js?v=3")
         stylesheet = await client.get("/static/audio-test.css")
         playlists = await client.get("/api/playlists")
 
@@ -1621,7 +1621,7 @@ async def test_audio_diagnostic_assets_and_safe_playlist_metadata_are_served(
     assert "no-store" in production_page.headers["cache-control"]
     assert "uuid" not in production_page.text.lower()
     assert page.status_code == 200
-    assert 'src="/static/audio-test.js?v=2"' in page.text
+    assert 'src="/static/audio-test.js?v=3"' in page.text
     assert "Enable Local Audio" in page.text
     assert "no-store" in page.headers["cache-control"]
     assert player.status_code == 200
@@ -1768,7 +1768,7 @@ async def test_composite_discovery_and_selection_isolate_corrupt_roots(
         assert game is not None and game.deck is None and not game.selected_playlist_ids
         # Recovering the persistent graph does not restore the cleared choice.
         delete_playlist(database, cycle_a)
-        assert (await _command(host, "cancel_game"))["ok"]
+        assert (await _command(host, "cancel_game", {"game_session_id": fresh["result"]["game_session_id"]}))["ok"]
         assert (await _command(host, "create_game"))["ok"]
         game = controller.game_engine.active_game
         assert game is not None and game.deck is None
@@ -2531,7 +2531,7 @@ async def test_disconnect_recovery_and_cancel_emit_authoritative_updates(
             "original_reconnected"
         )
 
-        assert (await _command(replacement, "cancel_game"))["ok"]
+        assert (await _command(replacement, "cancel_game", {"game_session_id": game_id}))["ok"]
         invalidated = await _next_state_after(
             contestant,
             recovery["payload"]["revision"],
@@ -2694,7 +2694,7 @@ async def test_start_game_projects_initial_gameplay_and_restores_membership(
             assert (await _command(
                 replacement, "transfer_songmaster", {"recipient_public_participant_id": guest_id}
             ))["ok"]
-            denied = await _command(replacement, "cancel_game")
+            denied = await _command(replacement, "cancel_game", {"game_session_id": game_id})
             assert denied["error"]["code"] == "not_songmaster"
 
             former_host, _ = await _connect(running_server)
@@ -2704,9 +2704,9 @@ async def test_start_game_projects_initial_gameplay_and_restores_membership(
             ))["ok"]
             reconnected = await _next_state_after(former_host, state="round_complete")
             assert reconnected["payload"]["recipient"]["available_songmaster_operations"] == []
-            denied = await _command(former_host, "cancel_game")
+            denied = await _command(former_host, "cancel_game", {"game_session_id": game_id})
             assert denied["error"]["code"] == "not_songmaster"
-            assert (await _command(guest, "cancel_game"))["ok"]
+            assert (await _command(guest, "cancel_game", {"game_session_id": game_id}))["ok"]
             invalidated = await _next_state_after(former_host, state="no_game")
             assert invalidated["payload"]["active"] is False
             assert invalidated["payload"]["game_session_id"] == game_id
@@ -2732,7 +2732,7 @@ async def test_completion_lifecycle_over_websocket(
         assert (await _command(host, "close_game", scope))["error"]["code"] == "illegal_state"
 
         if action == "discard":
-            assert (await _command(host, "cancel_game"))["ok"]
+            assert (await _command(host, "cancel_game", scope))["ok"]
             assert (await _next_state_after(guest, state="no_game"))["payload"]["active"] is False
             assert not list_completed_games(database)
             return
@@ -3214,3 +3214,113 @@ async def test_admin_database_read_does_not_block_the_gameplay_fifo(
         response = await read_catalog
         assert response.status_code == 200
         assert response.json() == {"tracks": [], "direct_playlist_counts": {}}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("start_replacement", [False, True], ids=["lobby", "round_complete"])
+async def test_discard_replay_cannot_discard_replacement_game(
+    running_server: RunningServer, start_replacement: bool,
+) -> None:
+    host, _ = await _connect(running_server)
+    controller = running_server.controllers[0]
+    try:
+        await _identity(host)
+        first = await _command(host, "create_game", {"display_name": "Host"})
+        first_scope = {"game_session_id": first["result"]["game_session_id"]}
+        request_id = "discard-first-game"
+        assert (await _command(host, "cancel_game", first_scope, request_id=request_id))["ok"]
+        second = await _command(host, "create_game")
+        second_scope = {"game_session_id": second["result"]["game_session_id"]}
+        assert first_scope != second_scope
+        expected = GameState.LOBBY
+        if start_replacement:
+            playlist = _add_secret_playlist(running_server)
+            assert (await _command(host, "select_playlist", {"playlist_id": playlist}))["ok"]
+            assert (await _command(host, "start_game"))["ok"]
+            expected = GameState.ROUND_COMPLETE
+        game = controller.game_engine.active_game
+        projection = controller.latest_projection
+        replayed = await _command(host, "cancel_game", first_scope, request_id=request_id)
+        assert controller.game_engine.active_game is game, replayed
+        assert controller.game_engine.state is expected
+        assert controller.latest_projection is projection
+        assert replayed["error"]["code"] == "wrong_game"
+        for invalid in ({}, {"game_session_id": "invalid"}):
+            assert (await _command(host, "cancel_game", invalid))["error"]["code"] == "invalid_command"
+        assert (await _command(host, "cancel_game", second_scope))["ok"]
+        assert not list_completed_games(running_server.app.state.database_engine)
+    finally:
+        await host.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["ready_collecting", "playing", "next_preparing", "next_playing"])
+async def test_rejected_audio_failure_preserves_media_authorization(
+    running_server: RunningServer, phase: str,
+) -> None:
+    host, guest, _, _, _ = await _create_two_player_game(running_server)
+    controller = running_server.controllers[0]
+    try:
+        playlist_id = _add_secret_playlist(running_server, include_second_track=True)
+        for socket in (host, guest):
+            assert (await _command(socket, "set_audio_preference", {"audio_enabled": True}))["ok"]
+            assert (await _command(socket, "set_audio_capability", {"browser_audio_usable": True}))["ok"]
+        assert (await _command(host, "select_playlist", {"playlist_id": playlist_id}))["ok"]
+        assert (await _command(host, "start_game"))["ok"]
+
+        async def prepare():
+            assert (await _command(host, "play_song"))["ok"]
+            return [
+                (await _next_unsolicited(socket, message_type="prepare_audio"))["payload"]
+                for socket in (host, guest)
+            ]
+
+        def authorize(preparation):
+            return controller.authorize_media_capability(preparation["media_url"].split("/")[-1])
+
+        async def report(socket, status, preparation):
+            result = await _command(socket, f"audio_preparation_{status}", {
+                "preparation_id": preparation["preparation_id"],
+            })
+            assert result["ok"] and result["result"]["queued"]
+
+        first, guest_first = await prepare()
+        await report(host, "ready", first)
+        if phase != "ready_collecting":
+            await report(guest, "failed", guest_first)
+            play = (await _next_unsolicited(host, message_type="play_audio"))["payload"]
+            if phase.startswith("next_"):
+                round_scope = {"round_id": play["round_id"]}
+                assert (await _command(host, "buzz", round_scope))["ok"]
+                assert (await _command(host, "reveal", round_scope))["ok"]
+                assert (await _command(host, "accept_score", {
+                    **round_scope, "scoring_choice": "neither",
+                }))["ok"]
+                current, guest_current = await prepare()
+                if phase == "next_playing":
+                    await report(host, "ready", current)
+                    await report(guest, "ready", guest_current)
+                    await _next_unsolicited(host, message_type="play_audio")
+            else:
+                current = first
+        else:
+            current = first
+
+        capability = authorize(current)
+        state = controller.game_engine.state
+        projection = controller.latest_projection
+        failures = len(controller.system_event_rejections)
+        await report(host, "failed", first)
+        await _eventually(lambda: len(controller.system_event_rejections) == failures + 1)
+        assert controller.latest_projection is projection
+        assert controller.game_engine.state is state
+        assert authorize(current) == capability
+        if phase.startswith("next_"):
+            # A duplicate of the guest's previously accepted failure is stale too.
+            guest_capability = authorize(guest_current)
+            await report(guest, "failed", guest_first)
+            await _eventually(lambda: len(controller.system_event_rejections) == failures + 2)
+            assert authorize(guest_current) == guest_capability
+    finally:
+        await host.close()
+        await guest.close()

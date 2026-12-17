@@ -15,6 +15,7 @@ from who_sings_that.application import (
     AudioPreparationTimeoutEvent,
     ControllerFailedError,
     GameController,
+    MediaCapabilityUnavailable,
     PlayAudioCommand,
     PlaySongRequest,
     PrepareAudioCommand,
@@ -503,4 +504,54 @@ async def test_fatal_controller_failure_cancels_preparation_timer(
 
     assert controller.preparation_timeout_active is False
     with pytest.raises(ControllerFailedError):
+        await controller.stop()
+
+
+@pytest.mark.asyncio
+async def test_duplicate_failed_response_preserves_other_recipient_media(
+    controller_storage: tuple[Engine, Path],
+) -> None:
+    engine = prepared_engine(
+        TrackReference(1, 180),
+        audio_targets=("songmaster-token", "player-token"),
+    )
+    controller = make_controller(controller_storage, engine, ControlledSleep())
+    controls = []
+    controller.add_audio_control_listener(controls.append)
+    await controller.start()
+    try:
+        pending = await play_song(controller)
+        media = {
+            command.browser_token: command.media_url.removeprefix("/media/")
+            for command in controls
+            if isinstance(command, PrepareAudioCommand)
+        }
+        host_media = controller.authorize_media_capability(media["songmaster-token"])
+        controller.authorize_media_capability(media["player-token"])
+        failed = AudioPreparationFailedEvent(
+            GAME_ID, pending.preparation_id, "player-token", "player-connection",
+        )
+        controller.post_system_event(failed)
+        await controller.preparation_event_processed.wait()
+        assert engine.state is GameState.AUDIO_PREPARING
+        with pytest.raises(MediaCapabilityUnavailable):
+            controller.authorize_media_capability(media["player-token"])
+        assert controller.authorize_media_capability(media["songmaster-token"]) == host_media
+
+        projection = controller.latest_projection
+        controller.preparation_event_processed.clear()
+        controller.post_system_event(failed)
+        await controller.preparation_event_processed.wait()
+        assert isinstance(controller.system_event_rejections[-1].error, PreparationEventInapplicableError)
+        assert controller.latest_projection is projection
+        assert controller.authorize_media_capability(media["songmaster-token"]) == host_media
+
+        controller.preparation_event_processed.clear()
+        controller.post_system_event(AudioPreparationReadyEvent(
+            GAME_ID, pending.preparation_id, "songmaster-token", "songmaster-connection",
+        ))
+        await controller.preparation_event_processed.wait()
+        assert engine.state is GameState.PLAYING
+        assert controller.authorize_media_capability(media["songmaster-token"]).round_id == ROUND_ID
+    finally:
         await controller.stop()

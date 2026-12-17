@@ -1,10 +1,10 @@
-import { compareNames, comparePlaylistNames } from "./presentation-order.js?v=30";
-import { AudioCommandRouter } from "./audio-protocol.js?v=30";
-import { BrowserAudioPlayer } from "./audio-player.js?v=30";
-import { MusicOutputWorkflow } from "./music-output.js?v=30";
-import { NotificationSoundManager } from "./notification-sounds.js?v=30";
-import { drawScoringGraph, LiveScoring } from "./scoring-graph.js?v=30";
-import { CommandError, WstSocketClient } from "./socket-client.js?v=30";
+import { compareNames, comparePlaylistNames } from "./presentation-order.js?v=31";
+import { AudioCommandRouter } from "./audio-protocol.js?v=31";
+import { BrowserAudioPlayer } from "./audio-player.js?v=31";
+import { MusicOutputWorkflow } from "./music-output.js?v=31";
+import { NotificationSoundManager } from "./notification-sounds.js?v=31";
+import { drawScoringGraph, LiveScoring } from "./scoring-graph.js?v=31";
+import { CommandError, WstSocketClient } from "./socket-client.js?v=31";
 
 const ACTION_SOUNDS = Object.freeze({
   connect: "connected",
@@ -1594,6 +1594,7 @@ export class ProductionApp {
   confirmDiscardGame() {
     const model = buildLobbyModel(this.projection, this.playlistCatalog);
     if (!model?.canCancel) return;
+    const gameId = this.projection.game_session_id;
     this.openConfirmation({
       title: "Discard This Game?",
       detail: "The current game and its player scores will be discarded. Saved playlists will not be affected.",
@@ -1601,8 +1602,8 @@ export class ProductionApp {
       destructive: true,
       danger: true,
       trigger: this.elements.discardGame,
-      isAllowed: (model) => model.canCancel,
-      run: () => this.runCommand("cancel_game", "cancel_game", {}, { quiet: true }),
+      isAllowed: (model) => model.canCancel && this.projection?.game_session_id === gameId,
+      run: () => this.runCommand("cancel_game", "cancel_game", { game_session_id: gameId }, { quiet: true }),
     });
   }
 

@@ -127,7 +127,7 @@ PAYLOAD_MODELS: Final[dict[str, type[ProtocolModel]]] = {
     "accept_score": ScoringPayload,
     "correct_score": ScoringPayload,
     "end_game": GameSessionPayload,
-    "cancel_game": EmptyPayload,
+    "cancel_game": GameSessionPayload,
     "close_game": GameSessionPayload,
     "retry_completed_game_persistence": EmptyPayload,
     "transfer_songmaster": TransferSongmasterPayload,

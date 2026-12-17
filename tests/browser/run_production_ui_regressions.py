@@ -135,11 +135,14 @@ def check_gameplay(
     deck_exhausted = False
     long_name = "W" * 23 + "w"
     socket: WebSocketRoute
+    revision = 0
 
     maximum = configuration.maximum_score_multiplier
     bases = [configuration.artist_base_score, configuration.title_base_score, configuration.both_base_score]
 
     def project(message_type: str) -> None:
+        nonlocal revision
+        revision += 1
         fraction = Decimal(str(plateau)) / 100
         point_drops = (
             scoring_point_drops(duration, fraction, configuration) if phase == "playing" else None
@@ -153,6 +156,7 @@ def check_gameplay(
                     "payload": {
                         "active": True,
                         "game_session_id": "game",
+                        "revision": revision,
                         "state": phase,
                         "songmaster_public_participant_id": "host",
                         "selected_playlist_ids": ["playlist"],
@@ -298,13 +302,13 @@ def check_gameplay(
                 return
             elif operation == "cancel_game":
                 assert phase == "round_complete" and is_songmaster
-                assert request["payload"] == {}
+                assert request["payload"] == {"game_session_id": "game"}
                 response.update(ok=True, result={"accepted": True})
                 route.send(json.dumps({
                     "version": 1,
                     "type": "state_update",
                     "request_id": None,
-                    "payload": {"active": False, "state": "no_game", "game_session_id": "game"},
+                    "payload": {"active": False, "state": "no_game", "game_session_id": "game", "revision": revision + 1},
                 }))
                 route.send(json.dumps({
                     "version": 1, "type": "game_discovery", "request_id": None,
@@ -1071,16 +1075,20 @@ def check_result_case(
         for index, name in enumerate(names)
     ]
     connection: WebSocketRoute
+    revision = 0
 
     def send(kind: str, **data) -> None:
         connection.send(json.dumps(dict(version=1, type=kind, request_id=None, **data)))
 
     def project(kind: str) -> None:
+        nonlocal revision
+        revision += 1
         operations = []
         if is_songmaster:
             operations = ["close_game"] if phase == "finished" else [operation]
         send(kind, payload={
             "active": phase != "no_game",
+            "revision": revision,
             "game_session_id": "game",
             "state": phase,
             "deck": {"exhausted": operation == "finish_game"},

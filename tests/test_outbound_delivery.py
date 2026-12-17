@@ -1,11 +1,14 @@
 import asyncio
+import json
 from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
-from starlette.websockets import WebSocketState
+import pytest_asyncio
+from starlette.websockets import WebSocket, WebSocketState
 
 from who_sings_that.application import (
+    AudioStopReason,
     AuthoritativeProjectionUpdate,
     CapturedRecipientProjection,
     CreateGameRequest,
@@ -14,6 +17,8 @@ from who_sings_that.application import (
     GameEventNotification,
     RecipientProjection,
     SetAudioPreferenceRequest,
+    SongmasterReconnectGraceExpiredEvent,
+    StopAudioCommand,
 )
 from who_sings_that.database import create_sqlite_engine, upgrade_database
 from who_sings_that.web.transport import (
@@ -178,3 +183,315 @@ async def test_blocked_socket_sender_does_not_stall_authoritative_controller(
     await transport.shutdown()
     await controller.stop()
     database_engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_replacement_snapshot_supersedes_pending_update() -> None:
+    mailbox = _OutboundMailbox()
+    mailbox.put_state("state_snapshot", _update(1), RECIPIENT)
+    mailbox.put_state("state_update", _update(2), RECIPIENT)
+    assert mailbox.put_control(StopAudioCommand(
+        GAME_ID, uuid4(), None, RECIPIENT.browser_token, "connection",
+        AudioStopReason.GAME_TERMINATION,
+    ))
+    mailbox.put_state("state_snapshot", _update(3), RECIPIENT)
+
+    control = await mailbox.get()
+    assert control.message["type"] == "stop_audio"
+    snapshot = await mailbox.get()
+    assert snapshot.message["payload"]["revision"] == 3
+    assert mailbox.backlog_size == 0
+
+
+class _WebSocketHarness:
+    def __init__(self, transport: WebSocketTransport) -> None:
+        self.inbound = asyncio.Queue()
+        self.outbound = asyncio.Queue()
+        self.queued = []
+        self.inbound.put_nowait({"type": "websocket.connect"})
+        self.task = asyncio.create_task(transport.handle(WebSocket(
+            {"type": "websocket"}, self.inbound.get, self.outbound.put,
+        )))
+
+    async def message(self, message_type: str) -> dict:
+        for index, message in enumerate(self.queued):
+            if message["type"] == message_type:
+                return self.queued.pop(index)
+        async with asyncio.timeout(2):
+            while True:
+                message = await self.outbound.get()
+                if message["type"] == "websocket.send":
+                    decoded = json.loads(message["text"])
+                    if decoded["type"] == message_type:
+                        return decoded
+                    self.queued.append(decoded)
+
+    def send(self, operation: str, **payload) -> None:
+        self.inbound.put_nowait({
+            "type": "websocket.receive",
+            "text": json.dumps({
+                "version": 1,
+                "request_id": operation,
+                "type": operation,
+                "payload": payload,
+            }),
+        })
+
+    async def command(self, operation: str, **payload) -> dict:
+        self.send(operation, **payload)
+        response = await self.message("result")
+        assert response["request_id"] == operation and response["ok"], response
+        return response["result"]
+
+    async def disconnect(self) -> None:
+        self.inbound.put_nowait({"type": "websocket.disconnect", "code": 1000})
+        await asyncio.wait_for(self.task, timeout=2)
+
+
+@pytest_asyncio.fixture
+async def membership_transport(tmp_path):
+    database_path = tmp_path / "membership.sqlite3"
+    upgrade_database(database_path)
+    database = create_sqlite_engine(database_path)
+    controller = GameController(database, tmp_path)
+    transport = WebSocketTransport(controller, 4096)
+    await controller.start()
+    sockets = []
+
+    async def connect(token=None):
+        socket = _WebSocketHarness(transport)
+        sockets.append(socket)
+        connected = await socket.message("transport_connected")
+        socket.connection_id = connected["result"]["connection_id"]
+        identity = await socket.command("establish_identity", browser_token=token)
+        socket.token = identity["browser_token"]
+        return socket
+
+    try:
+        yield controller, transport, connect
+    finally:
+        for socket in sockets:
+            if not socket.task.done():
+                await socket.disconnect()
+        await transport.shutdown()
+        await controller.stop()
+        database.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["create_game", "join_game", "reconnect", "change_player"])
+async def test_membership_cancellation_after_fifo_admission(
+    membership_transport, monkeypatch, operation,
+) -> None:
+    controller, transport, connect = membership_transport
+    socket = host = await connect()
+    arguments = {"display_name": "Alex"}
+    if operation != "create_game":
+        game_id = (await host.command("create_game", display_name="Alex"))["game_session_id"]
+        if operation == "join_game":
+            socket = await connect()
+            arguments = {"display_name": "Jo"}
+        else:
+            guest = await connect()
+            await guest.command("join_game", display_name="Jo")
+            if operation == "reconnect":
+                # Establish that orderly close starts ordinary incumbent grace.
+                await host.disconnect()
+                await asyncio.wait_for(controller._queue.join(), timeout=2)
+                assert controller.songmaster_reconnect_grace_active
+                socket = await connect(host.token)
+                arguments = {"game_session_id": game_id}
+            else:
+                arguments = {"display_name": "Pat"}
+
+    put = controller._queue.put_nowait
+    admitted = asyncio.Event()
+
+    def cancel_waiter_after_admission(item):
+        put(item)
+        if not admitted.is_set():
+            admitted.set()
+            socket.task.cancel()
+
+    monkeypatch.setattr(controller._queue, "put_nowait", cancel_waiter_after_admission)
+    socket.send(operation, **arguments)
+    await asyncio.wait_for(admitted.wait(), timeout=2)
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(socket.task, timeout=2)
+    await asyncio.wait_for(controller._queue.join(), timeout=2)
+
+    game = controller.game_engine.active_game
+    assert game is not None
+    member = game.members[game.active_membership_by_browser[socket.token]]
+    assert not member.connected
+    assert controller.connection_registry.current_connection_id(
+        game.game_session_id, member.browser_token,
+    ) is None
+    assert socket.connection_id not in transport.connections._sessions
+    assert socket.connection_id not in transport.connections._current_memberships.values()
+    assert socket.connection_id not in transport.connections._current_browsers.values()
+    if operation != "join_game":
+        assert not game.songmaster.connected
+        assert controller.songmaster_reconnect_grace_active
+        if operation == "change_player":
+            recovery = game.songmaster_recovery
+            assert recovery is not None
+            deadline = recovery.grace_deadline_monotonic
+            assert deadline is not None
+            monkeypatch.setattr(controller.game_engine, "_monotonic_clock", lambda: deadline)
+            controller.post_system_event(SongmasterReconnectGraceExpiredEvent(
+                game.game_session_id, recovery.recovery_id,
+            ))
+            await asyncio.wait_for(controller._queue.join(), timeout=2)
+            assert game.songmaster_browser_token == guest.token
+            assert not game.members[socket.token].connected
+            assert not member.connected
+        returning = await connect(socket.token)
+        await returning.command("reconnect", game_session_id=str(game.game_session_id))
+        snapshot = await returning.message("state_snapshot")
+        assert snapshot["payload"]["recipient"]["public_participant_id"] == str(member.public_participant_id)
+        assert member.connected
+        assert controller.connection_registry.is_current(
+            game.game_session_id, member.browser_token, returning.connection_id,
+        )
+        assert game.songmaster.connected
+        assert not controller.songmaster_reconnect_grace_active
+        assert snapshot["payload"]["recipient"]["is_songmaster"] == (operation != "change_player")
+    else:
+        assert game.songmaster.connected
+        assert not controller.songmaster_reconnect_grace_active
+
+
+@pytest.mark.asyncio
+async def test_cancelled_reconnect_cleanup_cannot_retire_replacement(
+    membership_transport, monkeypatch,
+) -> None:
+    controller, transport, connect = membership_transport
+    host = await connect()
+    created = await host.command("create_game", display_name="Alex")
+    game_id = created["game_session_id"]
+    cancelled = await connect(host.token)
+    cleanup_started = asyncio.Event()
+    finish_cleanup = asyncio.Event()
+    release = transport.connections.release
+
+    async def hold_release(session):
+        if session.connection_id == cancelled.connection_id:
+            cleanup_started.set()
+            await finish_cleanup.wait()
+        return await release(session)
+
+    monkeypatch.setattr(transport.connections, "release", hold_release)
+    bind = transport._bind_member
+
+    async def cancel_at_binding(session, synchronized):
+        if session.connection_id == cancelled.connection_id:
+            cancelled.task.cancel()
+        return await bind(session, synchronized)
+
+    monkeypatch.setattr(transport, "_bind_member", cancel_at_binding)
+    cancelled.send("reconnect", game_session_id=game_id)
+    try:
+        await asyncio.wait_for(cleanup_started.wait(), timeout=2)
+        game = controller.game_engine.active_game
+        assert controller.connection_registry.is_current(
+            game.game_session_id, host.token, cancelled.connection_id,
+        )
+        successor = await connect(host.token)
+        await successor.command("reconnect", game_session_id=game_id)
+    finally:
+        finish_cleanup.set()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(cancelled.task, timeout=2)
+    await asyncio.wait_for(controller._queue.join(), timeout=2)
+
+    key = (game.game_session_id, host.token)
+    assert transport.connections._current_memberships[key] == successor.connection_id
+    assert transport.connections._current_browsers[key] == successor.connection_id
+    assert cancelled.connection_id not in transport.connections._sessions
+    assert controller.connection_registry.is_current(*key, successor.connection_id)
+    assert game.songmaster.connected
+    assert not controller.songmaster_reconnect_grace_active
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scenario", ["change_player", "reconnect_transfer", "replacement_game"])
+async def test_delayed_sender_delivers_current_membership_and_ordered_state(
+    membership_transport, monkeypatch, scenario,
+) -> None:
+    controller, transport, connect = membership_transport
+    blocked_connection = None
+    send_started = asyncio.Event()
+    resume_sending = asyncio.Event()
+    send_json = transport._send_session_json
+
+    async def delay_discovery(session, message):
+        if session.connection_id == blocked_connection and message["type"] == "game_discovery":
+            send_started.set()
+            await resume_sending.wait()
+        await send_json(session, message)
+
+    monkeypatch.setattr(transport, "_send_session_json", delay_discovery)
+    host = await connect()
+    delayed = host
+    guest = await connect()
+    if scenario == "reconnect_transfer":
+        created = await host.command("create_game", display_name="Alex")
+        await guest.command("join_game", display_name="Jo")
+        delayed = await connect(host.token)
+
+    blocked_connection = delayed.connection_id
+    # Occupy the sender with discovery while the real commands still receive results.
+    session = transport.connections._sessions[blocked_connection]
+    session.mailbox.put_discovery({"type": "game_discovery"})
+    await asyncio.wait_for(send_started.wait(), timeout=2)
+    try:
+        if scenario == "reconnect_transfer":
+            expected = await delayed.command("reconnect", game_session_id=created["game_session_id"])
+            guest_id = controller.latest_projection.public.participants[1].public_participant_id
+            await delayed.command("transfer_songmaster", recipient_public_participant_id=str(guest_id))
+        else:
+            created = await host.command("create_game", display_name="Alex")
+            await guest.command("join_game", display_name="Jo")
+            if scenario == "change_player":
+                expected = await host.command("change_player", display_name="Pat")
+            else:
+                await host.command("cancel_game", game_session_id=created["game_session_id"])
+                expected = await host.command("create_game")
+        revision = controller.latest_projection.revision
+    finally:
+        resume_sending.set()
+
+    if scenario == "replacement_game":
+        closed = await delayed.message("game_event")
+        while closed["payload"]["event"] != "game_closed":
+            closed = await delayed.message("game_event")
+        assert closed["payload"]["game_session_id"] == created["game_session_id"]
+    elif scenario == "reconnect_transfer":
+        latest_update = await delayed.message("state_update")
+        delayed.queued.append(latest_update)
+    else:
+        await delayed.message("game_event")
+
+    states = [
+        (message["type"], message["payload"])
+        for message in delayed.queued
+        if message["type"] in {"state_snapshot", "state_update"}
+    ]
+    snapshot_type, snapshot = states[0]
+    assert snapshot_type == "state_snapshot"
+    assert snapshot["game_session_id"] == expected["game_session_id"]
+    assert snapshot["recipient"]["public_participant_id"] == expected["public_participant_id"]
+    if scenario == "reconnect_transfer":
+        assert len(states) == 2
+        assert snapshot["recipient"]["is_songmaster"]
+        update_type, latest = states[1]
+        assert update_type == "state_update"
+        assert latest["revision"] > snapshot["revision"]
+        assert latest["recipient"]["public_participant_id"] == expected["public_participant_id"]
+        assert not latest["recipient"]["is_songmaster"]
+    else:
+        assert len(states) == 1
+        assert snapshot["recipient"]["is_songmaster"] == (scenario == "replacement_game")
+        latest = snapshot
+    assert latest["revision"] == revision

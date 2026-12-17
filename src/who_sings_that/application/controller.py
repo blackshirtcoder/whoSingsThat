@@ -1194,11 +1194,14 @@ class GameController:
                     )
                 )
 
-        if isinstance(message, AudioPreparationFailedEvent):
+        if isinstance(message, AudioPreparationFailedEvent) and isinstance(
+            result, PreparationEventResult
+        ):
             self._media_capabilities.revoke_recipient(
                 message.game_session_id,
                 message.browser_token,
                 message.source_connection_id,
+                preparation_id=message.preparation_id,
             )
 
         if isinstance(result, PreparationEventResult):

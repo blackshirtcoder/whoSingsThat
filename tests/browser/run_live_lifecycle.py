@@ -367,9 +367,35 @@ def main() -> None:
             try:
                 run(browser, root, port)
                 with server(root, port) as url:
+                    check_audio_test_discard(browser, url)
                     check_cross_game_name_collision(browser, url)
             finally:
                 browser.close()
+
+
+def check_audio_test_discard(browser: Browser, url: str) -> None:
+    page = browser.new_page()
+    sent = []
+    page.on("websocket", lambda ws: ws.on("framesent", lambda raw: sent.append(json.loads(raw))))
+    try:
+        page.goto(f"{url}audio-test")
+        button(page, "Connect to Game").click()
+        page.locator("#display-name").fill("Diagnostic Songmaster")
+        button(page, "Create Game").click()
+        expect(page.locator("#game-state")).to_have_text("lobby")
+        game_id = page.locator("#game-id").inner_text()
+        button(page, "Discard Game").click()
+        expect(page.locator("#game-state")).to_have_text("no game")
+        discard = next(message for message in sent if message["type"] == "cancel_game")
+        assert discard["payload"] == {"game_session_id": game_id}
+        button(page, "Create Game").click()
+        expect(page.locator("#game-state")).to_have_text("lobby")
+        assert page.locator("#game-id").inner_text() != game_id
+        button(page, "Discard Game").click()
+        expect(page.locator("#game-state")).to_have_text("no game")
+        print("PASS live Firefox Audio Test discard and replacement game")
+    finally:
+        page.close()
 
 
 def check_cross_game_name_collision(browser: Browser, url: str) -> None:

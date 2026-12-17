@@ -1,7 +1,7 @@
 import { comparePlaylistNames } from "./presentation-order.js?v=2";
 import { BrowserAudioPlayer } from "./audio-player.js";
 import { AudioCommandRouter } from "./audio-protocol.js";
-import { CommandError, WstSocketClient } from "./socket-client.js";
+import { CommandError, WstSocketClient } from "./socket-client.js?v=31";
 
 const byId = (id) => document.getElementById(id);
 const elements = Object.fromEntries(
@@ -370,7 +370,7 @@ elements.reveal.addEventListener("click", () => {
   if (roundId) void command("reveal", { round_id: roundId });
 });
 elements["end-game"].addEventListener("click", () => void command("end_game", { game_session_id: latestState.game_session_id }));
-elements["cancel-game"].addEventListener("click", () => void command("cancel_game"));
+elements["cancel-game"].addEventListener("click", () => void command("cancel_game", { game_session_id: latestState.game_session_id }));
 elements["close-game"].addEventListener("click", () => void command("close_game", { game_session_id: latestState.game_session_id }));
 elements.scoring.addEventListener("click", (event) => {
   const scoringChoice = event.target.dataset?.score;

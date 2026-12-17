@@ -4,7 +4,7 @@ const GAME_STORAGE_KEY = "wst.gameSessionId.v1";
 const NAME_STORAGE_KEY = "wst.lastPlayerName.v1";
 const AUDIO_COMMANDS = new Set(["prepare_audio", "play_audio", "stop_audio"]);
 
-/** WebSocket transport/identity helper. It does not interpret game state. */
+/** WebSocket transport, identity, and membership synchronization. */
 export class WstSocketClient {
   constructor({
     url,
@@ -43,6 +43,7 @@ export class WstSocketClient {
     this.connectionId = null;
     this.state = "disconnected";
     this.latestState = null;
+    this._retiredGameIds = new Set();
     this._generation = 0;
     this._requestSequence = 0;
     this._pending = new Map();
@@ -122,6 +123,7 @@ export class WstSocketClient {
     this.socket = null;
     this.connectionId = null;
     this.latestState = null;
+    this._retiredGameIds.clear();
     this._setStatus("disconnected");
     this._callbacks.onConnectionLost({ explicit: true, code: 1000 });
   }
@@ -228,12 +230,25 @@ export class WstSocketClient {
       return;
     }
     if (message.type === "state_snapshot" || message.type === "state_update") {
-      if (!message.payload || typeof message.payload !== "object") {
+      const payload = message.payload;
+      if (typeof payload?.game_session_id !== "string" || !payload.game_session_id
+        || !Number.isSafeInteger(payload.revision) || payload.revision < 1) {
         this._callbacks.onProtocolIssue("Ignored an invalid state message.");
         return;
       }
-      this.latestState = message.payload;
-      this._callbacks.onState(message.payload, message.type);
+      const previous = this.latestState;
+      if (this._retiredGameIds.has(payload.game_session_id)) return;
+      if (payload.game_session_id !== previous?.game_session_id) {
+        // A fresh membership starts with a snapshot and its own revision sequence.
+        if (message.type !== "state_snapshot") return;
+        if (previous) this._retiredGameIds.add(previous.game_session_id);
+      } else if (payload.revision < previous.revision
+        || (payload.revision === previous.revision && message.type === "state_update")) {
+        return;
+      }
+      if (payload.active === false) this._retiredGameIds.add(payload.game_session_id);
+      this.latestState = payload;
+      this._callbacks.onState(payload, message.type);
       return;
     }
     if (message.type === "game_discovery") {
@@ -306,6 +321,7 @@ export class WstSocketClient {
     this.socket = null;
     this.connectionId = null;
     this.latestState = null;
+    this._retiredGameIds.clear();
     this._rejectPending(new Error("WebSocket connection closed."));
     this._setStatus("disconnected");
     this._callbacks.onConnectionLost({

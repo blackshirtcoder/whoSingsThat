@@ -137,8 +137,8 @@ test("unsolicited state and audio commands route separately and malformed messag
   socket.serverMessage({
     version: 1,
     request_id: null,
-    type: "state_update",
-    payload: { revision: 2, state: "LOBBY" },
+    type: "state_snapshot",
+    payload: { game_session_id: "game", revision: 2, state: "LOBBY" },
   });
   socket.serverMessage({
     version: 1,
@@ -284,5 +284,43 @@ test("an unrecognized server-run token leaves the remembered name available for 
   assert.equal(client.browserToken, "new-server-token");
   assert.equal(client.lastPlayerName, "Alice");
   assert.equal(client.rememberedGameId, null);
+  client.disconnect();
+});
+
+test("state delivery rejects revision regressions and stale games on the same socket", async () => {
+  const states = [];
+  const issues = [];
+  const { client, socket } = await connectedClient({
+    onState: (payload) => states.push(payload),
+    onProtocolIssue: (message) => issues.push(message),
+  });
+  const first = "11111111-1111-4111-8111-111111111111";
+  const second = "22222222-2222-4222-8222-222222222222";
+  function state(type, gameId, revision, active = true) {
+    socket.serverMessage({
+      version: 1,
+      request_id: null,
+      type,
+      payload: { game_session_id: gameId, revision, active },
+    });
+  }
+  state("state_snapshot", first, 3);
+  state("state_update", first, 2);
+  state("state_snapshot", first, 2);
+  state("state_update", first, 3);
+  state("state_update", undefined, 4);
+  state("state_update", first, "4");
+  state("state_update", first, 4, false);
+  state("state_update", first, 5);
+  state("state_update", second, 2);
+  state("state_snapshot", second, 1);
+  state("state_snapshot", first, 6);
+  state("state_update", first, 7, false);
+  state("state_update", second, 2);
+  assert.deepEqual(states.map(({ game_session_id, revision }) => [game_session_id, revision]), [
+    [first, 3], [first, 4], [second, 1], [second, 2],
+  ]);
+  assert.equal(client.latestState, states.at(-1));
+  assert.equal(issues.length, 2);
   client.disconnect();
 });

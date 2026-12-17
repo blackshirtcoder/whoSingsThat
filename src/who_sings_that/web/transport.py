@@ -146,6 +146,7 @@ class _OutboundMailbox:
             self._state_after_snapshot = record
         else:
             self._state = record
+            self._state_after_snapshot = None
         self._wake.set()
 
     def put_discovery(self, message: dict[str, Any]) -> None:
@@ -246,6 +247,7 @@ class TransportSession:
     mailbox: _OutboundMailbox = field(default_factory=_OutboundMailbox)
     sender_task: asyncio.Task[None] | None = None
     overload_task: asyncio.Task[None] | None = None
+    membership_task: asyncio.Task[dict[str, Any]] | None = None
     accepted_play_song_ids: set[str] = field(default_factory=set)
 
 
@@ -535,7 +537,7 @@ class WebSocketTransport:
             if websocket.client_state is not WebSocketState.DISCONNECTED:
                 raise
         finally:
-            await self._cleanup(session)
+            await asyncio.shield(self._cleanup(session))
 
     async def shutdown(self) -> None:
         self._controller.remove_projection_listener(self._publish_projection_update)
@@ -761,14 +763,22 @@ class WebSocketTransport:
         else:
             request = None
         if request is not None:
+            # Keep registration and binding together even if the handler is
+            # cancelled while waiting on the controller or the transport lock.
+            membership = asyncio.create_task(
+                self._complete_membership(session, request), eager_start=True,
+            )
+            session.membership_task = membership
             try:
-                synchronized = await self._controller.submit_membership_request(request)
+                return await asyncio.shield(membership)
             except NoActiveGameError:
                 if operation != "resume_player":
                     raise
                 self.connections.publish_discovery_to(session, self._controller.latest_projection)
                 return {"display_name": self._controller.browser_player_name(token)}
-            return await self._bind_member(session, synchronized)
+            finally:
+                if membership.done():
+                    session.membership_task = None
 
         game_id = session.game_session_id
         if game_id is None:
@@ -820,6 +830,14 @@ class WebSocketTransport:
             await self.connections.clear_game(game_id)
         return response
 
+    async def _complete_membership(
+        self,
+        session: TransportSession,
+        request: CreateGameRequest | JoinGameRequest | RegisterConnectionRequest,
+    ) -> dict[str, Any]:
+        synchronized = await self._controller.submit_membership_request(request)
+        return await self._bind_member(session, synchronized)
+
     async def _bind_member(
         self, session: TransportSession, synchronized: MembershipSynchronization
     ) -> dict[str, Any]:
@@ -834,6 +852,11 @@ class WebSocketTransport:
         return _membership_result(synchronized.update, synchronized.recipient)
 
     async def _cleanup(self, session: TransportSession) -> None:
+        if session.membership_task is not None:
+            # Release the final membership (including Change Player's new
+            # token). The controller will reject cleanup of a replaced socket.
+            await asyncio.gather(session.membership_task, return_exceptions=True)
+            session.membership_task = None
         was_current = await self.connections.release(session)
         sender = session.sender_task
         if sender is not None and not sender.done():
@@ -962,7 +985,7 @@ def _build_member_request(
             ScoringChoice(payload.scoring_choice),
         )
     if (
-        operation in {"finish_game", "end_game", "close_game"}
+        operation in {"finish_game", "end_game", "cancel_game", "close_game"}
         and payload.game_session_id != game_id
     ):
         raise ProtocolOperationError(
