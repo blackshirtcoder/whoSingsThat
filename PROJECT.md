@@ -1481,7 +1481,8 @@ The application controller atomically archives the frozen history on entry to
 `FINISHED`, before reporting successful finalization. Transition L requires the
 controller to have observed a successful archive commit and retries an unknown
 or failed commit before teardown, so a write failure cannot silently discard
-the only authoritative snapshot. A recognized browser can create or enter the
+the only authoritative snapshot. Successful teardown releases the controller's
+commit marker. A recognized browser can create or enter the
 next game with its current display name and a fresh zero-score membership.
 Roles are assigned by the new game's creation and recovery rules.
 
@@ -10587,3 +10588,95 @@ sound v2.
 The development database and both retained backups matched their starting
 SHA-256 hashes. Existing music collections were outside the fixtures.
 Both audit reports matched the starting commit.
+
+#### Assignment D2c implementation
+
+On baseline `2809c0b`, an independent controller FIFO probe created,
+completed with End Game, and closed five games in one controller using
+a disposable SQLite database. The archive commit marker set contained
+1, 2, 3, 4, and 5 UUIDs after the respective Close Game operations.
+The controller returned to `NO_GAME`, and all five archives were readable
+after reopening SQLite.
+
+A successful archive write recorded the UUID in the controller set.
+Close Game used that marker to avoid another write and left it behind
+after teardown. The controller now discards the UUID after successful
+domain closure and controller cleanup. A refused close retains the
+current game's marker. A failed archive write still prevents teardown
+and keeps the finished game available for retry.
+
+The new regression repeats the five-game cycle, refuses an unauthorized
+close for each finished game, and checks that the marker survives each
+refusal. It verifies one archive write per game, an empty set after every
+close and at creation of the next game, and exact archive contents after
+reopening SQLite. The existing failure regression now also confirms that
+a failed close leaves no commit marker or archive. After an explicit
+retry succeeds, the test makes any further write fail and confirms that
+Close Game succeeds and releases the marker. Both retention assertions
+failed against the original controller. The corrected FIFO probe
+reported zero markers after each close and all five archives remained
+readable.
+
+| Finding | Disposition reviewed in D2c |
+| --- | --- |
+| D2-01 | Open under the approved transfer to Assignment E. The developmental upgrade limitation remains present. |
+| D2-02 | Corrected and accepted in D2a. |
+| D2-03 | Corrected and accepted in D2b. |
+| D2-04 | Corrected and accepted in D2a. |
+| D2-05 | Corrected and accepted in D2a. |
+| D2-06 | Corrected and accepted in D2b. |
+| D2-07 | Corrected and accepted in D2c. |
+
+See the Assignment D2 closeout below for final acceptance.
+
+#### D2c verification
+
+The complete Python suite passed 1,250 tests in 261.37 seconds with
+Python 3.14.10 and SQLite 3.53.1.
+The complete JavaScript suite passed 130 tests across 18 files with
+Node.js 22.23.3. All seven focused application history tests and both
+focused D1 diagnostic retention tests passed. Ruff and Git whitespace
+checks passed.
+
+The launched Firefox 155.0 with Playwright 1.56.0 passed Production UI
+at desktop and mobile sizes, Live Lifecycle across three browser contexts
+and a server restart, Game History, and Playback and Scoring. The live
+suite included Audio Test discard and replacement and cross-game rejoin.
+Game History included a 605-game listing and a 1,200-entry archive.
+
+An isolated wheel reported application and OpenAPI v0.3.0. A freshly
+migrated SQLite database reached `0012_scoring_snapshots`, passed its
+integrity check, and reported no foreign-key violations. Asset references
+are Administration v46, Production v31, Audio Test entry point v3, and
+sound v2.
+
+Verification used disposable databases, local test servers, and synthetic
+media. The development database, both retained backups, and both
+independent audit reports matched their starting SHA-256 hashes. Existing
+music collections were outside the fixtures.
+
+### Assignment D2 closeout
+
+**Closed.** D2a, D2b, and D2c are accepted. D2-02 through D2-07 are
+resolved. Automated functional acceptance is complete, and the architect
+approved D2c and the complete disposition of Assignment D2. The architect
+accepted the D2b oversized-export feedback screenshots for Export
+Selected, Export All, and Rebuild Catalog as presented. Zero implementation
+requirements remain outstanding within the approved D2 remediation scope.
+
+D2-01 remains unresolved under its approved transfer to Assignment E.
+Its resolution requires retirement of the legacy migrations and
+verification of transactional initialization, failure recovery, and safe
+retry in the consolidated baseline and standalone initializer.
+
+The accepted verification totals are 1,250 Python tests and 130
+JavaScript tests.
+
+| Component | Accepted version |
+| --- | --- |
+| Application | v0.3.0 |
+| Administration assets | v46 |
+| Production assets | v31 |
+| Audio Test entry point | v3 |
+| Sound assets | v2 |
+| Alembic head | `0012_scoring_snapshots` |

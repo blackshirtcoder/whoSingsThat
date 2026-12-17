@@ -45,6 +45,7 @@ from who_sings_that.domain import (
     SongmasterEventReason,
     SongmasterRecoveryInapplicableError,
     TrackReference,
+    UnauthorizedCloseGameError,
 )
 
 GAME_IDS = (UUID(int=7001), UUID(int=7002))
@@ -268,6 +269,63 @@ async def test_complete_game_history_captures_all_outcomes_and_survives_close(
 
 
 @pytest.mark.asyncio
+async def test_close_releases_archive_markers_across_games(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database_path = tmp_path / "repeated.sqlite3"
+    upgrade_database(database_path)
+    database_engine = create_sqlite_engine(database_path)
+    controller = GameController(database_engine, tmp_path)
+    real_save = controller_module.save_completed_game_history
+    archive_writes = []
+    histories = {}
+
+    def record_save(engine, history):
+        archive_writes.append(history.game_session_id)
+        return real_save(engine, history)
+
+    monkeypatch.setattr(controller_module, "save_completed_game_history", record_save)
+    await controller.start()
+    try:
+        for index in range(5):
+            game = await controller.submit_request(
+                CreateGameRequest("sm", "Songmaster", f"connection-{index}")
+            )
+            game_id = game.game_session_id
+            assert controller._persisted_completed_game_ids == set()
+            await controller.submit_request(EndGameRequest(game_id, "sm"))
+            assert controller._persisted_completed_game_ids == {game_id}
+            history = get_completed_game_history(database_engine, game_id)
+            assert history is not None
+            histories[game_id] = history
+
+            with pytest.raises(UnauthorizedCloseGameError):
+                await controller.submit_request(CloseGameRequest(game_id, "other"))
+            assert controller.game_engine.active_game is game
+            assert controller.game_engine.state is GameState.FINISHED
+            assert controller._persisted_completed_game_ids == {game_id}
+
+            await controller.submit_request(CloseGameRequest(game_id, "sm"))
+            assert controller.game_engine.state is GameState.NO_GAME
+            assert controller._persisted_completed_game_ids == set()
+            assert archive_writes == list(histories)
+    finally:
+        await controller.stop()
+        database_engine.dispose()
+
+    reopened = create_sqlite_engine(database_path)
+    try:
+        assert {entry.game_session_id for entry in list_completed_games(reopened)} == set(
+            histories
+        )
+        for game_id, history in histories.items():
+            assert get_completed_game_history(reopened, game_id) == history
+    finally:
+        reopened.dispose()
+
+
+@pytest.mark.asyncio
 async def test_failed_finalization_write_retains_finished_game_for_retry_and_close(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -302,14 +360,18 @@ async def test_failed_finalization_write_retains_finished_game_for_retry_and_clo
     assert engine.state is GameState.FINISHED
     assert engine.active_game is not None
     assert controller.is_running is True
+    assert controller.is_completed_history_persisted(GAME_IDS[0]) is False
+    assert get_completed_game_history(database_engine, GAME_IDS[0]) is None
 
     monkeypatch.setattr(controller_module, "save_completed_game_history", real_save)
     await controller.submit_request(
         RetryCompletedGamePersistenceRequest(GAME_IDS[0], "sm")
     )
     assert controller.is_completed_history_persisted(GAME_IDS[0]) is True
+    monkeypatch.setattr(controller_module, "save_completed_game_history", fail_save)
     await controller.submit_request(CloseGameRequest(GAME_IDS[0], "sm"))
     assert engine.state is GameState.NO_GAME
+    assert controller.is_completed_history_persisted(GAME_IDS[0]) is False
     assert get_completed_game_history(database_engine, GAME_IDS[0]) is not None
     await controller.stop()
     database_engine.dispose()

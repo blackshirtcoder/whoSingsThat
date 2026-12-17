@@ -504,7 +504,7 @@ class GameController:
             self._projection_listeners.remove(listener)
 
     def is_completed_history_persisted(self, game_session_id: UUID) -> bool:
-        """Return whether this controller observed a successful archive commit."""
+        """Return whether the retained game has a confirmed archive commit."""
 
         return game_session_id in self._persisted_completed_game_ids
 
@@ -976,6 +976,7 @@ class GameController:
             self._retire_preparation_timeout()
             self._retire_playback_timeout()
             self._connection_registry.clear_game(message.game_session_id)
+            self._persisted_completed_game_ids.discard(message.game_session_id)
             return result
         if isinstance(message, AudioPreparationReadyEvent):
             self._require_current_connection(
