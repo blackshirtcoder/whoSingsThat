@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
@@ -81,6 +82,21 @@ class NeverSleep:
     async def __call__(self, _: float) -> None:
         self.started.set()
         await asyncio.Event().wait()
+
+
+class ControlledGraceSleep:
+    def __init__(self) -> None:
+        self.calls: asyncio.Queue[tuple[float, asyncio.Future[None]]] = asyncio.Queue()
+
+    async def __call__(self, delay: float) -> None:
+        wake = asyncio.get_running_loop().create_future()
+        self.calls.put_nowait((delay, wake))
+        await wake
+
+    async def next_wait(self, expected_delay: float) -> asyncio.Future[None]:
+        delay, wake = await asyncio.wait_for(self.calls.get(), timeout=1)
+        assert delay == pytest.approx(expected_delay)
+        return wake
 
 
 @pytest.fixture
@@ -347,7 +363,7 @@ def test_manual_songmaster_transfer_remains_limited_to_stable_states() -> None:
 def controller_for(
     storage: tuple[Engine, Path],
     engine: GameEngine,
-    sleep: NeverSleep,
+    sleep: Callable[[float], Awaitable[None]],
 ) -> GameController:
     database_engine, music_root = storage
     controller = GameController(
@@ -373,36 +389,99 @@ async def disconnect_songmaster(controller: GameController) -> UUID:
     return game.songmaster_recovery.recovery_id
 
 
+@pytest.mark.parametrize("early_wakes", [(), (109.999999,), (105.0, 109.999999)])
 @pytest.mark.asyncio
-async def test_controller_grace_reconnect_retires_timer_and_rejects_old_expiry(
+async def test_grace_timer_waits_until_deadline_and_promotes_once(
+    storage: tuple[Engine, Path],
+    early_wakes: tuple[float, ...],
+) -> None:
+    engine, clock = game_engine()
+    sleep = ControlledGraceSleep()
+    controller = controller_for(storage, engine, sleep)
+    await controller.start()
+    try:
+        await disconnect_songmaster(controller)
+        game = engine.active_game
+        assert game is not None
+        wake = await sleep.next_wait(10.0)
+        for early_time in early_wakes:
+            clock.value = early_time
+            wake.set_result(None)
+            await asyncio.sleep(0)
+            await controller._queue.join()
+            assert game.songmaster_browser_token == "sm"
+            assert game.songmaster_recovery is not None
+            assert controller.songmaster_reconnect_grace_active
+            assert controller.system_event_rejections == ()
+            wake = await sleep.next_wait(110.0 - early_time)
+
+        clock.value = 110.0
+        wake.set_result(None)
+        await asyncio.sleep(0)
+        await controller._queue.join()
+        assert game.songmaster_browser_token == "p1"
+        assert game.songmaster_recovery is None
+        assert not controller.songmaster_reconnect_grace_active
+        assert controller.system_event_rejections == ()
+        assert controller.latest_projection is not None
+        assert [
+            notice.event for notice in controller.latest_projection.notifications
+        ].count("songmaster_automatically_changed") == 1
+        assert sleep.calls.empty()
+    finally:
+        await controller.stop()
+
+
+@pytest.mark.asyncio
+async def test_controller_grace_reconnect_cancels_timer_and_next_loss_replaces_it(
     storage: tuple[Engine, Path],
 ) -> None:
     engine, clock = game_engine()
-    sleep = NeverSleep()
+    sleep = ControlledGraceSleep()
     controller = controller_for(storage, engine, sleep)
     await controller.start()
-    recovery_id = await disconnect_songmaster(controller)
-    assert controller.songmaster_reconnect_grace_active
+    try:
+        recovery_id = await disconnect_songmaster(controller)
+        first_wake = await sleep.next_wait(10.0)
 
-    clock.value = 109.0
-    await controller.submit_request(RegisterConnectionRequest(GAME_ID, "sm", "sm-b"))
-    game = engine.active_game
-    assert game is not None
-    assert game.songmaster_browser_token == "sm"
-    assert game.songmaster_recovery is None
-    assert controller.songmaster_reconnect_grace_active is False
+        clock.value = 109.0
+        await controller.submit_request(RegisterConnectionRequest(GAME_ID, "sm", "sm-b"))
+        game = engine.active_game
+        assert game is not None
+        assert game.songmaster_browser_token == "sm"
+        assert game.songmaster_recovery is None
+        assert first_wake.cancelled()
+        assert not controller.songmaster_reconnect_grace_active
 
-    clock.value = 111.0
-    controller.post_system_event(
-        SongmasterReconnectGraceExpiredEvent(GAME_ID, recovery_id)
-    )
-    await controller._queue.join()
-    assert isinstance(
-        controller.system_event_rejections[-1].error,
-        SongmasterRecoveryInapplicableError,
-    )
-    assert game.songmaster_browser_token == "sm"
-    await controller.stop()
+        controller.post_system_event(MemberDisconnectedEvent(GAME_ID, "sm", "sm-b"))
+        await controller._queue.join()
+        replacement_wake = await sleep.next_wait(10.0)
+        recovery = game.songmaster_recovery
+        assert recovery is not None and recovery.recovery_id != recovery_id
+
+        clock.value = 111.0
+        controller.post_system_event(
+            SongmasterReconnectGraceExpiredEvent(GAME_ID, recovery_id)
+        )
+        await controller._queue.join()
+        assert controller.system_event_rejections[-1].error_type == (
+            SongmasterRecoveryInapplicableError.__name__
+        )
+        assert game.songmaster_browser_token == "sm"
+        assert game.songmaster_recovery is recovery
+        assert controller.songmaster_reconnect_grace_active
+        assert not replacement_wake.done()
+
+        clock.value = 119.001
+        replacement_wake.set_result(None)
+        await asyncio.sleep(0)
+        await controller._queue.join()
+        assert game.songmaster_browser_token == "p1"
+        assert game.songmaster_recovery is None
+        assert not controller.songmaster_reconnect_grace_active
+        assert len(controller.system_event_rejections) == 1
+    finally:
+        await controller.stop()
 
 
 @pytest.mark.asyncio
@@ -467,9 +546,9 @@ async def test_longest_continuously_connected_contestant_is_promoted(
         SongmasterReconnectGraceExpiredEvent(GAME_ID, recovery_id)
     )
     await controller._queue.join()
-    assert isinstance(
-        controller.system_event_rejections[-1].error,
-        SongmasterRecoveryInapplicableError,
+    assert (
+        controller.system_event_rejections[-1].error_type
+        == SongmasterRecoveryInapplicableError.__name__
     )
     assert game.songmaster_browser_token == "p2"
     assert controller.latest_projection is not None
@@ -591,9 +670,9 @@ async def test_songmaster_replacement_normalizes_without_wait_and_stale_loss_is_
 
     controller.post_system_event(MemberDisconnectedEvent(GAME_ID, "sm", "sm-a"))
     await controller._queue.join()
-    assert isinstance(
-        controller.system_event_rejections[-1].error,
-        StaleConnectionError,
+    assert (
+        controller.system_event_rejections[-1].error_type
+        == StaleConnectionError.__name__
     )
     assert game.deck_pointer == 1
     await controller.stop()
@@ -687,11 +766,14 @@ async def test_old_expiry_cannot_affect_closed_or_replacement_game(
 ) -> None:
     second_game_id = UUID(int=4102)
     engine, clock = game_engine(game_ids=(GAME_ID, second_game_id))
-    controller = controller_for(storage, engine, NeverSleep())
+    sleep = ControlledGraceSleep()
+    controller = controller_for(storage, engine, sleep)
     await controller.start()
     recovery_id = await disconnect_songmaster(controller)
+    old_wake = await sleep.next_wait(10.0)
     clock.value = 109.0
     await controller.submit_request(RegisterConnectionRequest(GAME_ID, "sm", "sm-b"))
+    assert old_wake.cancelled()
     await controller.submit_request(EndGameRequest(GAME_ID, "sm"))
     await controller.submit_request(CloseGameRequest(GAME_ID, "sm"))
     second = await controller.submit_request(
@@ -699,7 +781,16 @@ async def test_old_expiry_cannot_affect_closed_or_replacement_game(
     )
     assert second.game_session_id == second_game_id
 
-    clock.value = 120.0
+    await controller.submit_request(JoinGameRequest("new-player", "new-player-a", "New Player"))
+    controller.post_system_event(
+        MemberDisconnectedEvent(second_game_id, "new-sm", "new-sm-a")
+    )
+    await controller._queue.join()
+    new_wake = await sleep.next_wait(10.0)
+    recovery = second.songmaster_recovery
+    assert recovery is not None
+
+    clock.value = 111.0
     controller.post_system_event(
         SongmasterReconnectGraceExpiredEvent(GAME_ID, recovery_id)
     )
@@ -707,11 +798,22 @@ async def test_old_expiry_cannot_affect_closed_or_replacement_game(
 
     assert engine.active_game is second
     assert second.songmaster_browser_token == "new-sm"
-    assert isinstance(
-        controller.system_event_rejections[-1].error,
-        SongmasterRecoveryInapplicableError,
+    assert (
+        controller.system_event_rejections[-1].error_type
+        == SongmasterRecoveryInapplicableError.__name__
     )
+    assert second.songmaster_recovery is recovery
+    assert not new_wake.done()
+
+    clock.value = 119.0
+    new_wake.set_result(None)
+    await asyncio.sleep(0)
+    await controller._queue.join()
+    assert second.songmaster_browser_token == "new-player"
+    assert second.songmaster_recovery is None
+    assert len(controller.system_event_rejections) == 1
     await controller.stop()
+
 
 @pytest.mark.parametrize("automatic", [False, True])
 def test_songmaster_change_preserves_playlist_deck_and_audio_selection(automatic: bool) -> None:

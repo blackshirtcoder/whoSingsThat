@@ -10330,3 +10330,105 @@ checks passed.
 
 D1-09 and diagnostic exception retention remain open for D1c. Assignment
 D1 remains open.
+
+### Assignment D1, Increment D1c
+
+D1c started on clean `master` at `0b8456f`, matching `origin/master`.
+The accepted baseline was 1,232 Python tests and 130 JavaScript tests.
+The [independent Astra audit](docs/assignment-d1-independent-audit.md)
+was preserved verbatim.
+
+#### D1-09 — Songmaster recovery timer
+
+On the baseline, a controlled sleep returned one microsecond before the
+ten-second grace deadline while eligible contestants remained connected.
+The controller posted its one-shot expiry and the domain rejected it as
+premature. Advancing the authoritative clock beyond the deadline left the
+game in reconnect grace with no active timer and one rejection. Normal
+timer expiry passed the same test setup.
+
+Following the playback timer's remaining-time loop, the grace task now
+recomputes the wait from the authoritative monotonic clock after each
+wake and posts a single FIFO expiry once the deadline is reached.
+Cancellation and game/recovery ID validation preserve incumbent recovery
+and protect later recovery periods and games from queued stale expiries.
+Controlled-clock tests exercise normal expiry, single and repeated early
+wakes, incumbent return and cancellation, scheduling a new timer on a
+later loss, and one automatic succession at or after the deadline.
+
+#### Diagnostic exception retention
+
+The baseline retained all 66 rejected events in a repeated-event probe.
+In a separate probe, a rejected READY for a lobby retained an exception
+whose traceback reached `_current_preparation_for_event`. That frame's
+local `game` still referenced the discarded aggregate. After discard and
+garbage collection, the weak reference to the game's member dictionary
+was still live.
+
+The controller now keeps the 64 most recent expected system-event
+rejections as immutable records of the event type, error type, and error
+message. The oldest record is evicted at capacity. These records contain
+only strings, leaving the client request error and unexpected controller
+failure paths intact. Regression tests check the bound, eviction and
+diagnostic contents, and collection of the discarded game's member
+dictionary while its rejection remains available.
+
+#### D1 disposition
+
+| Finding | Disposition |
+| --- | --- |
+| D1-01 — Recovery continuation after scoring interruption | Corrected and accepted in D1a |
+| D1-02 — Database failures during gameplay transitions | Corrected and accepted in D1a |
+| D1-03 — Persistable playback setting limits | Corrected and accepted in D1a |
+| D1-04 — Exact scoring boundaries | Corrected and accepted in D1a |
+| D1-05 — Preparation rejection and audio authorization | Corrected and accepted in D1b |
+| D1-06 — Discard Game scope | Corrected and accepted in D1b |
+| D1-07 — Cancelled membership handlers | Corrected and accepted in D1b |
+| D1-08 — State delivery order | Corrected and accepted in D1b |
+| D1-09 — Premature recovery timer wake | Corrected in D1c |
+| Diagnostic exception retention | Corrected in D1c |
+
+See the Assignment D1 closeout below for final acceptance.
+
+#### Verification
+
+Administration assets are v46, Production assets v31, Audio Test entry
+point v3, sound assets v2, and Alembic head `0012_scoring_snapshots`.
+
+The complete Python suite passed 1,237 tests in 229.61 seconds. The
+focused controller, recovery, playback, audio preparation, and lifecycle
+selection passed 122 tests. The complete JavaScript suite passed all 130
+tests across 18 files using Node.js 22.23.3.
+Production UI passed at desktop and mobile sizes, and the live lifecycle
+suite passed across three Firefox contexts and a server restart,
+including the Audio Test discard and replacement flow.
+Playback and Scoring also passed. Each browser runner reported Firefox
+142.0.1 and Playwright 1.56.0 from the launched browser and installed
+automation package.
+
+Verification used disposable SQLite databases, synthetic media, and
+local loopback servers. SHA-256 verification matched the original
+development database, both retained backups, and the preserved audit.
+Existing music collections were outside the verification fixtures.
+Ruff and Git whitespace checks passed.
+
+### Assignment D1 closeout
+
+**Closed.** D1a, D1b, and D1c are accepted. All nine findings in the
+[preserved independent Astra audit](docs/assignment-d1-independent-audit.md)
+and the diagnostic exception retention issue are resolved. Zero approved D1
+requirements or defects remain outstanding.
+
+Automated functional acceptance is complete, and the architect approved D1c
+and the full D1 disposition. No additional owner physical or visual acceptance
+is required. The accepted verification totals are 1,237 Python tests and
+130 JavaScript tests.
+
+| Component | Accepted version |
+| --- | --- |
+| Application | v0.3.0 |
+| Administration assets | v46 |
+| Production assets | v31 |
+| Audio Test entry point | v3 |
+| Sound assets | v2 |
+| Alembic head | `0012_scoring_snapshots` |

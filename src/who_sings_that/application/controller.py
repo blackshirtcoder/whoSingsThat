@@ -7,6 +7,7 @@ while persistent playlist and media inspection is in progress.
 """
 
 import asyncio
+from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -180,8 +181,9 @@ class CompletedGamePersistenceNotAllowedError(GameControllerError):
 class SystemEventRejection:
     """Observable expected rejection of an unsolicited system event."""
 
-    event: SystemEvent
-    error: Exception
+    event_type: str
+    error_type: str
+    message: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -334,7 +336,7 @@ class GameController:
         self._consumer_ready: asyncio.Event | None = None
         self._accepting_messages = False
         self._failure: BaseException | None = None
-        self._system_event_rejections: list[SystemEventRejection] = []
+        self._system_event_rejections: deque[SystemEventRejection] = deque(maxlen=64)
         self._connection_registry = ConnectionRegistry()
         self._browser_players: dict[str, _BrowserPlayer] = {}
         self._last_playlist_id: str | None = None
@@ -387,7 +389,7 @@ class GameController:
 
     @property
     def system_event_rejections(self) -> tuple[SystemEventRejection, ...]:
-        """Return expected event rejections observed since construction."""
+        """Return up to 64 recent expected event rejections, oldest first."""
 
         return tuple(self._system_event_rejections)
 
@@ -1974,12 +1976,14 @@ class GameController:
         recovery_id: UUID,
         deadline_monotonic: float,
     ) -> None:
-        remaining_seconds = max(
-            0.0,
-            deadline_monotonic - self._game_engine.monotonic_time(),
-        )
         try:
-            await self._songmaster_reconnect_grace_sleep(remaining_seconds)
+            while (
+                remaining_seconds := (
+                    deadline_monotonic - self._game_engine.monotonic_time()
+                )
+            ) > 0.0:
+                # Recheck the authoritative deadline after an early timer wake.
+                await self._songmaster_reconnect_grace_sleep(remaining_seconds)
         except asyncio.CancelledError:
             return
         try:
@@ -2037,7 +2041,11 @@ class GameController:
         if not isinstance(queued.message, SystemEvent):  # pragma: no cover
             raise TypeError("a response-free message must be a SystemEvent")
         self._system_event_rejections.append(
-            SystemEventRejection(queued.message, error)
+            SystemEventRejection(
+                event_type=type(queued.message).__name__,
+                error_type=type(error).__name__,
+                message=str(error),
+            )
         )
 
     def _fail_controller(

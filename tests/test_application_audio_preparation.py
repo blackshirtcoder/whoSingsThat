@@ -413,7 +413,7 @@ async def test_stale_timeout_after_failure_is_rejected_without_resurrection(
         is True
     )
     assert any(
-        isinstance(rejection.error, PreparationEventInapplicableError)
+        rejection.error_type == PreparationEventInapplicableError.__name__
         for rejection in controller.system_event_rejections
     )
     await controller.stop()
@@ -456,7 +456,7 @@ async def test_stale_timeout_after_success_is_expected_and_has_no_effect(
     assert engine.state is GameState.PLAYING
     assert engine.active_game.active_round is round_before
     assert any(
-        isinstance(rejection.error, PreparationEventInapplicableError)
+        rejection.error_type == PreparationEventInapplicableError.__name__
         for rejection in controller.system_event_rejections
     )
     assert controller.is_running is True
@@ -542,7 +542,10 @@ async def test_duplicate_failed_response_preserves_other_recipient_media(
         controller.preparation_event_processed.clear()
         controller.post_system_event(failed)
         await controller.preparation_event_processed.wait()
-        assert isinstance(controller.system_event_rejections[-1].error, PreparationEventInapplicableError)
+        assert (
+            controller.system_event_rejections[-1].error_type
+            == PreparationEventInapplicableError.__name__
+        )
         assert controller.latest_projection is projection
         assert controller.authorize_media_capability(media["songmaster-token"]) == host_media
 

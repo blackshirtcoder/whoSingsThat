@@ -404,7 +404,7 @@ async def test_predeadline_buzz_queued_before_timeout_wins(
     assert accepted.reason is RoundTerminationReason.BUZZ
     assert engine.state is GameState.AWAITING_REVEAL
     assert any(
-        isinstance(rejection.error, PlaybackTimeoutInapplicableError)
+        rejection.error_type == PlaybackTimeoutInapplicableError.__name__
         for rejection in controller.system_event_rejections
     )
     await controller.stop()
@@ -764,7 +764,7 @@ async def test_already_queued_stale_timeout_after_buzz_is_harmless(
     assert engine.active_game is not None
     assert engine.active_game.round_termination is accepted
     assert any(
-        isinstance(rejection.error, PlaybackTimeoutInapplicableError)
+        rejection.error_type == PlaybackTimeoutInapplicableError.__name__
         for rejection in controller.system_event_rejections
     )
     assert controller.is_running is True

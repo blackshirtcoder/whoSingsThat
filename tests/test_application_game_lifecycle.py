@@ -242,9 +242,9 @@ async def test_end_game_from_audio_preparing_retires_timer_and_late_event_is_har
         )
     )
     await controller._queue.join()
-    assert isinstance(
-        controller.system_event_rejections[-1].error,
-        PreparationEventInapplicableError,
+    assert (
+        controller.system_event_rejections[-1].error_type
+        == PreparationEventInapplicableError.__name__
     )
     assert engine.state is GameState.FINISHED
     assert controller.is_running is True
@@ -293,9 +293,9 @@ async def test_end_game_from_playing_retires_timer_before_late_events(
     assert [
         command.reason for command in controls if isinstance(command, StopAudioCommand)
     ] == [AudioStopReason.GAME_TERMINATION]
-    assert isinstance(
-        controller.system_event_rejections[-1].error,
-        PlaybackTimeoutInapplicableError,
+    assert (
+        controller.system_event_rejections[-1].error_type
+        == PlaybackTimeoutInapplicableError.__name__
     )
     with pytest.raises(BuzzNotAllowedError):
         await controller.submit_request(
@@ -464,9 +464,9 @@ async def test_controller_create_start_end_close_and_create_fresh_game(
     assert second.deck is not None
     assert second.deck_pointer == 0
     assert second.playlist_selection_editable
-    assert isinstance(
-        controller.system_event_rejections[-1].error,
-        PreparationEventInapplicableError,
+    assert (
+        controller.system_event_rejections[-1].error_type
+        == PreparationEventInapplicableError.__name__
     )
     assert controller.preparation_timeout_active is False
     assert controller.playback_timeout_active is False

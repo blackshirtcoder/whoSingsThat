@@ -1,4 +1,6 @@
 import asyncio
+import gc
+import weakref
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -9,6 +11,7 @@ import pytest
 from sqlalchemy import Engine
 
 from who_sings_that.application import (
+    AudioPreparationReadyEvent,
     BrowserAudioCapabilityChangedEvent,
     CancelGameRequest,
     ClientRequest,
@@ -423,9 +426,76 @@ async def test_stale_system_event_has_no_response_and_is_observably_rejected(
     assert member is game.songmaster
     assert len(controller.system_event_rejections) == 1
     rejection = controller.system_event_rejections[0]
-    assert isinstance(rejection.error, StaleGameSessionError)
+    assert rejection.error_type == StaleGameSessionError.__name__
     assert controller.is_running is True
     await controller.stop()
+
+
+@pytest.mark.asyncio
+async def test_rejection_diagnostics_keep_only_recent_failures(
+    controller_storage: tuple[Engine, Path],
+) -> None:
+    controller = make_controller(controller_storage)
+    await controller.start()
+    try:
+        game = await create_game(controller)
+        controller.post_system_event(
+            MemberDisconnectedEvent(game.game_session_id, "songmaster-token", "stale")
+        )
+        for _ in range(65):
+            controller.post_system_event(
+                AudioPreparationReadyEvent(
+                    game.game_session_id, uuid4(), "songmaster-token", "songmaster-connection"
+                )
+            )
+        last = BrowserAudioCapabilityChangedEvent(
+            uuid4(), "songmaster-token", "songmaster-connection", True
+        )
+        controller.post_system_event(last)
+        await controller._queue.join()
+
+        diagnostics = controller.system_event_rejections
+        assert len(diagnostics) == 64
+        assert all(record.event_type != "MemberDisconnectedEvent" for record in diagnostics)
+        assert diagnostics[-2].event_type == "AudioPreparationReadyEvent"
+        assert diagnostics[-2].error_type == "PreparationEventInapplicableError"
+        assert diagnostics[-2].message == (
+            "preparation event does not target the active preparation"
+        )
+        assert diagnostics[-1].event_type == "BrowserAudioCapabilityChangedEvent"
+        assert diagnostics[-1].error_type == "StaleGameSessionError"
+        assert controller.is_running
+    finally:
+        await controller.stop()
+
+
+@pytest.mark.asyncio
+async def test_rejected_preparation_diagnostic_releases_discarded_game(
+    controller_storage: tuple[Engine, Path],
+) -> None:
+    # Track a container owned by the slotted game aggregate.
+    class ObservableMembers(dict):
+        pass
+
+    controller = make_controller(controller_storage)
+    await controller.start()
+    try:
+        game = await create_game(controller)
+        game.members = ObservableMembers(game.members)
+        members_ref = weakref.ref(game.members)
+        game_id = game.game_session_id
+        controller.post_system_event(
+            AudioPreparationReadyEvent(game_id, uuid4(), "songmaster-token", "songmaster-connection")
+        )
+        await controller._queue.join()
+        assert len(controller.system_event_rejections) == 1
+        await controller.submit_request(CancelGameRequest(game_id, "songmaster-token"))
+        assert controller.game_engine.active_game is None
+        del game
+        gc.collect()
+        assert members_ref() is None
+    finally:
+        await controller.stop()
 
 
 @dataclass(frozen=True, slots=True)

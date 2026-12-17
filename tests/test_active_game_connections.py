@@ -358,7 +358,7 @@ async def test_fifo_disconnect_reconnect_stale_events_then_current_connection_bu
     assert player.browser_audio_usable is False
     assert len(controller.system_event_rejections) == 2
     assert all(
-        isinstance(rejection.error, StaleConnectionError)
+        rejection.error_type == StaleConnectionError.__name__
         for rejection in controller.system_event_rejections
     )
     assert active_round.buzz_eligible_browser_tokens is original_eligibility
@@ -573,9 +573,9 @@ async def test_replacement_cannot_prepare_the_predecessors_pending_target(
         )
         await controller.submit_request(replacement)
         assert engine.state is GameState.AUDIO_PREPARING
-        assert isinstance(
-            controller.system_event_rejections[-1].error,
-            PreparationEventInapplicableError,
+        assert (
+            controller.system_event_rejections[-1].error_type
+            == PreparationEventInapplicableError.__name__
         )
         controller.post_system_event(
             AudioPreparationTimeoutEvent(GAME_IDS[0], pending.preparation_id)
@@ -654,10 +654,13 @@ async def test_current_connection_preparation_event_and_stale_predecessor(
     )
 
     assert len(controller.system_event_rejections) == 2
-    assert isinstance(controller.system_event_rejections[0].error, StaleConnectionError)
-    assert isinstance(
-        controller.system_event_rejections[1].error,
-        PreparationEventInapplicableError,
+    assert (
+        controller.system_event_rejections[0].error_type
+        == StaleConnectionError.__name__
+    )
+    assert (
+        controller.system_event_rejections[1].error_type
+        == PreparationEventInapplicableError.__name__
     )
     assert engine.state is GameState.ROUND_COMPLETE
     await controller.stop()
@@ -838,7 +841,10 @@ async def test_playback_client_replacement_voids_and_rejects_predecessor(
     assert duplicate.status is ConnectionRegistrationStatus.UNCHANGED
     assert game.deck_pointer == 1
     assert len(controller.system_event_rejections) == 1
-    assert isinstance(controller.system_event_rejections[0].error, StaleConnectionError)
+    assert (
+        controller.system_event_rejections[0].error_type
+        == StaleConnectionError.__name__
+    )
     await controller.stop()
 
 
@@ -873,7 +879,10 @@ async def test_playback_client_duplicate_disconnect_consumes_only_once(
     assert timer is not None and timer.done()
     assert controller._playback_timeout_task is None
     assert len(controller.system_event_rejections) == 1
-    assert isinstance(controller.system_event_rejections[0].error, StaleConnectionError)
+    assert (
+        controller.system_event_rejections[0].error_type
+        == StaleConnectionError.__name__
+    )
     await controller.stop()
 
 
