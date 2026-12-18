@@ -4,11 +4,12 @@ Who Sings That? (WST) is a music-identification party game for a trusted local
 network. The server manages gameplay, music playback coordination, playlists,
 scoring, and completed-game history. Players join in their browsers.
 
-The published release is **v0.3.0**. This checkout contains post-release work
-for the [approved v1.0.0 roadmap](PROJECT.md#68-approved-v100-development-roadmap).
-See the [v0.3.0 release notes](docs/release-notes-v0.3.0.md) for release changes
-and upgrade instructions, and [PROJECT.md](PROJECT.md) for architecture and
-acceptance records.
+This checkout prepares **v1.0.0-rc.1** (Python package **1.0.0rc1**) for
+architect review. The [candidate release notes](docs/release-notes-v1.0.0-rc.1.md)
+cover installation, database compatibility, and rollback. Find the approved
+roadmap and acceptance records in [PROJECT.md](PROJECT.md#68-approved-v100-development-roadmap).
+The published [v0.3.0 release notes](docs/release-notes-v0.3.0.md) remain
+available for that release.
 
 ## Run locally
 
@@ -44,8 +45,10 @@ process can leave a scratch file in the parent directory.
 Normal server startup requires an existing WST database and can upgrade
 recognized production revisions. Startup leaves missing and unsupported
 databases untouched and directs you to the initializer. The pre-consolidation
-databases from the developmental migration chain are incompatible with this
-checkout. Recover the old chain from Git commit `dc81545`. See the
+databases from the developmental migration chain, including the published
+v0.3.0 schema at `0012_scoring_snapshots`, are incompatible with this
+checkout. Keep those databases and backups for use with their matching
+release. See the
 [initializer and recovery guide](docs/development.md#database-initialization).
 
 1. Open `http://127.0.0.1:8000/admin`. In **Catalog Songs**, choose

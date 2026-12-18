@@ -23,10 +23,11 @@ node --version
 ffmpeg -hide_banner -encoders 2>/dev/null | grep libmp3lame
 ```
 
-The installed distribution is `whosingsthat`. At the D4 baseline it reports
-`0.3.0`, which should match `pyproject.toml` and the `info.version` field at
-`/openapi.json` on the running server. A retained editable environment can
-report older metadata until synchronized.
+The installed distribution is `whosingsthat`. For v1.0.0-rc.1, it reports
+`1.0.0rc1`, which should match `pyproject.toml`, the project entry in
+`uv.lock`, and the `info.version` field at `/openapi.json` on the running
+server. A retained editable environment can report older metadata until
+synchronized.
 
 The application wheel contains the runtime Python code, Alembic migrations
 and template, and the web assets, including sounds. The full checkout contains
@@ -99,8 +100,9 @@ uv run --locked ruff check .
 git diff --check
 ```
 
-The Node command reports individual test cases. The accepted D4 starting
-baseline was 1,263 Python tests and 145 JavaScript cases across 18 files.
+The Node command reports individual test cases. The accepted H2 baseline
+was 1,360 Python tests and 145 JavaScript cases across 18 files, and all
+13 Firefox runners below passed.
 Python HTTP and WebSocket tests explicitly initialize disposable databases
 and can require ephemeral loopback sockets.
 
@@ -267,8 +269,15 @@ trusted LAN. Leave router and firewall configuration as installed.
 
 ### Build a release bundle
 
-Use a clean build checkout of the revision being deployed and uv. Stage on
-Steve or a compatible Linux x86-64 glibc machine. The example pins the
+For H3b, use a clean build checkout of the exact approved release source
+commit and uv. Record the commit and SHA-256 checksums of the artifacts
+and offline bundle. Verify an offline install of the wheel in a fresh
+environment with an initialized disposable SQLite database and disposable
+music root. Verify installed metadata, OpenAPI, packaged resources,
+initialization, and startup and restart. Retain the verified bundle for
+candidate acceptance and cutover.
+
+Stage on Steve or a compatible Linux x86-64 glibc machine. The example pins the
 previously verified CPython 3.14.10. Use a reviewed newer 3.14 patch build
 when updating the runtime, and record the exact versions and source
 revision shipped. Runtime and dependency downloads happen in this build
@@ -362,14 +371,15 @@ Normal startup uses Assignment E's compatibility and migration checks.
 
 ### Operate the service
 
-After Assignment G provides the initialized production database, start the
-service with the SSD attached. Confirm HTTP is ready, then enable it for
-subsequent boots. Use the unit as the only server for the production database.
+Start the service with the SSD attached and the initialized production
+database configured. Confirm HTTP is ready. Keep WST disabled at boot on
+Steve per the approved Assignment H plan. Use the unit as the only server
+for the production database.
 
 ```bash
 sudo systemctl start wst.service
 curl --fail --retry 10 --retry-connrefused -o /dev/null http://steve.local:8000/openapi.json
-sudo systemctl enable wst.service
+systemctl is-enabled wst.service  # Expected output: disabled
 
 sudo systemctl status wst.service
 sudo journalctl -u wst.service -b -n 100
@@ -619,6 +629,10 @@ the new version, because a recognized schema upgrade can run during startup.
 Use SQLite's backup facility and store the copy in a separate root-owned
 backup directory. Keep the installed unit and configuration available for
 rollback. Keep `/var/lib/wst`, `/etc/wst/wst.conf`, and the SSD in place.
+Inspect the stopped database revision before cutover. Steve's post-release
+G2 installation and the RC share `0001_wst_production_baseline`. The
+published v0.3.0 database at `0012_scoring_snapshots` requires its matching
+application. See the [RC compatibility notes](release-notes-v1.0.0-rc.1.md#installation-and-compatibility).
 
 ```bash
 sudo systemctl stop wst.service
@@ -637,8 +651,10 @@ with closing(sqlite3.connect("file:/var/lib/wst/wst.sqlite3?mode=ro", uri=True))
 PY
 ```
 
-Move `/opt/wst/venv` to a free sibling path such as
-`/opt/wst/venv.previous` with `sudo mv -T`. Keep its base runtime in place.
+Move `/opt/wst/venv` to a free sibling path with `sudo mv -T` and record
+that path for rollback. On Steve, `/opt/wst/venv.previous` already holds
+an older environment from G2. Choose a different free path and keep both
+environments and their base runtimes available.
 Install the new bundle into a fresh venv at `/opt/wst/venv` using the
 package commands above. Install a changed runtime alongside the old one
 under `/opt/wst/python`. Apply reviewed unit changes with

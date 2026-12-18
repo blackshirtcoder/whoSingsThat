@@ -1,6 +1,6 @@
 [project]
 name = "whosingsthat"
-version = "0.3.0"
+version = "1.0.0rc1"
 requires-python = ">=3.14"
 dependencies = [
     "alembic>=1.20.1",

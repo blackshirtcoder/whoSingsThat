@@ -11880,4 +11880,40 @@ deferred until after v1.0.0.
 
 **H1 and H2 are accepted and formally closed.** The integrated results
 above remain the accepted baseline. The targeted rerun verifies the
-formatting correction. H3 has not begun.
+formatting correction.
+
+### H3a — Release source preparation
+
+Prepared for architect review from clean master at
+`4865466ba0669030a656289389f64c60dc3c3a6a`. The candidate is
+`v1.0.0-rc.1` with Python package version `1.0.0rc1`. The project version
+is the only dependency lockfile change. Candidate release notes cover
+changes since the published v0.3.0, readiness, installation, database
+compatibility, upgrade, rollback, and known limitations. The published
+v0.3.0 release record remains available.
+[Candidate release notes](docs/release-notes-v1.0.0-rc.1.md)
+
+Candidate revisions are Administration and standalone preview v49,
+Production v33, Audio Test entry point v6, sound assets v2, and Alembic
+`0001_wst_production_baseline`. Steve's G2 installation already uses that
+schema. The published v0.3.0 database at `0012_scoring_snapshots` belongs
+to the retired developmental chain.
+
+The offline locked check passed with 67 resolved packages. A disposable
+editable installation used the existing G2 wheelhouse for the 58 runtime
+dependencies, verified against the lockfile hashes, because the local uv
+cache lacked a locked wheel. The dependency check passed. Package and
+lock metadata, FastAPI application version, and HTTP OpenAPI agreed on
+`1.0.0rc1`. A disposable initialized SQLite database matched the Alembic
+head and passed integrity and foreign-key checks. Asset responses matched
+the recorded revisions, and all five WAVs were served. All 67 focused
+Production Web, Administration Web, and database initialization tests
+passed with local socket access. The accepted H2 counts remain the
+integrated baseline. The 72-file formatting debt remains deferred.
+
+H3b follows architect approval and a clean release source commit. Build
+the sdist, wheel, and hash-locked offline bundle from that exact commit.
+Verify the installed wheel and service with disposable fixtures, record
+the source revision and artifact checksums, and retain the verified bundle
+for later acceptance and cutover. The agreed open-ended evaluation and
+feature freeze continue to govern the release.
