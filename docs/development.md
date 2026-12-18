@@ -220,10 +220,12 @@ means the run failed. Successfully transferred files can already be present
 after a failure. Restore access or fix the reported error, then preview
 and retry. Rsync suppresses its deletion pass on detected source I/O errors.
 
-### Installed permanent mount on Steve
+### Steve's SSD mount established in F1
 
 The SSD is mounted at `/mnt/extreme-ssd` with the kernel exFAT driver.
-The installed fstab entry uses the `wst-music` system group (GID 998):
+The original F1 fstab entry uses the `wst-music` system group (GID 998).
+See [on-demand SSD mounting on Steve](#on-demand-ssd-mounting-on-steve)
+for the F2 refinement and physical acceptance.
 
 ```fstab
 UUID=14FC-C1C5 /mnt/extreme-ssd exfat rw,nofail,x-systemd.device-timeout=10s,uid=1000,gid=998,fmask=0137,dmask=0027,iocharset=utf8,nosuid,nodev,noexec 0 0
@@ -234,9 +236,9 @@ read/write access, `wst-music` read access and directory traversal, and
 other unprivileged accounts no access (files 0640, directories 0750).
 exFAT applies this ownership and these masks across the whole filesystem.
 `/mnt/extreme-ssd/WST Music` is the dedicated synchronization directory.
-Group members can also read unrelated SSD contents. The future `wst`
-service account will join `wst-music` during F2 and stay outside
-`chubbard`'s personal group. Keep the production database on internal storage.
+Group members can also read unrelated SSD contents. The WST unit supplies
+`wst-music` as a supplementary service group. Keep the production database
+on internal storage.
 The systemd `nofail` option allows boot when the SSD is absent. The sync
 utility still requires both configured mounts to be present and verified.
 See the [Linux exFAT mount options](https://www.kernel.org/doc/html/latest/filesystems/exfat.html)
@@ -405,19 +407,208 @@ mount loss and path fallback. They cannot diagnose every device fault.
 A media request already in progress can fail on loss.
 [Ubuntu 22.04 systemd unit dependencies](https://manpages.ubuntu.com/manpages/jammy/man5/systemd.unit.5.html)
 
-For planned removal, stop WST, let any owner synchronization finish, and
-unmount the SSD before disconnecting it. If the SSD was absent at boot, WST
-may show a dependency failure or be inactive. The existing `nofail` entry
-allows the host to boot even if WST's 10-second device wait times out. When
-the SSD is attached again, run the following.
-A replug alone does not start WST.
+For planned removal, close applications using the SSD, let owner
+synchronization finish, and use the clean unmount procedure below. The
+existing `nofail` entry allows the host to boot if the SSD is absent. A
+WST start requested without the SSD can fail after the 10-second device
+wait. Once the SSD is attached, use the following to mount it explicitly
+and start WST. With on-demand mounting armed, ordinary directory access
+can perform the mount first. A replug alone does not start WST.
 
 ```bash
 sudo systemctl start 'mnt-extreme\x2dssd.mount'
-findmnt --mountpoint /mnt/extreme-ssd -o TARGET,SOURCE,UUID,FSTYPE,OPTIONS
-sudo systemctl reset-failed wst.service
+findmnt --mountpoint /mnt/extreme-ssd -t exfat -o TARGET,SOURCE,UUID,FSTYPE,OPTIONS
+if systemctl is-failed --quiet wst.service; then
+    sudo systemctl reset-failed wst.service
+fi
 sudo systemctl start wst.service
 sudo systemctl status wst.service
+```
+
+### On-demand SSD mounting on Steve
+
+The F2 refinement adds `x-systemd.automount` to the existing SSD entry.
+Ordinary directory access triggers the exFAT mount, including access from
+a file manager or Darktable. The trigger can wait with the SSD absent.
+The actual mount keeps the existing 10-second device timeout. No idle
+timeout is configured. [systemd 249 automount options](https://www.freedesktop.org/software/systemd/man/249/systemd.automount.html)
+
+```fstab
+UUID=14FC-C1C5 /mnt/extreme-ssd exfat rw,nofail,x-systemd.automount,x-systemd.device-timeout=10s,uid=1000,gid=998,fmask=0137,dmask=0027,iocharset=utf8,nosuid,nodev,noexec 0 0
+```
+
+WST depends on the actual `.mount` and the UUID device. Systemd excludes
+autofs entries when tracking real mounts. The application compares the
+opened music directory's device with the UUID block device. The sync
+utility verifies the opened mount's exFAT type and UUID device before
+rsync. An autofs entry beneath the active exFAT mount is compatible with
+both checks. [systemd 249 mount tracking](https://github.com/systemd/systemd/blob/v249/src/core/mount.c#L1556-L1562)
+
+#### Apply the fstab refinement during F2b
+
+Keep the disposable database override in place and WST disabled at boot.
+Close applications using the SSD, finish sync and catalog maintenance,
+and move shell working directories away from it. With the drive connected
+and WST running, stop `mnt-extreme\x2dssd.mount` using systemctl. Confirm
+WST stops gracefully and the exFAT mount is gone using
+`findmnt --kernel --nocanonicalize --mountpoint /mnt/extreme-ssd -t exfat`.
+If the stop fails or an exFAT entry remains, resolve the open users first.
+
+Make a uniquely named backup and add only `x-systemd.automount` to the SSD
+line in fstab. Record the backup path for rollback.
+
+```bash
+wst_fstab_backup=$(sudo mktemp /etc/fstab.wst-f2b.XXXXXX)
+sudo cp -a -- /etc/fstab "$wst_fstab_backup"
+printf 'fstab backup %s\n' "$wst_fstab_backup"
+sudoedit /etc/fstab
+sudo diff -u -- "$wst_fstab_backup" /etc/fstab
+sudo findmnt --verify --verbose
+```
+
+After verifying the edit, reload and arm the trigger without starting WST.
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl start 'mnt-extreme\x2dssd.automount'
+systemctl show 'mnt-extreme\x2dssd.automount' -p ActiveState -p SubState -p TimeoutIdleUSec
+systemctl show 'mnt-extreme\x2dssd.mount' -p ActiveState -p What -p Where -p Type
+findmnt --kernel --nocanonicalize --mountpoint /mnt/extreme-ssd -o TARGET,SOURCE,FSTYPE
+```
+
+Before opening the directory, confirm the automount is waiting, the idle
+timeout is disabled, and the mount table shows only autofs at that path.
+If a background application already triggered exFAT, close it and repeat
+the clean unmount check before testing first access.
+
+#### Verify on-demand access, absence, and recovery
+
+1. As the owner, run `ls -A -- /mnt/extreme-ssd` without sudo and open a
+   known RAW file in the usual application. Verify the actual exFAT UUID
+   and options with `findmnt -M /mnt/extreme-ssd -t exfat -o TARGET,SOURCE,UUID,FSTYPE,OPTIONS`.
+   Verify owner and group, directory mode `0750`, and file mode `0640`.
+2. Start WST with the disposable override. Verify HTTP and that its live
+   environment points to the disposable database. Check that
+   `sudo findmnt -N PID -T '/mnt/extreme-ssd/WST Music' -t exfat -o TARGET,OPTIONS`
+   shows `ro` using the actual WST PID. Confirm 5,183 songs and zero
+   Catalog Problems, and preview a song. If the NAS is available, run
+   `~/sync-music ~/music-sync.json` in preview mode to verify the sync
+   utility accepts the mounted SSD.
+3. For safe disconnection, close applications using the SSD, finish
+   synchronization and maintenance, and move shells away from the path.
+   Stop `mnt-extreme\x2dssd.mount` and verify that WST shuts down gracefully
+   and no exFAT mount remains. Leave the automount armed for later
+   reconnection. Avoid accessing the directory between the clean unmount
+   check and unplugging because access can remount a connected SSD. If the
+   mount reappears or the stop fails, keep the drive connected and resolve
+   the open users. Stop the automount itself only after confirming exFAT
+   has been cleanly unmounted.
+4. With the SSD disconnected and autofs waiting, request a WST start.
+   Verify a mount dependency failure, no WST process, and no port 8000
+   listener. If the NAS is available, check the normal sync preview
+   refuses the unavailable destination before any rsync work. During an
+   agreed reboot window, verify Steve boots without the SSD, with the
+   automount waiting, no exFAT entry, and WST disabled.
+5. After reconnecting, wait for the UUID device and open the path again as
+   the owner without sudo. Confirm the UUID and exFAT mount, then start
+   WST with the same disposable database. Verify the catalog, preview,
+   and read-only service mount again. Confirm the production database and
+   sidecars remain absent and WST is still disabled at boot.
+
+For rollback, close SSD users and cleanly stop the exFAT mount. Check that
+exFAT is gone before stopping the automount. Remove the added option with
+`sudoedit /etc/fstab` using the backup as a reference. Verify fstab, reload
+systemd and explicitly start the original mount. Verify its UUID before
+starting WST with the disposable override.
+
+### Safely Remove Extreme SSD launcher
+
+The optional MATE launcher uses Zenity for confirmation and authenticated
+Polkit elevation through `pkexec`. It runs separately from WST and uses
+Ubuntu's system Python. The helper offers two fixed operations for Steve's
+SSD. It needs no sudoers entry or custom Polkit authorization rule.
+[Ubuntu 22.04 pkexec documentation](https://manpages.ubuntu.com/manpages/jammy/man1/pkexec.1.html)
+
+Install both files as the owner from the reviewed checkout. Check that
+`zenity` and `pkexec` are available. The executable and its parent directory
+must be controlled by root. Launch it as the logged-in MATE user so the
+normal desktop authentication prompt is available.
+
+```bash
+command -v zenity pkexec
+sudo install -d -o root -g root -m 0755 /usr/local/libexec /usr/local/share/applications
+sudo install -o root -g root -m 0755 tools/remove_extreme_ssd.py \
+    /usr/local/libexec/wst-remove-extreme-ssd
+sudo install -o root -g root -m 0644 deploy/wst-remove-extreme-ssd.desktop \
+    /usr/local/share/applications/wst-remove-extreme-ssd.desktop
+stat -c '%a %U:%G %n' /usr/local/libexec /usr/local/libexec/wst-remove-extreme-ssd \
+    /usr/local/share/applications/wst-remove-extreme-ssd.desktop
+```
+
+Open **Safely Remove Extreme SSD** from the MATE applications menu, or add
+a **Custom Application Launcher** to the panel with the same name and
+command `/usr/local/libexec/wst-remove-extreme-ssd`. Close photo apps,
+file managers and shells using the SSD, and finish any synchronization
+or maintenance. Confirm that WST can stop, then authenticate. Wait for
+the launcher to say the drive can be disconnected.
+
+The helper stops running WST using systemd. It then temporarily masks the
+real mount unit in `/run` to block new mount requests while leaving the
+autofs machinery intact. It performs an ordinary exFAT unmount and
+checks the kernel mount table. Stopping the automount unit itself on
+systemd 249 can detach a stacked filesystem, so the launcher keeps that
+unit separate from the clean data-volume unmount.
+[Ubuntu systemctl mask behavior](https://manpages.ubuntu.com/manpages/jammy/man1/systemctl.1.html) ·
+[systemd 249 autofs teardown code](https://github.com/systemd/systemd/blob/v249/src/core/automount.c#L78-L94)
+
+Disconnect the SSD after the success dialog, then choose **Rearm
+automount** and authenticate again. The helper checks that both the
+original physical USB device and the UUID link are absent. Rearming
+allows ordinary access after the next connection. Start WST separately
+if needed.
+
+Cancelling the first confirmation or authentication leaves the existing
+state alone. Choosing **Leave suspended** after preparation keeps the
+runtime mask in place. Reopen the launcher after unplugging to rearm.
+If an error occurs after masking, the launcher reports the resulting
+states. A busy drive stays mounted and must stay connected. Close the
+reported users and retry from the launcher. If the volume has already
+been cleanly unmounted but the second authentication was cancelled,
+disconnect it and reopen the launcher to rearm. Any runtime mask and
+pending marker clear on reboot. Keep the SSD connected during a failed
+or interrupted removal until a clean unmount has been verified.
+
+#### Owner acceptance with the disposable database
+
+1. Verify the installed executable and parent directory are root-owned
+   and that the executable is not writable by the owner. Open the
+   launcher and cancel the first confirmation. Confirm WST and the
+   two mount layers are still active.
+2. With WST idle on the disposable database, hold a shell's working
+   directory on the SSD in a second terminal. Start the launcher and
+   authenticate. Verify the busy error, exFAT still mounted, WST stopped,
+   and automatic mounting suspended. Keep the drive connected. Move
+   the second terminal away from the SSD and retry from the launcher.
+3. Verify the launcher reports safe disconnection only after exFAT has
+   disappeared and the real mount unit is masked. Try **Rearm automount**
+   with the drive still connected. Authenticate and confirm rearming is
+   refused. Reopen the launcher while still connected if needed to bring
+   back the safe-disconnection prompt.
+4. Unplug only after the clean unmount and success confirmation.
+   Choose **Rearm automount** and authenticate. Confirm the automount
+   is active and waiting, then reconnect the drive and open the path
+   in Caja without sudo. Confirm UUID `14FC-C1C5` is mounted as exFAT.
+   Start WST separately, verify the same disposable catalog, and leave
+   the service disabled at boot.
+
+Inspect mount and WST state without triggering a new directory lookup:
+
+```bash
+findmnt --kernel --nocanonicalize --mountpoint /mnt/extreme-ssd \
+    -o TARGET,SOURCE,FSTYPE
+systemctl show 'mnt-extreme\x2dssd.mount' -p LoadState -p ActiveState
+systemctl show 'mnt-extreme\x2dssd.automount' -p ActiveState -p SubState
+systemctl show wst.service -p ActiveState -p MainPID -p UnitFileState
 ```
 
 ### Update or roll back the application
@@ -502,14 +693,25 @@ sudo systemctl cat wst.service
 ```
 
 1. Start the unit with the scratch database still missing. Confirm the
-   journal reports the expected path and startup refusal, the HTTP server
-   never comes up, and the scratch database and its sidecars remain absent.
-   Stop the unit to clear pending retries. Repeat with a zero-byte scratch
-   database created by `sudo -u wst -- touch "$wst_accept/catalog.sqlite3"`.
+   journal reports the expected path and recommends `wst-init-db` on each of
+   the three startup attempts. Wait for the journal entry
+   `Start request repeated too quickly` to confirm the retry limit. On Steve,
+   systemd 249 reported `Result=exit-code` with that entry, `MainPID=0`,
+   `NRestarts=3`, and `ActiveState=failed`. Use the attempt count and journal
+   entry to verify the limit regardless of the `Result` value. Confirm the
+   unit is disabled, that port 8000 has no listener, and that both database
+   paths and their SQLite sidecars remain absent. The architect accepted
+   this evidence for F2b checkpoint 5.
+
+   Stop the unit before changing the scratch fixture. To test refusal of an
+   uninitialized database, create a zero-byte scratch database with
+   `sudo -u wst -- touch "$wst_accept/catalog.sqlite3"`.
    Confirm refusal and unchanged contents, then stop the unit and move the
    file to `"$wst_accept/incompatible.sqlite3"`.
 2. Run `sudo -u wst -- /opt/wst/venv/bin/wst-init-db "$wst_accept/catalog.sqlite3"`.
-   Reset the service failure state and start it. Confirm `/openapi.json`
+   If `systemctl is-failed --quiet wst.service` succeeds, reset the failure
+   state before starting. A unit that has never started or was stopped and
+   unloaded may have no state to reset. Confirm `/openapi.json`
    reports the installed release, `systemctl status` shows one WST process,
    and `ps -o pid,user,group,args -p "$(systemctl show -p MainPID --value wst.service)"`
    shows user and group `wst`. Inspect that process's `Groups:` line in
@@ -534,18 +736,22 @@ sudo systemctl cat wst.service
    `mnt-extreme\x2dssd.mount` via systemd while WST is running. Verify WST
    stops as part of the mount stop and the journal records graceful
    shutdown. Safely disconnect the unmounted SSD. A service start with
-   the SSD absent must fail without bringing up HTTP. During an approved
-   reboot window, enable the service temporarily and reboot with the SSD
-   absent to verify the boot path using the persistent disposable override.
+   the SSD absent must fail without bringing up HTTP. Follow the on-demand
+   SSD verification above to check the boot path with WST disabled.
    Confirm the host boots and WST stays down. Reattach the SSD
    and follow the recovery commands above. Verify the scratch catalog
    persists. Use the automated fault-injection cases for loss during
    Discovery and before Database Update. Avoid pulling an active writable volume.
-5. Stop and disable `wst.service`. Remove only the two acceptance files
-   `/etc/wst/f2b.conf` and
-   `/etc/systemd/system/wst.service.d/90-f2b.conf`, then run
-   `sudo systemctl daemon-reload` and
-   `sudo systemctl reset-failed wst.service`. After verifying the recorded
-   scratch path and its contents, remove its disposable databases and
-   directory. Confirm `/var/lib/wst/wst.sqlite3` is still absent. Leave the
-   service stopped and disabled for Assignment G.
+5. After physical acceptance, verify the two acceptance files point to
+   the recorded scratch database, then stop WST gracefully. Confirm no
+   WST process or port 8000 listener remains and the unit is disabled.
+   Remove only `/etc/wst/f2b.conf` and
+   `/etc/systemd/system/wst.service.d/90-f2b.conf`. In the recorded scratch
+   directory, remove only the known disposable database files and their
+   SQLite sidecars by name. Use `rmdir` for the empty directory. If any
+   unexpected entry is present, stop and inspect it before removing files.
+   Run `sudo systemctl daemon-reload` and verify the permanent unit and
+   environment file, the inactive and disabled service, and the absence
+   of the production database and its SQLite sidecars. Leave the Python
+   installation, WST account, SSD automount, and safe-removal launcher in
+   place.

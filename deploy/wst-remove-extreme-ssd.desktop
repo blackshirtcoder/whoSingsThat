@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Safely Remove Extreme SSD
+Comment=Stop WST and prepare the Extreme SSD for disconnection
+Exec=/usr/local/libexec/wst-remove-extreme-ssd
+Icon=media-eject
+Terminal=false
+Categories=System;

@@ -9236,8 +9236,8 @@ and write access to the SQLite directory. Bind `0.0.0.0:8000` and advertise
 `http://steve.local:8000/` on the existing LAN.
 
 F1 delivered the permanent SSD mount and NAS synchronization. The architect
-accepted F2a. Assignment F remains open pending F2b physical installation
-and acceptance on Steve using a disposable database. Assignment G retains
+accepted F2a and closed F2b after physical acceptance and guarded cleanup
+on Steve using a disposable database. Assignment F is closed. Assignment G retains
 ownership of production database initialization and catalog population.
 Preserve production configuration, database and music on updates. See the
 [maintainer guide](docs/development.md#production-service-on-steve).
@@ -11231,7 +11231,7 @@ and **13 browser regression suites** using Firefox 155.0 and Playwright
 synchronization utility, based on `6d293f4`, the permanent SSD mount, the
 physical synchronization results and the terminal presentation enhancement.
 Zero approved requirements or defects remain outstanding for F1.
-Assignment F remains open. See the F2a record below.
+See the F2a and F2b records below for the remainder of Assignment F.
 
 The Synology CIFS share remains authoritative. The architect and owner
 approved the external 2 TB exFAT SSD for production music. It already
@@ -11397,9 +11397,164 @@ inspection was read-only.
 
 ### Assignment F2a closeout
 
-Assignment F remains open pending F2b physical installation and acceptance
-on Steve. Live systemd operation, effective service-account permissions,
-LAN connectivity, SSD absence and recovery, and operation with a
-disposable database remain subject to F2b verification.
+At F2a closeout, live systemd operation, effective service-account
+permissions, LAN connectivity, SSD absence and recovery, and operation
+with a disposable database remained for F2b verification.
 
 The production database remains uninitialized. Assignment G has not begun.
+
+## Assignment F2b — Physical installation and acceptance on Steve
+
+**Accepted and closed.** F2b began from the clean `869258c` baseline. The owner installed the
+standalone CPython 3.14.10 runtime, offline WST 0.3.0 package, environment
+file, and systemd unit. All application checks use the disposable
+`/var/lib/wst/f2b.ywBTsL/catalog.sqlite3` database.
+
+### Accepted startup and catalog verification
+
+At checkpoint 5, three application startup attempts refused the missing
+disposable database. The journal identified the scratch path, recommended
+`wst-init-db`, and reported `Start request repeated too quickly` after
+approximately 19 seconds. Steve's systemd 249 reported `Result=exit-code`,
+`ActiveState=failed`, `MainPID=0`, and `NRestarts=3`. The owner confirmed
+port 8000 was free and both database paths and their SQLite sidecars were
+absent. The architect accepted the bounded restart evidence.
+
+At checkpoint 6, the owner initialized the disposable database at Alembic
+revision `0001_wst_production_baseline`. OpenAPI reported version 0.3.0,
+and the service listened on `0.0.0.0:8000` as `wst:wst` with group IDs
+997 and 998. The live environment pointed to the disposable database,
+and the service mount namespace presented the music root as read-only.
+The owner reached `http://steve.local:8000/` from Steve and a Google
+Pixel 6 Pro with the phone's VPN disabled. The architect accepted checkpoint 6.
+
+At checkpoint 7, Rebuild Catalog inspected 5,183 physical files and added
+5,183 songs with zero Catalog Problems in 77.72 seconds. Reconcile Catalog
+examined 5,183 files in 51.26 seconds. All 5,183 songs were unchanged, with
+zero updates, relocations, additions, or Catalog Problems. Preview of
+Die Ärzte's “Drei Tage Bart” verified playback, pause, position scrubbing,
+stop, and restart.
+
+Journald recorded `Application shutdown complete` and `Deactivated
+successfully`, and port 8000 was released. WST restarted from PID 219842
+to PID 220553 using the same disposable database. All 5,183 songs persisted
+with zero Catalog Problems, and the same song played. The architect
+accepted checkpoint 7. The production database and SQLite sidecars remain
+absent, the service remains disabled at boot, and Assignment G has not begun.
+
+### Accepted SSD absence and recovery
+
+At checkpoint 8, stopping the SSD mount stopped WST gracefully before
+exFAT was cleanly unmounted. With the SSD disconnected, systemd rejected
+WST startup on the mount dependency. No WST process or port 8000 listener
+remained. Reconnecting and explicitly mounting the SSD restored WST on
+the same disposable database. Reconciliation confirmed 5,183 songs and
+zero Catalog Problems, and the owner previewed Die Ärzte's “Claudia Teil 3”.
+The architect accepted checkpoint 8. The production database and sidecars
+remain absent and WST remains disabled at boot.
+
+### On-demand SSD mounting refinement
+
+The owner and architect approved evaluating systemd automount for the
+shared photography and WST volume. The proposed fstab entry adds
+`x-systemd.automount` to the existing UUID entry. It retains the mount
+point, exFAT type, ownership, access masks, security options, `nofail`,
+and 10-second device timeout. There is no idle unmount policy.
+
+Steve's systemd 249 fstab generator produced the expected mount,
+automount, boot wants link for the automount, and UUID device timeout from
+an isolated candidate fstab. Static verification of the generated units
+with the installed WST service passed. WST still depends on the actual
+mount and the UUID device, and its volume guard compares filesystem
+identity independently. The F1 sync utility already requires an exFAT
+destination with the matching UUID device before running rsync. The 36
+existing sync tests, two disposable probes for autofs placeholder and
+overmounted exFAT cases, and 10 volume-guard tests passed. The application,
+service unit, and sync utility required no changes.
+
+The [maintainer guide](docs/development.md#on-demand-ssd-mounting-on-steve)
+contains the owner-executed fstab change, verification, safe disconnection
+and reconnection, and rollback procedures. The following record covers the host change and physical
+automount acceptance with the disposable database.
+
+### Accepted on-demand mount verification
+
+The owner added only `x-systemd.automount` to Steve's SSD fstab entry and
+retained `/etc/fstab.wst-f2b.4QXmu7` as a backup. Verification passed with
+no errors or warnings. With the trigger waiting, the initial mount table
+contained only autofs and `TimeoutIdleUSec` was zero. Ordinary access in
+Caja mounted exFAT UUID `14FC-C1C5` without sudo or perceptible delay.
+
+Checkpoint 10 confirmed host read/write access, the existing security
+flags, and both music directories at `0750 chubbard:wst-music`. WST kept
+its read-only exFAT view with the same ownership and security options and
+used the disposable database. The owner previewed Die Ärzte's “2000
+Mädchen”. The normal sync preview returned zero after 2.149 seconds.
+It covered three selected directories, 5,781 entries and 45,974,023,625
+bytes, with zero creations, deletions or transfers. The architect accepted
+checkpoint 10.
+
+At checkpoint 11, WST stopped gracefully, exFAT was cleanly unmounted,
+and the automount trigger stayed active. With the SSD absent, the mount
+dependency refused WST startup and sync preview exited 1 with
+`[Errno 19] No such device: 'extreme-ssd'`. After reconnection, ordinary
+access in Caja mounted the SSD again. WST retained its read-only mount,
+all 5,183 songs and zero Catalog Problems. The owner previewed
+Die Ärzte's “Grau”. The architect accepted checkpoint 11.
+
+### Safe-removal launcher preparation
+
+The owner approved a separate MATE launcher for shared photography and
+WST use. The launcher uses Zenity, authenticated Polkit elevation,
+a temporary mask of the real mount unit, and a clean unmount. It verifies
+the physical USB device and UUID link are absent before rearming. The
+application and service unit were left as installed. All 18 controlled
+launcher cases passed, including failed WST shutdown, a busy filesystem,
+an unexpected mount, cancellation, and early rearm refusal. Desktop file
+validation and a systemd runtime mask and unmask round trip against a
+scratch root passed. Read-only checks on Steve identified the connected
+USB device and active exFAT mount and confirmed the MATE authentication
+agent is running.
+
+### Accepted safe-removal launcher verification on Steve
+
+The owner installed the root-owned helper at
+`/usr/local/libexec/wst-remove-extreme-ssd` and installed the MATE desktop
+launcher successfully. Normal graphical authentication worked. Cancelling
+preserved WST and SSD access. With the drive busy, the launcher stopped
+WST, suspended automatic mounting, and refused to report that the drive
+was safe to disconnect. Releasing the busy filesystem allowed a clean
+unmount.
+
+Rearming while the SSD was still connected was refused. Physical
+disconnection followed by rearming succeeded. After reconnection, ordinary
+Caja access mounted the SSD and WST restarted with the disposable
+database. All 5,183 catalog songs persisted with zero Catalog Problems.
+The owner and architect approved the graphical dialogs and accepted the
+utility without further changes.
+
+### F2b and Assignment F closeout
+
+**Accepted and closed.** The owner and architect accepted installation on
+Steve and physical verification of the disposable catalog, media playback,
+service startup and shutdown, restart and persistence, SSD absence and
+recovery, on-demand mounting, and the graphical safe-removal launcher.
+Assignment F has zero outstanding approved requirements or defects.
+
+The full application regression baseline remains the F2a run of 1,330
+Python tests, 145 JavaScript cases, and 13 Firefox 155.0 regression suites
+using Playwright 1.56.0. Subsequent checks were targeted coverage for
+automount compatibility and the 18 controlled safe-removal utility cases,
+along with the separately recorded F2b physical acceptance on Steve.
+
+The architect accepted the final guarded cleanup. WST shut down gracefully.
+The owner removed the disposable database and its acceptance directory,
+the temporary service drop-in, and the temporary environment file. The
+permanent installation, service configuration, helper, and desktop launcher
+matched their repository counterparts. The standalone Python runtime
+remains installed with WST 0.3.0, and the permanent SSD automount is active.
+Systemd reported WST loaded, inactive, and disabled with `MainPID=0` and
+`/etc/wst/wst.conf` as its sole environment file.
+
+The production database and SQLite sidecars remain absent. Assignment G
+is next and has not begun.
