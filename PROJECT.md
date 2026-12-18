@@ -11556,5 +11556,49 @@ remains installed with WST 0.3.0, and the permanent SSD automount is active.
 Systemd reported WST loaded, inactive, and disabled with `MainPID=0` and
 `/etc/wst/wst.conf` as its sole environment file.
 
-The production database and SQLite sidecars remain absent. Assignment G
-is next and has not begun.
+At Assignment F handoff, the production database and SQLite sidecars
+were absent and Assignment G had not begun.
+
+## Assignment G1 — Production database and catalog initialization
+
+**Accepted and closed.** The owner and architect accepted G1 with zero
+outstanding approved requirements. Work began from the clean `dd10c74`
+baseline.
+
+The owner ran the installed `/opt/wst/venv/bin/wst-init-db` as the `wst`
+service account to create `/var/lib/wst/wst.sqlite3`. The file was
+`0600 wst:wst` at revision `0001_wst_production_baseline`. The initial
+integrity and foreign-key checks passed, with zero songs, Catalog
+Problems, playlists, and completed games.
+
+The installed service started against the production database. OpenAPI
+reported WST 0.3.0. PID 226171 ran as `wst:wst`, its environment used the
+production database, and its mount namespace presented the music volume
+as read-only. Only the permanent environment file was in use. The
+service remained active and disabled at boot.
+
+The owner ran Rebuild Catalog in Administration. It inspected 5,183
+physical files and added 5,183 new songs with zero Catalog Problems in
+56.27 seconds. The owner successfully previewed ABBA's “Angel Eyes” and
+confirmed the Playlists and Game History workspaces were empty.
+
+The final read-only production database check confirmed revision
+`0001_wst_production_baseline`, 5,183 tracks, zero Catalog Problems,
+zero playlists, and zero completed games. SQLite integrity and
+foreign-key checks passed. Playback and scoring matched factory defaults,
+and no SQLite sidecars were present. WST was left running and disabled
+at boot.
+
+### Approved G2 inputs and naming
+
+The source is the original Android WST collection on Google Drive.
+Developmental server-based WST databases are outside the source scope.
+The architect obtained a complete recursive inventory without downloading
+the audio and saved it at
+`/home/chubbard/Downloads/wst-carol-jamie-inventory.json`. The inventory
+contains 961 MP3 entries, zero duplicate relative paths, and zero directory
+listing errors. All filenames contain the `Artist - Title` separator.
+The inventory preserves original relative paths and file sizes.
+
+The owner selected **WST Carol and Jamie** as the production playlist name.
+G2 has not begun.
