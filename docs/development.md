@@ -161,3 +161,96 @@ explicitly initialize or copy a compatible scratch database and launch a
 server on loopback with isolated music fixtures. Keep fixtures and screenshots in the disposable output directory.
 A browser assertion that audio played does not verify that a physical speaker
 was audible.
+
+## Synchronize production music from the NAS
+
+Use [music-sync.example.json](../tools/music-sync.example.json) as a template
+for a private UTF-8 JSON file outside the checkout. The standalone
+[sync_music.py](../tools/sync_music.py) runs on Linux with system Python
+3.10 or newer and `rsync` on `PATH`. It works as `chubbard` through a
+symbolic link in the home directory.
+
+```bash
+ln -s /absolute/path/to/whoSingsThat/tools/sync_music.py "$HOME/sync-music"
+"$HOME/sync-music" "$HOME/music-sync.json"
+"$HOME/sync-music" "$HOME/music-sync.json" --apply
+```
+
+Run the preview first and review the itemized copies and deletions before
+using `--apply`. The NAS is authoritative. Each selected folder is mirrored
+at its corresponding relative path. Remove a selection from the JSON to
+stop managing that folder. Its existing copy stays on the SSD unless a
+subsequent selection covers it as a descendant.
+
+| JSON key | Value |
+| --- | --- |
+| `source_mount` | Absolute CIFS mount point, such as `/mnt/synology01`. |
+| `source_mount_source` | Exact Linux CIFS source identity, such as `//synology01/syn01`. |
+| `source_root` | Absolute NAS music directory on that share. |
+| `destination_mount` | Absolute mount point for the kernel exFAT filesystem. |
+| `destination_uuid` | exFAT filesystem UUID, such as `14FC-C1C5`. |
+| `destination_root` | Dedicated directory directly below the SSD mount, such as `/mnt/extreme-ssd/WST Music`. |
+| `folders` | Nonempty list of selected directory paths relative to the music roots. Use slash separators. Spaces and Unicode are supported. |
+
+The utility displays live rsync progress and itemized changes under
+`PREVIEW` or `APPLY` headings, followed by compact per-folder summaries.
+A successful run ends with grand totals and elapsed time. In preview,
+transfer and deletion counts describe proposed changes. ANSI colors are
+enabled on terminals and omitted for redirected streams or when
+`NO_COLOR` is set.
+
+Use normalized absolute paths. Symlink path components, missing source
+selections, nested mounts, overlapping selections and case-conflicting
+selection names abort the run. Use names that exFAT can represent inside
+each selected tree, including unique names under case-insensitive
+comparison. Review case-only renames on Steve before relying on them.
+The utility verifies active Linux mount identities and resolves the UUID
+through `/dev/disk/by-uuid`. It processes only the selected directories
+using pinned directory descriptors.
+
+Rsync matches files by relative pathname and uses its standard size and
+modification-time comparison at whole-second precision. An edit that
+preserves both size and comparison timestamp may be skipped. The utility
+preserves source modification times and uses rsync's default timestamp
+window. Physical acceptance on Steve produced clean repeat previews with
+CIFS and exFAT, so the default window remains in use. Rsync skips symlinks
+and special files. See the [rsync manual](https://download.samba.org/pub/rsync/rsync.1).
+Unix ownership and permission metadata are omitted. A nonzero status
+means the run failed. Successfully transferred files can already be present
+after a failure. Restore access or fix the reported error, then preview
+and retry. Rsync suppresses its deletion pass on detected source I/O errors.
+
+### Installed permanent mount on Steve
+
+The SSD is mounted at `/mnt/extreme-ssd` with the kernel exFAT driver.
+The installed fstab entry uses the `wst-music` system group (GID 998):
+
+```fstab
+UUID=14FC-C1C5 /mnt/extreme-ssd exfat rw,nofail,x-systemd.device-timeout=10s,uid=1000,gid=998,fmask=0137,dmask=0027,iocharset=utf8,nosuid,nodev,noexec 0 0
+```
+
+The mount gives `chubbard` (UID 1000)
+read/write access, `wst-music` read access and directory traversal, and
+other unprivileged accounts no access (files 0640, directories 0750).
+exFAT applies this ownership and these masks across the whole filesystem.
+`/mnt/extreme-ssd/WST Music` is the dedicated synchronization directory.
+Group members can also read unrelated SSD contents. The future `wst`
+service account will join `wst-music` during F2 and stay outside
+`chubbard`'s personal group. Keep the production database on internal storage.
+The systemd `nofail` option allows boot when the SSD is absent. The sync
+utility still requires both configured mounts to be present and verified.
+See the [Linux exFAT mount options](https://www.kernel.org/doc/html/latest/filesystems/exfat.html)
+and [Ubuntu 22.04 systemd mount documentation](https://manpages.ubuntu.com/manpages/jammy/man5/systemd.mount.5.html).
+
+On Steve, the owner runs `~/sync-music ~/music-sync.json` for a preview.
+The link points to the repository utility. The private configuration
+selects folders under `/mnt/synology01/audio/Music` and mirrors them into
+`/mnt/extreme-ssd/WST Music`. See the [F1 physical acceptance record](../PROJECT.md#physical-acceptance-on-steve).
+
+Run the targeted verification from the checkout:
+
+```bash
+.venv/bin/python -m pytest -q tests/test_sync_music.py
+.venv/bin/ruff check tools/sync_music.py tests/test_sync_music.py
+git diff --check
+```

@@ -11224,4 +11224,115 @@ and **13 browser regression suites** using Firefox 155.0 and Playwright
 | Sound assets | v2 |
 | Alembic head | `0001_wst_production_baseline` |
 
-Assignment F is next and has yet to begin.
+## Assignment F1 — Production music storage and synchronization
+
+**Accepted and closed.** The owner and architect accepted the final F1a
+synchronization utility, based on `6d293f4`, the permanent SSD mount, the
+physical synchronization results and the terminal presentation enhancement.
+Zero approved requirements or defects remain outstanding for F1.
+Assignment F remains open. F2 is next and has yet to begin.
+
+The Synology CIFS share remains authoritative. The architect and owner
+approved the external 2 TB exFAT SSD for production music. It already
+contains approximately 411 GB of unrelated data. The initial synchronization covered the three selections recorded below.
+The dedicated destination is `/mnt/extreme-ssd/WST Music` on UUID
+`14FC-C1C5`. The production database stays on internal storage.
+
+`tools/sync_music.py` uses system Python and one-way rsync. The executable
+defaults to itemized preview and requires `--apply` to write. The utility
+validates all selected paths and both active mounts before writing. It
+pins directory descriptors, checks mount identity around each transfer and
+limits rsync deletions to the corresponding selected destination tree.
+Removed configuration entries leave their copies in place. Before physical
+acceptance, the architect and owner approved rsync's standard pathname,
+size and mtime comparison. Source modification times are preserved at the
+destination's available precision. The owner accepts that edits with the
+same size and comparison timestamp may be skipped. A failed run can leave completed transfers in place and can be retried.
+The operating instructions, configuration fields and installed mount entry are
+in [the maintainer guide](docs/development.md#synchronize-production-music-from-the-nas).
+
+Verification used disposable trees, real rsync 3.2.8 and controlled mount
+identity fixtures. The 30 targeted cases passed. They cover first and
+repeat applies, clean repeat previews, unchanged files, size changes
+with matching mtimes, same-size edits with changed mtimes, the accepted
+same-size/same-mtime limitation, preserved mtimes, add/rename/delete,
+spaces and accents, both
+missing or incorrect mount identities and missing or wrong UUID, missing
+source selections, removed entries, symlink escapes, traversal, overlapping
+paths, preview without destination writes, mount changes, a failed rsync
+and subsequent retry, and unrelated-content preservation. A real source
+read error produced rsync status 23 and suppressed deletion. A separate
+CLI launch through a symlink used system Python 3.10 and rejected ordinary
+directories in place of mounts.
+
+Ruff and `git diff --check` passed during implementation verification.
+The development database and both retained backups matched their starting
+SHA-256 hashes.
+
+### Physical acceptance on Steve
+
+The owner created the `wst-music` system group with GID 998 and backed up
+`/etc/fstab` before modifying it. The installed entry is:
+
+```fstab
+UUID=14FC-C1C5 /mnt/extreme-ssd exfat rw,nofail,x-systemd.device-timeout=10s,uid=1000,gid=998,fmask=0137,dmask=0027,iocharset=utf8,nosuid,nodev,noexec 0 0
+```
+
+`findmnt` verification passed without errors or warnings. The SSD was
+successfully remounted at `/mnt/extreme-ssd`. The mounted root and
+`WST Music` directory were both verified as `chubbard:wst-music` with mode
+`0750`. The ownership and permission masks apply across the exFAT volume.
+
+The owner’s configuration resides at `~/music-sync.json`.
+`~/sync-music` is a symbolic link to the repository utility. The NAS
+source root is `/mnt/synology01/audio/Music` and the SSD destination root
+is `/mnt/extreme-ssd/WST Music`. The selected directories are:
+
+- `BigBand & Jazz (mine)`
+- `Ragtime`
+- `Rock`
+
+| Operation | Result | Elapsed |
+| --- | --- | --- |
+| Ragtime trial | 83 files, 649,216,330 bytes | 7.378 s |
+| Ragtime repeat preview | Zero changes | 0.147 s |
+| Remaining full synchronization | 5,102 files, 45,324,807,295 bytes | 7 min 52.855 s |
+| Total synchronized | 5,185 regular files, 45,974,023,625 bytes | |
+| Independent destination count | 5,183 MP3 files | |
+| Final full preview | Exit status 0. Zero creations, deletions, transfers or transferred bytes across all three selections | 2.013 s |
+
+The owner-approved pathname, size and modification-time comparison worked
+on the actual CIFS and exFAT filesystems. The clean repeat previews support
+keeping rsync’s default timestamp comparison window. Case-only renames
+were outside the physical acceptance scope.
+
+### Presentation enhancement
+
+The utility displays distinct `PREVIEW` and `APPLY` headings, compact
+per-directory summaries and grand totals with elapsed time. Counts and
+byte values use comma separators. Terminal colors distinguish statistics,
+numeric values, informational messages, successful completion, deletions
+and errors. Redirected streams and runs with `NO_COLOR` omit ANSI color.
+Live rsync progress, itemized changes, diagnostics and failure exit
+statuses are retained. A failed run does not print grand totals or a
+completion message.
+
+The 30 existing synchronization cases and six presentation cases passed
+using disposable fixtures. The new cases check column alignment, units,
+terminal and redirected color behavior, `NO_COLOR`, aggregate counts
+and bytes, and progress delivery before rsync finishes. The existing
+failure cases also verify visible diagnostics and the absence of success
+output. Ruff lint, the targeted format check and `git diff --check` passed.
+
+### Final presentation acceptance on Steve
+
+The owner completed visual and functional verification on Steve using the
+actual NAS and SSD collection. The final formatted preview reported three
+selected directories, 5,781 entries including files and directories, a
+total file size of 45,974,023,625 bytes, and zero creations, deletions or
+transfers. The preview took 1.885 seconds. The verified collection contains
+5,185 regular files, of which 5,183 are MP3 files.
+
+The owner and architect approved the ANSI color scheme, compact column
+alignment, directory summaries, grand totals and elapsed time presentation
+without further changes.

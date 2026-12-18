@@ -1,0 +1,12 @@
+{
+  "source_mount": "/mnt/synology01",
+  "source_mount_source": "//synology01/syn01",
+  "source_root": "/mnt/synology01/REPLACE WITH NAS MUSIC ROOT",
+  "destination_mount": "/mnt/extreme-ssd",
+  "destination_uuid": "14FC-C1C5",
+  "destination_root": "/mnt/extreme-ssd/WST Music",
+  "folders": [
+    "REPLACE WITH SELECTED FOLDER",
+    "REPLACE WITH PARENT/REPLACE WITH SELECTED SUBFOLDER"
+  ]
+}
