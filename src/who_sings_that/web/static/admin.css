@@ -861,6 +861,13 @@ body:has(#problems-workspace:not([hidden])) > main,
   word-break: normal;
   vertical-align: middle;
 }
+/* Keep these columns at their unwrapped content width in the auto table layout. */
+#portable-definitions tr > :is(.number, :nth-child(3)),
+#portable-candidates .number {
+  width: 1%;
+  white-space: nowrap;
+}
+#portable-definitions .two-line > span { display: block; }
 .portable-dialog .panel-title { margin: .65rem 0 .35rem; }
 .portable-dialog input[type="radio"] { width: auto; }
 .portable-dialog fieldset { margin: .65rem 0; padding: .65rem; }

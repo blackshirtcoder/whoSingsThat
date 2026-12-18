@@ -1,4 +1,4 @@
-import { naturalSongOrder } from "./admin-song-query.js?v=46";
+import { naturalSongOrder } from "./admin-song-query.js?v=49";
 
 export function sortPlaylists(entries, field = "name", direction = 1) {
   return [...entries].sort((a, b) => {

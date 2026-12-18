@@ -2,6 +2,7 @@
 
 import json
 import socket
+from argparse import ArgumentParser
 from pathlib import Path
 from subprocess import run
 from tempfile import TemporaryDirectory
@@ -12,6 +13,17 @@ from run_live_lifecycle import APP_PYTHON, ROOT, server
 
 REVIEW = "**/api/admin/playlists/import-review"
 COMMIT = "**/api/admin/playlists/import"
+
+
+def assert_numeric_columns(table, headings):
+    for name in headings:
+        header = table.get_by_role("columnheader", name=name, exact=True)
+        expect(header).to_have_css("text-align", "right")
+        column = header.evaluate("(element) => element.cellIndex + 1")
+        cells = table.locator(f"tbody td:nth-child({column})")
+        assert cells.count() > 0
+        for value in cells.all():
+            expect(value).to_have_css("text-align", "right")
 
 
 def exercise(page: Page, url: str, fixture: Path) -> None:
@@ -126,6 +138,12 @@ def exercise(page: Page, url: str, fixture: Path) -> None:
     held_review[0].continue_()
     expect(review).to_be_visible()
     expect(review).to_contain_text("2 automatically matched direct memberships")
+    definitions = review.locator("#portable-definitions")
+    assert_numeric_columns(definitions, [
+        "Direct song references",
+        "Direct songs after import",
+        "Direct children after import",
+    ])
     expect(confirm).not_to_have_class("danger")
     held_commit = []
     page.route(COMMIT, lambda route: held_commit.append(route), times=1)
@@ -178,6 +196,8 @@ def exercise(page: Page, url: str, fixture: Path) -> None:
     expect(matches).to_contain_text("Song 1 of 2")
     expect(matches).to_contain_text("Take 10/Nova - Echo.mp3")
     expect(matches).to_contain_text("bytes")
+    assert_numeric_columns(matches.locator("#portable-candidates"), ["Length", "File Size"])
+    assert_compact_columns(matches.locator("#portable-candidates"), [4, 5])
     expect(page.locator("#portable-preview")).to_be_disabled()
     candidate = matches.get_by_role("radio", name="Take 2/Nova - Echo.mp3")
     candidate.check()
@@ -257,18 +277,22 @@ def exercise(page: Page, url: str, fixture: Path) -> None:
     expect(review).to_contain_text("1 playlist created under a new name")
     assert page.viewport_size is not None
     viewport = page.viewport_size
-    for width in (1024, 1280, 1440):
+    for width in (900, 1024, 1280, 1440):
         page.set_viewport_size({**viewport, "width": width})
         split_words = review.locator("#portable-definitions thead th").evaluate_all(
-            r"""(headings) => headings.flatMap(({firstChild}) => {
+            r"""(headings) => headings.flatMap((heading) => {
                 const range = document.createRange();
-                return Array.from(firstChild.textContent.matchAll(/\S+/g))
-                    .filter(({0: word, index}) => {
-                        range.setStart(firstChild, index);
-                        range.setEnd(firstChild, index + word.length);
-                        return range.getClientRects().length > 1;
-                    })
-                    .map(([word]) => word);
+                const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT);
+                const broken = [];
+                while (walker.nextNode()) {
+                    const text = walker.currentNode;
+                    for (const {0: word, index} of text.data.matchAll(/\S+/g)) {
+                        range.setStart(text, index);
+                        range.setEnd(text, index + word.length);
+                        if (range.getClientRects().length > 1) broken.push(word);
+                    }
+                }
+                return broken;
             })"""
         )
         assert not split_words, (width, split_words)
@@ -329,7 +353,156 @@ def exercise(page: Page, url: str, fixture: Path) -> None:
     assert not errors, errors
 
 
+def assert_compact_columns(table, columns):
+    widths = table.evaluate(
+        """(container, columns) => {
+          const table = container.querySelector("table");
+          return columns.map(column => {
+            const cells = Array.from(table.rows, row => row.cells[column]);
+            const required = Math.max(...cells.map(cell => {
+              const style = getComputedStyle(cell);
+              const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+              const range = document.createRange();
+              const widths = [];
+              while (walker.nextNode()) {
+                range.selectNodeContents(walker.currentNode);
+                const rects = Array.from(range.getClientRects());
+                if (rects.length !== 1) throw Error("Unexpected wrapping: " + cell.textContent);
+                widths.push(rects[0].width);
+              }
+              return Math.max(...widths) + parseFloat(style.paddingLeft)
+                + parseFloat(style.paddingRight);
+            }));
+            return [cells[0].getBoundingClientRect().width, required];
+          });
+        }""",
+        columns,
+    )
+    for actual, content in widths:
+        assert abs(actual - content) <= 2, (actual, content)
+    available, used = table.evaluate("(element) => [element.clientWidth, element.scrollWidth]")
+    assert used <= available + 1, (available, used, widths)
+
+
+def exercise_column_sizing(page: Page, url: str, fixture: Path, screenshots: Path | None):
+    long_name = "Road Trip Favorites From the Original Collection — Expanded Edition"
+    destination = "Road Trip Favorites for Weekend Drives and Summer Get-Togethers"
+    path = "Archive/2026/RemasteredConcertRecordingsFromTheOriginalTour/Nova - Echo.mp3"
+
+    def stress_review(route):
+        response = route.fetch()
+        review = response.json()
+        template = review["playlists"][0]
+        review["playlists"] = []
+        for index, action in enumerate(("new", "keep", "replace", "rename")):
+            entry = dict(
+                template,
+                name=f"{long_name} {index + 1}",
+                destination=f"{destination} {index + 1}",
+                action=action,
+                songs=123_456_789,
+                final_songs=123_456_780,
+                final_children=1_234_567,
+            )
+            review["playlists"].append(entry)
+        review["ambiguous"][0]["candidates"][0].update(
+            relative_path=path, duration_seconds=74_074_080, file_size_bytes=123_456_789_012
+        )
+        route.fulfill(response=response, json=review)
+
+    page.goto(f"{url}admin")
+    page.route(REVIEW, stress_review, times=1)
+    page.locator("#portable-file").set_input_files(fixture / "ambiguous.json")
+    review = page.get_by_role("dialog", name="Review Playlist Import")
+    definitions = review.locator("#portable-definitions")
+    expect(definitions).to_contain_text(long_name)
+    expect(definitions).to_contain_text(destination)
+    expect(definitions).to_contain_text("123,456,789")
+    rename = definitions.get_by_role("cell", name="Import Under New Name")
+    expect(rename.locator("span")).to_have_text("Import Under")
+    expect(rename.locator("span")).to_have_css("display", "block")
+    for first, second in (
+        ("Direct song", "references"),
+        ("Direct songs", "after import"),
+        ("Direct children", "after import"),
+    ):
+        heading = definitions.get_by_role("columnheader", name=f"{first} {second}")
+        expect(heading.locator("span")).to_have_text(first)
+        expect(heading.locator("span")).to_have_css("display", "block")
+        expect(heading).to_have_css("white-space", "nowrap")
+
+    matches = page.locator("#portable-match-dialog")
+    candidates = matches.locator("#portable-candidates")
+    for width in (900, 1024, 1280, 1440):
+        page.set_viewport_size({"width": width, "height": 1550})
+        assert_compact_columns(definitions, [2, 3, 4, 5])
+        split_words = definitions.locator(
+            "tbody tr > :nth-child(-n+2)"
+        ).evaluate_all(
+            r"""cells => cells.flatMap(({firstChild}) => {
+              const range = document.createRange();
+              return Array.from(firstChild.textContent.matchAll(/\p{L}+/gu))
+                .filter(({0: word, index}) => {
+                  range.setStart(firstChild, index);
+                  range.setEnd(firstChild, index + word.length);
+                  return range.getClientRects().length > 1;
+                })
+                .map(([word]) => word);
+            })"""
+        )
+        assert not split_words, (width, split_words)
+        if screenshots and width in (900, 1440):
+            review.screenshot(path=screenshots / f"playlist-definitions-stress-{width}.png")
+        page.locator("#portable-ambiguous").click()
+        expect(candidates).to_contain_text(path)
+        expect(candidates).to_contain_text("1234568:00")
+        expect(candidates).to_contain_text("123,456,789,012 bytes")
+        assert_compact_columns(candidates, [4, 5])
+        page.keyboard.press("Escape")
+        expect(matches).to_be_hidden()
+
+
+def exercise_owner_layout(page: Page, url: str, fixture: Path, screenshots: Path | None):
+    name = "WST Carol and Jamie"
+
+    def owner_review(route):
+        # Reproduce the accepted review counts without loading the owner's JSON.
+        response = route.fetch()
+        review = response.json()
+        review["playlists"] = [dict(
+            review["playlists"][0],
+            name=name, destination=name, action="new",
+            songs=961, final_songs=961, final_children=0,
+        )]
+        review["playlist_counts"]["new"] = 1
+        review["song_counts"]["automatic"] = 961
+        route.fulfill(response=response, json=review)
+
+    page.goto(f"{url}admin")
+    page.route(REVIEW, owner_review, times=1)
+    page.locator("#portable-file").set_input_files({
+        "name": "wst-carol-and-jamie-layout-fixture.json",
+        "mimeType": "application/json",
+        "buffer": (fixture / "clean.json").read_bytes(),
+    })
+    review = page.get_by_role("dialog", name="Review Playlist Import")
+    definitions = review.locator("#portable-definitions")
+    row = definitions.locator("tbody tr")
+    expect(row.get_by_role("rowheader")).to_have_text(name)
+    expect(row.get_by_role("cell")).to_have_text([name, "Create", "961", "961", "0"])
+    for width in (900, 1440):
+        page.set_viewport_size({"width": width, "height": 900})
+        assert_compact_columns(definitions, [2, 3, 4, 5])
+        if screenshots:
+            review.screenshot(path=screenshots / f"playlist-definitions-carol-jamie-{width}.png")
+
+
 def main() -> None:
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("--screenshots", type=Path)
+    screenshots = parser.parse_args().screenshots
+    if screenshots:
+        screenshots.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="wst-portable-firefox-") as directory:
         root = Path(directory)
         run(
@@ -348,6 +521,8 @@ def main() -> None:
         with server(root, port) as url, sync_playwright() as playwright:
             browser = launch_firefox(playwright.firefox)
             try:
+                exercise_column_sizing(browser.new_page(), url, root, screenshots)
+                exercise_owner_layout(browser.new_page(), url, root, screenshots)
                 exercise(browser.new_page(accept_downloads=True), url, root)
             finally:
                 browser.close()

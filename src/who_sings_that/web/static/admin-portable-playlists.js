@@ -1,10 +1,10 @@
-import { adminRequest } from "./admin-api.js?v=46";
-import { copyText, fileSize } from "./admin-catalog.js?v=46";
-import { showMessage } from "./admin-messages.js?v=46";
-import { bindPreviewAction } from "./admin-preview.js?v=46";
-import { resolvedSongStatus } from "./admin-resolved.js?v=46";
-import { songLength } from "./admin-song-table.js?v=46";
-import { byId, cell, compositionRequest, requireResponse, showAdminModal } from "./admin-ui.js?v=46";
+import { adminRequest } from "./admin-api.js?v=49";
+import { copyText, fileSize } from "./admin-catalog.js?v=49";
+import { showMessage } from "./admin-messages.js?v=49";
+import { bindPreviewAction } from "./admin-preview.js?v=49";
+import { resolvedSongStatus } from "./admin-resolved.js?v=49";
+import { songLength } from "./admin-song-table.js?v=49";
+import { byId, cell, compositionRequest, requireResponse, showAdminModal } from "./admin-ui.js?v=49";
 
 export const unsavedWarning = "You have unsaved playlist changes. Please save or discard those changes before performing this operation.";
 const number = new Intl.NumberFormat();
@@ -20,8 +20,9 @@ const songLabels = {
   missing: ["missing direct membership", "missing direct memberships"],
   unresolved: ["unresolved ambiguous direct membership", "unresolved ambiguous direct memberships"],
 };
+const renameActionLines = ["Import Under", "New Name"];
 const actionLabels = {
-  new: "Create", keep: "Keep Existing", replace: "Replace Existing", rename: "Import Under New Name",
+  new: "Create", keep: "Keep Existing", replace: "Replace Existing", rename: renameActionLines.join(" "),
 };
 
 function counted(count, singular) {
@@ -71,10 +72,22 @@ export function playlistExportWarnings({ collapsed, unidentifiable }) {
   return warnings;
 }
 
-function table(container, labels) {
+function setTwoLines(cell, [first, second]) {
+  const firstLine = document.createElement("span");
+  firstLine.textContent = `${first} `;
+  cell.replaceChildren(firstLine, second);
+  cell.classList.add("two-line");
+}
+
+function table(container, labels, numericColumns = []) {
   const element = document.createElement("table");
   const header = element.createTHead().insertRow();
-  for (const label of labels) cell(header, label, { heading: true }).scope = "col";
+  labels.forEach((label, index) => {
+    const lines = Array.isArray(label) ? label : [label];
+    const heading = cell(header, lines.join(" "), { heading: true, numeric: numericColumns.includes(index) });
+    heading.scope = "col";
+    if (lines.length === 2) setTwoLines(heading, lines);
+  });
   container.replaceChildren(element);
   return element.createTBody();
 }
@@ -224,15 +237,16 @@ export function installPortablePlaylists({ listing, hasUnsavedChanges, openDetai
       ? "Replacement removes the existing direct songs, child playlists, and description. Other playlists that include a replaced playlist will inherit the changed contents."
       : "", "warning");
     const body = table(byId("portable-definitions"), [
-      "Playlist", "Destination", "Action", "Direct song references",
-      "Direct songs after import", "Direct children after import",
-    ]);
+      "Playlist", "Destination", "Action", ["Direct song", "references"],
+      ["Direct songs", "after import"], ["Direct children", "after import"],
+    ], [3, 4, 5]);
     for (const entry of review.playlists) {
       const row = body.insertRow();
       const name = cell(row, entry.name, { heading: true });
       if (entry.description) name.title = entry.description;
       cell(row, entry.destination);
-      cell(row, actionLabels[entry.action]);
+      const actionCell = cell(row, actionLabels[entry.action]);
+      if (entry.action === "rename") setTwoLines(actionCell, renameActionLines);
       cell(row, number.format(entry.songs), { numeric: true });
       cell(row, number.format(entry.final_songs), { numeric: true });
       cell(row, number.format(entry.final_children), { numeric: true });
@@ -382,7 +396,7 @@ export function installPortablePlaylists({ listing, hasUnsavedChanges, openDetai
     details.disabled = clear.disabled = !selectedCandidate;
     previous.disabled = position === 0;
     next.disabled = position === issues.length - 1;
-    const body = table(byId("portable-candidates"), ["Select", "Artist", "Title", "Relative Path", "Length", "File Size", "Catalog Health"]);
+    const body = table(byId("portable-candidates"), ["Select", "Artist", "Title", "Relative Path", "Length", "File Size", "Catalog Health"], [4, 5]);
     let checked;
     for (const candidate of issue.candidates) {
       const row = body.insertRow();
@@ -406,8 +420,8 @@ export function installPortablePlaylists({ listing, hasUnsavedChanges, openDetai
       cell(row, candidate.artist);
       cell(row, candidate.title);
       cell(row, candidate.relative_path);
-      cell(row, songLength(candidate.duration_seconds));
-      cell(row, fileSize(candidate));
+      cell(row, songLength(candidate.duration_seconds), { numeric: true });
+      cell(row, fileSize(candidate), { numeric: true });
       cell(row, resolvedSongStatus(candidate).label);
     }
     if (focusCandidate) (checked ?? body.querySelector("input")).focus();

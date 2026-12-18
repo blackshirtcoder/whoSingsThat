@@ -11601,4 +11601,88 @@ listing errors. All filenames contain the `Artist - Title` separator.
 The inventory preserves original relative paths and file sizes.
 
 The owner selected **WST Carol and Jamie** as the production playlist name.
-G2 has not begun.
+
+## Assignment G2 — Legacy Android playlist conversion and import review
+
+**Open.** Initial conversion and read-only production review began from
+the clean `9c8d994` baseline. The standalone
+[inventory converter](tools/convert_android_playlist_inventory.py) uses
+the catalog filename parser and recording text normalization. It keeps
+one JSON song row per valid source entry, reports rejected entries and
+duplicate normalized selections by original path, and validates the
+generated document with the portable playlist parser. Portable import
+collapses repeated normalized selections to one reference per playlist.
+
+The source contains 961 MP3 paths across the 283 listed folders, including
+the root, with 961 distinct paths and positive integer byte sizes. The
+converted file contains one v1 playlist named **WST Carol and Jamie** with
+961 song rows, 961 distinct normalized references, zero conversion
+exceptions and no child playlists. The original inventory's SHA-256
+checksum was unchanged. The generated file is
+`~/Downloads/wst-carol-and-jamie-portable-playlist-v1.json`.
+
+Steve's first read-only **Review Playlist Import** reported one new
+playlist, 959 unique automatic matches, two missing songs, zero
+ambiguous matches and zero name conflicts. The owner identified the
+intended recordings and explicitly approved these title mappings in the
+generated JSON:
+
+| Artist | Inventory title | Production title |
+| --- | --- | --- |
+| Tears for Fears | Head over Heels | Head over Heels Broken |
+| U2 | Pride (In the Name of Love) | Pride |
+
+The corrected JSON has 961 selections and zero duplicate references.
+The second read-only production review reported 961 unique matches,
+zero missing songs, zero ambiguous matches and zero playlist name
+conflicts. It proposed creating **WST Carol and Jamie** with 961 songs.
+
+All 40 converter and portable-playlist tests passed, including 12
+converter cases. Ruff and Git whitespace checks passed.
+
+For owner import, open **Administration → Playlists → Import Playlists…**
+and select the corrected JSON from Downloads. Verify the review proposes
+one new playlist with 961 songs and zero missing songs, ambiguous matches,
+or name conflicts. Confirm **Import Playlists**, then open the saved
+playlist and verify its name and song count. G2 remains open pending
+owner import and final verification.
+
+### Import review presentation correction
+
+Administration assets advance to v49. The Playlist Definitions table
+right-aligns all three numeric headings and gives each an explicit
+two-line layout. The numeric columns and Action use the width required
+by their contents. Action displays “Import Under” and “New Name” on two
+deliberate lines, leaving more width for Playlist and Destination.
+Inspection also found
+left-aligned Length and File Size columns in Review Ambiguous Matches.
+Both columns now use the standard numeric alignment and size to the
+heading or widest formatted value. Descriptive columns, including
+Relative Path, share the remaining width.
+Missing and unresolved song lists contain text columns, and the name
+conflict dialog presents counts in prose.
+
+Firefox regression coverage checks compact column widths at 900, 1024,
+1280, and 1440 CSS pixels with long names and paths, all four action
+labels, and large displayed values. Screenshots at 900 and 1440 CSS
+pixels cover both the stress fixture and a disposable representation of
+the 961-song production review.
+
+The owner and architect reviewed all four v49 screenshots and formally
+accepted the presentation of Review Playlist Import and Review Ambiguous
+Matches with zero outstanding presentation defects. The full Firefox
+portable playlist workflow and responsive layout checks passed on Firefox
+155.0 with Playwright 1.56.0. All 29 targeted Administration asset and
+portable playlist Python tests passed. The validated 961-song JSON
+retained its checksum.
+
+G2 remains open pending production deployment, owner import, and final
+database verification. The production package build and deployment are
+pending. When authorized, use the
+[application update procedure](docs/development.md#update-or-roll-back-the-application)
+with a newly built package containing Administration assets v49. This
+change includes no database schema changes. Back up the stopped
+production database, retain the prior application environment for
+rollback, and keep the permanent database, environment file, and
+service unit in place. Verify the deployed Administration assets before
+the owner imports the validated playlist.

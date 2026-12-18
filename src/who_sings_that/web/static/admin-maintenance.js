@@ -1,8 +1,8 @@
-import { adminRequest } from "./admin-api.js?v=46";
-import { fact } from "./admin-catalog.js?v=46";
-import { showMessage } from "./admin-messages.js?v=46";
-import { downloadAllPlaylists, playlistExportWarnings, unsavedWarning } from "./admin-portable-playlists.js?v=46";
-import { byId, requireResponse, showAdminModal } from "./admin-ui.js?v=46";
+import { adminRequest } from "./admin-api.js?v=49";
+import { fact } from "./admin-catalog.js?v=49";
+import { showMessage } from "./admin-messages.js?v=49";
+import { downloadAllPlaylists, playlistExportWarnings, unsavedWarning } from "./admin-portable-playlists.js?v=49";
+import { byId, requireResponse, showAdminModal } from "./admin-ui.js?v=49";
 
 const idle = { state: "idle", operation_id: null, active: false };
 const number = new Intl.NumberFormat();
