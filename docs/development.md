@@ -126,7 +126,7 @@ the wrapper can invoke that environment's Python directly in place of
 and the fixture arguments the same.
 
 ```bash
-unset WST_DATABASE_PATH WST_MUSIC_ROOT WST_HOST WST_PORT WST_PUBLIC_URL
+unset WST_DATABASE_PATH WST_MUSIC_ROOT WST_MUSIC_VOLUME_UUID WST_HOST WST_PORT WST_PUBLIC_URL
 unset WST_LOG_LEVEL WST_MAX_WEBSOCKET_MESSAGE_BYTES WST_MEDIA_CAPABILITY_LIFETIME_SECONDS
 export WST_TEST_FIREFOX=/absolute/path/to/firefox-1543/firefox/firefox
 export PYTHONPATH="$PWD"
@@ -254,3 +254,298 @@ Run the targeted verification from the checkout:
 .venv/bin/ruff check tools/sync_music.py tests/test_sync_music.py
 git diff --check
 ```
+
+## Production service on Steve
+
+The [unit](../deploy/wst.service) runs the installed wheel as one Uvicorn
+process. The [environment template](../deploy/wst.conf) binds IPv4 port 8000
+on all interfaces and sets the LAN invite URL to
+`http://steve.local:8000/`. Keep that URL for production. WST assumes a
+trusted LAN. Leave router and firewall configuration as installed.
+
+### Build a release bundle
+
+Use a clean build checkout of the revision being deployed and uv. Stage on
+Steve or a compatible Linux x86-64 glibc machine. The example pins the
+previously verified CPython 3.14.10. Use a reviewed newer 3.14 patch build
+when updating the runtime, and record the exact versions and source
+revision shipped. Runtime and dependency downloads happen in this build
+step. Transfer the complete bundle to Steve if building elsewhere.
+[uv command reference](https://docs.astral.sh/uv/reference/cli/)
+
+```bash
+wst_bundle=$(mktemp -d /tmp/wst-release.XXXXXX)
+wst_python=3.14.10
+wst_runtime=cpython-$wst_python-linux-x86_64-gnu
+
+uv python install --no-bin --no-registry --install-dir "$wst_bundle/python" "$wst_python"
+uv build --out-dir "$wst_bundle/dist"
+uv export --locked --no-dev --no-emit-project --format requirements-txt \
+    --output-file "$wst_bundle/runtime-requirements.txt" >/dev/null
+"$wst_bundle/python/$wst_runtime/bin/python3.14" -I -m pip --isolated download \
+    --only-binary=:all: --require-hashes --dest "$wst_bundle/wheelhouse" \
+    -r "$wst_bundle/runtime-requirements.txt"
+install -m 0644 deploy/wst.service deploy/wst.conf "$wst_bundle/"
+```
+
+There should be one WST wheel in `dist`. Retain the bundle for repeat
+installation or rollback. The deployment runs from internal storage,
+including the copied CPython runtime, installed package, dependencies,
+configuration and SQLite database. The service does not invoke uv, access
+the checkout or owner's home, contact the NAS, or download dependencies.
+
+### Install the runtime, package and unit (F2b)
+
+Perform these commands on Steve only after approval of F2a. Set
+`wst_bundle` to the verified bundle and `wst_runtime` to its CPython
+directory name if they were built elsewhere. First check the existing
+SSD configuration from F1. The filesystem is exFAT and its mount options
+should give the music group GID 998, file mode `0640`, and directory mode
+`0750`. The owner can continue to synchronize the SSD as described above.
+
+```bash
+getent group wst-music
+findmnt --mountpoint /mnt/extreme-ssd -o TARGET,SOURCE,UUID,FSTYPE,OPTIONS
+stat -c '%a %U:%G %n' /mnt/extreme-ssd '/mnt/extreme-ssd/WST Music'
+sudo ss -ltn 'sport = :8000'
+```
+
+Check for name collisions before creating the dedicated account and primary
+group. The account has no home directory or login shell. Only the service
+adds `wst-music` as a supplementary group. The application, runtime, and
+service configuration are root-owned. The state directory is private to
+`wst` so SQLite can create journals or other sidecars there.
+
+```bash
+getent passwd wst
+getent group wst
+# For a first install with both names free:
+sudo useradd --system --user-group --no-create-home --home-dir /nonexistent \
+    --shell /usr/sbin/nologin wst
+sudo install -d -o root -g root -m 0755 /opt/wst /opt/wst/python
+sudo install -d -o root -g root -m 0750 /etc/wst
+sudo install -d -o wst -g wst -m 0700 /var/lib/wst
+sudo cp -a --no-preserve=ownership -- "$wst_bundle/python/$wst_runtime" /opt/wst/python/
+```
+
+Install into a fresh venv at the final path. Run this block from a shell
+that stops on an unexpected error, or stop on the first error yourself.
+
+```bash
+sudo /opt/wst/python/"$wst_runtime"/bin/python3.14 -I -m venv /opt/wst/venv
+sudo /opt/wst/venv/bin/python -I -m pip --isolated --disable-pip-version-check install \
+    --no-cache-dir --no-index --only-binary=:all: --require-hashes \
+    --find-links "$wst_bundle/wheelhouse" -r "$wst_bundle/runtime-requirements.txt"
+sudo /opt/wst/venv/bin/python -I -m pip --isolated --disable-pip-version-check install \
+    --no-cache-dir --no-index --no-deps "$wst_bundle"/dist/whosingsthat-*.whl
+sudo -u wst -- /opt/wst/venv/bin/python -I -m pip check
+sudo -u wst -- /opt/wst/venv/bin/python -I -c \
+    'from importlib.metadata import version; import sys; print(sys.base_prefix, version("whosingsthat"))'
+```
+
+On first install, copy the environment template. Retain the host's
+`wst.conf` on application updates.
+
+```bash
+sudo install -o root -g root -m 0600 "$wst_bundle/wst.conf" /etc/wst/wst.conf
+sudo install -o root -g root -m 0644 "$wst_bundle/wst.service" /etc/systemd/system/wst.service
+sudo systemd-analyze verify /etc/systemd/system/wst.service
+sudo systemctl daemon-reload
+```
+
+Proceed to the disposable acceptance procedure below. Leave
+`/var/lib/wst/wst.sqlite3` absent and leave the service stopped and disabled
+at F2b handoff. Assignment G owns deliberate initialization of that path.
+Normal startup uses Assignment E's compatibility and migration checks.
+
+### Operate the service
+
+After Assignment G provides the initialized production database, start the
+service with the SSD attached. Confirm HTTP is ready, then enable it for
+subsequent boots. Use the unit as the only server for the production database.
+
+```bash
+sudo systemctl start wst.service
+curl --fail --retry 10 --retry-connrefused -o /dev/null http://steve.local:8000/openapi.json
+sudo systemctl enable wst.service
+
+sudo systemctl status wst.service
+sudo journalctl -u wst.service -b -n 100
+sudo journalctl -fu wst.service
+sudo systemctl stop wst.service
+```
+
+Use `sudoedit /etc/wst/wst.conf` for host configuration. This is a systemd
+environment file. Quote values with spaces as in the template. Restart with
+`sudo systemctl restart wst.service` to apply edits. For unit file changes,
+reload systemd before restarting. Keep the configured UUID and mount
+dependencies consistent with the F1 mount. The guarded music root must be
+absolute. Development launches without `WST_MUSIC_VOLUME_UUID` may use
+ordinary fixture directories.
+
+Crash and startup failures can be retried after five seconds, with at most
+three starts within 60 seconds. Use `sudo systemctl reset-failed wst.service`
+after correcting an error that hit the start limit. Uvicorn sends its logs and
+the server's error output to journald. An orderly stop sends SIGTERM and
+allows the lifespan to cancel or drain maintenance according to its existing
+cancellation boundary. After 120 seconds systemd can send SIGKILL. A task in
+uninterruptible kernel I/O may remain until the kernel operation returns.
+Wait for the old process to exit before attempting another start or touching
+database files. A restarted process begins with idle maintenance and a new
+game lifecycle. SQLite recovers an interrupted write transaction.
+
+The unit is bound to both the F1 mount and the SSD UUID device. Removal of
+either causes a stop. The application also checks the volume at startup,
+before Discovery and before entering Database Update. A missing UUID link,
+wrong device, changed directory or mount, or directory I/O failure at a
+check aborts maintenance before writes. A healthy empty inventory still has
+its usual meaning. Once Database Update begins, it can finish applying the
+verified plan without accessing music storage. The checks guard against
+mount loss and path fallback. They cannot diagnose every device fault.
+A media request already in progress can fail on loss.
+[Ubuntu 22.04 systemd unit dependencies](https://manpages.ubuntu.com/manpages/jammy/man5/systemd.unit.5.html)
+
+For planned removal, stop WST, let any owner synchronization finish, and
+unmount the SSD before disconnecting it. If the SSD was absent at boot, WST
+may show a dependency failure or be inactive. The existing `nofail` entry
+allows the host to boot even if WST's 10-second device wait times out. When
+the SSD is attached again, run the following.
+A replug alone does not start WST.
+
+```bash
+sudo systemctl start 'mnt-extreme\x2dssd.mount'
+findmnt --mountpoint /mnt/extreme-ssd -o TARGET,SOURCE,UUID,FSTYPE,OPTIONS
+sudo systemctl reset-failed wst.service
+sudo systemctl start wst.service
+sudo systemctl status wst.service
+```
+
+### Update or roll back the application
+
+Prepare the new release bundle first. Schedule downtime and stop WST. Keep
+a verified SQLite backup of the stopped database before first start with
+the new version, because a recognized schema upgrade can run during startup.
+Use SQLite's backup facility and store the copy in a separate root-owned
+backup directory. Keep the installed unit and configuration available for
+rollback. Keep `/var/lib/wst`, `/etc/wst/wst.conf`, and the SSD in place.
+
+```bash
+sudo systemctl stop wst.service
+sudo install -d -o root -g root -m 0700 /var/backups/wst
+wst_backup=$(sudo mktemp -d /var/backups/wst/pre-update.XXXXXX)
+sudo /opt/wst/venv/bin/python -I - "$wst_backup/wst.sqlite3" <<'PY'
+import sqlite3
+import sys
+from contextlib import closing
+
+with closing(sqlite3.connect("file:/var/lib/wst/wst.sqlite3?mode=ro", uri=True)) as source:
+    with closing(sqlite3.connect(sys.argv[1])) as backup:
+        source.backup(backup)
+        if backup.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+            raise SystemExit("WST database backup failed integrity checking")
+PY
+```
+
+Move `/opt/wst/venv` to a free sibling path such as
+`/opt/wst/venv.previous` with `sudo mv -T`. Keep its base runtime in place.
+Install the new bundle into a fresh venv at `/opt/wst/venv` using the
+package commands above. Install a changed runtime alongside the old one
+under `/opt/wst/python`. Apply reviewed unit changes with
+`sudo install -m 0644 ... /etc/systemd/system/wst.service` and
+`sudo systemctl daemon-reload`. Start once ready, then check HTTP, service
+status and the journal. Never run the moved venv directly. Its entry point
+paths refer to the final installation path.
+
+If installation or startup fails, stop the service and move the failed venv
+aside. Move the retained venv back to `/opt/wst/venv`. Restore any prior
+unit or environment file needed by that release. If the new version already
+upgraded the schema, use the pre-update database backup with the prior
+version. Preserve the newer database and any SQLite companions together
+while the service is stopped, and restore the backed-up file as
+`wst:wst`, mode `0600`, at the production path. Reload systemd if the unit
+changed, then start and verify the restored installation.
+
+### F2b physical acceptance with a disposable database
+
+Start with the installed service stopped and disabled. Keep the accepted F1
+mount and verify the SSD identity. Check permissions without writing a test
+file on the SSD. On an existing readable MP3, confirm a small actual read
+using `sudo -u wst -g wst-music -- head -c 32 -- "$wst_sample" >/dev/null`
+with `wst_sample` set to the absolute MP3 path.
+
+```bash
+sudo -u wst -g wst-music -- test -r '/mnt/extreme-ssd/WST Music'
+sudo -u wst -g wst-music -- test -x '/mnt/extreme-ssd/WST Music'
+sudo -u wst -g wst-music -- test ! -w '/mnt/extreme-ssd/WST Music'
+sudo -u wst -- test -w /var/lib/wst
+sudo -u wst -- test ! -w /opt/wst/venv
+sudo test ! -e /var/lib/wst/wst.sqlite3
+sudo test ! -L /var/lib/wst/wst.sqlite3
+```
+
+Add a temporary drop-in for the actual unit. Use a persistent drop-in
+during this test so it survives the optional reboot. A second environment
+file overrides the configured database path. The unique scratch
+directory tests the real SQLite write permissions and confinement.
+
+```bash
+wst_accept=$(sudo -u wst -- mktemp -d /var/lib/wst/f2b.XXXXXX)
+printf '%s\n' "$wst_accept"  # Record the exact directory for cleanup after reboot.
+sudo install -d -o root -g root -m 0755 /etc/systemd/system/wst.service.d
+printf 'WST_DATABASE_PATH=%s/catalog.sqlite3\n' "$wst_accept" |
+    sudo tee /etc/wst/f2b.conf >/dev/null
+printf '[Service]\nEnvironmentFile=/etc/wst/f2b.conf\n' |
+    sudo tee /etc/systemd/system/wst.service.d/90-f2b.conf >/dev/null
+sudo chmod 0600 /etc/wst/f2b.conf
+sudo systemctl daemon-reload
+sudo systemctl cat wst.service
+```
+
+1. Start the unit with the scratch database still missing. Confirm the
+   journal reports the expected path and startup refusal, the HTTP server
+   never comes up, and the scratch database and its sidecars remain absent.
+   Stop the unit to clear pending retries. Repeat with a zero-byte scratch
+   database created by `sudo -u wst -- touch "$wst_accept/catalog.sqlite3"`.
+   Confirm refusal and unchanged contents, then stop the unit and move the
+   file to `"$wst_accept/incompatible.sqlite3"`.
+2. Run `sudo -u wst -- /opt/wst/venv/bin/wst-init-db "$wst_accept/catalog.sqlite3"`.
+   Reset the service failure state and start it. Confirm `/openapi.json`
+   reports the installed release, `systemctl status` shows one WST process,
+   and `ps -o pid,user,group,args -p "$(systemctl show -p MainPID --value wst.service)"`
+   shows user and group `wst`. Inspect that process's `Groups:` line in
+   `/proc/PID/status` for GID 998 and absence of the owner's personal group.
+   Confirm the live database path before starting maintenance with
+   `sudo cat /proc/PID/environ | tr '\0' '\n' | grep '^WST_DATABASE_PATH='`.
+   Run `sudo findmnt -N PID -T '/mnt/extreme-ssd/WST Music' -o TARGET,OPTIONS`
+   with the actual PID to verify the service sees a read-only mount.
+3. From a second device on the LAN, open `http://steve.local:8000/`. Verify
+   the invitation URL or scanned QR code, Administration and Audio Test.
+   Rebuild and reconcile only the disposable catalog. Confirm scanned
+   recordings and audible preview, then restart and confirm those changes
+   persist. While the disposable service is idle, record its PID and run
+   `sudo systemctl kill --kill-who=main --signal=SIGKILL wst.service`.
+   Confirm systemd starts a new PID after the restart delay and the same
+   disposable catalog remains available. Record the actual browser and
+   version. Verify runtime
+   independence with the NAS unavailable and no WAN connectivity if those
+   conditions can be arranged without disrupting other host users. Keep
+   LAN access for the browser. Run the service with the checkout out of use.
+4. When the owner confirms no other process is using the SSD, stop
+   `mnt-extreme\x2dssd.mount` via systemd while WST is running. Verify WST
+   stops as part of the mount stop and the journal records graceful
+   shutdown. Safely disconnect the unmounted SSD. A service start with
+   the SSD absent must fail without bringing up HTTP. During an approved
+   reboot window, enable the service temporarily and reboot with the SSD
+   absent to verify the boot path using the persistent disposable override.
+   Confirm the host boots and WST stays down. Reattach the SSD
+   and follow the recovery commands above. Verify the scratch catalog
+   persists. Use the automated fault-injection cases for loss during
+   Discovery and before Database Update. Avoid pulling an active writable volume.
+5. Stop and disable `wst.service`. Remove only the two acceptance files
+   `/etc/wst/f2b.conf` and
+   `/etc/systemd/system/wst.service.d/90-f2b.conf`, then run
+   `sudo systemctl daemon-reload` and
+   `sudo systemctl reset-failed wst.service`. After verifying the recorded
+   scratch path and its contents, remove its disposable databases and
+   directory. Confirm `/var/lib/wst/wst.sqlite3` is still absent. Leave the
+   service stopped and disabled for Assignment G.

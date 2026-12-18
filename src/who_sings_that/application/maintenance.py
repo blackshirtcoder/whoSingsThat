@@ -124,10 +124,13 @@ class MaintenanceOperationController:
         engine: Engine,
         music_root: str | PathLike[str],
         game_state: Callable[[], GameState],
+        *,
+        require_music_volume: Callable[[], None] | None = None,
     ) -> None:
         self._loop = asyncio.get_running_loop()
         self._engine = engine
         self._music_root = music_root
+        self._require_music_volume = require_music_volume
         self._game_state = game_state
         self._lock = Lock()
         self._snapshot = MaintenanceSnapshot()
@@ -403,6 +406,7 @@ class MaintenanceOperationController:
                 self._music_root,
                 on_progress=self._publish_progress,
                 is_cancelled=self._is_cancelled,
+                require_music_volume=self._require_music_volume,
                 **(
                     {"rebuild_fingerprint": fingerprint}
                     if fingerprint is not None

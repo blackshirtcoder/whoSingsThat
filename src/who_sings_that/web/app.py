@@ -15,6 +15,7 @@ from sqlalchemy import Engine
 
 from who_sings_that.application import GameController
 from who_sings_that.application.maintenance import MaintenanceOperationController
+from who_sings_that.catalog.music_volume import guard_music_volume
 from who_sings_that.database import list_resolved_playlist_summaries
 from who_sings_that.database.migration import open_database
 from who_sings_that.database.playback_preferences import (
@@ -57,38 +58,42 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
-        database_engine = open_database(configured.database_path)
-        try:
-            controller = build_controller(database_engine, configured)
-            maintenance = MaintenanceOperationController(
-                database_engine,
-                configured.music_root,
-                lambda: controller.game_engine.state,
-            )
-            controller.set_game_creation_guard(
-                maintenance.require_game_creation_available
-            )
-            transport = WebSocketTransport(
-                controller, configured.max_websocket_message_bytes
-            )
-            application.state.settings = configured
-            application.state.database_engine = database_engine
-            application.state.game_controller = controller
-            application.state.maintenance_controller = maintenance
-            application.state.websocket_transport = transport
+        with guard_music_volume(
+            configured.music_root, configured.music_volume_uuid
+        ) as require_music_volume:
+            database_engine = open_database(configured.database_path)
             try:
-                await controller.start()
-                yield
-            finally:
+                controller = build_controller(database_engine, configured)
+                maintenance = MaintenanceOperationController(
+                    database_engine,
+                    configured.music_root,
+                    lambda: controller.game_engine.state,
+                    require_music_volume=require_music_volume,
+                )
+                controller.set_game_creation_guard(
+                    maintenance.require_game_creation_available
+                )
+                transport = WebSocketTransport(
+                    controller, configured.max_websocket_message_bytes
+                )
+                application.state.settings = configured
+                application.state.database_engine = database_engine
+                application.state.game_controller = controller
+                application.state.maintenance_controller = maintenance
+                application.state.websocket_transport = transport
                 try:
-                    await maintenance.shutdown()
+                    await controller.start()
+                    yield
                 finally:
                     try:
-                        await transport.shutdown()
+                        await maintenance.shutdown()
                     finally:
-                        await controller.stop()
-        finally:
-            database_engine.dispose()
+                        try:
+                            await transport.shutdown()
+                        finally:
+                            await controller.stop()
+            finally:
+                database_engine.dispose()
 
     application = FastAPI(
         title="Who Sings That?", version=version("whosingsthat"), lifespan=lifespan

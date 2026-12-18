@@ -9225,21 +9225,22 @@ through H.
 
 #### F — Production configuration and systemd service
 
-Track example environment configuration and systemd service definition files
-in the repository. Store installation-specific configuration and the
-production database outside the Git repository, provisionally at
-`/etc/wst/wst.conf` and `/var/lib/wst/wst.sqlite3`, respectively. Both paths
-are provisional until the deployment design is finalized. Install the systemd
-service definition. Document installation, configuration, service management,
-and update procedures. Preserve persistent configuration, database, and music
-files when replacing or updating the application checkout.
+Track the production environment template and systemd unit in the repository.
+The approved Steve deployment installs the built package into `/opt/wst/venv`
+with a separate Python 3.14 runtime under `/opt/wst`. Its configuration is
+`/etc/wst/wst.conf` and its internal-storage database is
+`/var/lib/wst/wst.sqlite3`. The SSD is UUID `14FC-C1C5`, with music at
+`/mnt/extreme-ssd/WST Music`. Run one `wst.service` process as the dedicated
+`wst` account, with read-only music access through `wst-music` (GID 998)
+and write access to the SQLite directory. Bind `0.0.0.0:8000` and advertise
+`http://steve.local:8000/` on the existing LAN.
 
-Confirm the service account can read the configured MP3 collection, including
-any required mount, and can write the SQLite database directory. Document the
-configured database path, music root, LAN bind and invite URL, startup
-dependencies, logging, and shutdown behavior. Use one server process and
-account for cooperative maintenance shutdown when a filesystem stalls
-(Section 61.9).
+F1 delivered the permanent SSD mount and NAS synchronization. The architect
+accepted F2a. Assignment F remains open pending F2b physical installation
+and acceptance on Steve using a disposable database. Assignment G retains
+ownership of production database initialization and catalog population.
+Preserve production configuration, database and music on updates. See the
+[maintainer guide](docs/development.md#production-service-on-steve).
 
 #### G — Production catalog initialization and legacy Android playlist conversion/import
 
@@ -11230,7 +11231,7 @@ and **13 browser regression suites** using Firefox 155.0 and Playwright
 synchronization utility, based on `6d293f4`, the permanent SSD mount, the
 physical synchronization results and the terminal presentation enhancement.
 Zero approved requirements or defects remain outstanding for F1.
-Assignment F remains open. F2 is next and has yet to begin.
+Assignment F remains open. See the F2a record below.
 
 The Synology CIFS share remains authoritative. The architect and owner
 approved the external 2 TB exFAT SSD for production music. It already
@@ -11336,3 +11337,69 @@ transfers. The preview took 1.885 seconds. The verified collection contains
 The owner and architect approved the ANSI color scheme, compact column
 alignment, directory summaries, grand totals and elapsed time presentation
 without further changes.
+
+
+## Assignment F2a — Production package installation and service preparation
+
+**Accepted and closed.** Implementation began from the clean `b11f09e`
+baseline. The architect accepted F2a with zero outstanding approved
+implementation requirements.
+
+The repository contains `deploy/wst.service` and `deploy/wst.conf`.
+The maintainer guide covers building a wheel, staging a standalone CPython
+runtime and hash-locked dependency wheelhouse, offline installation,
+ownership, operation, updates and rollback. F2b uses the actual unit with a
+temporary environment override pointing to a disposable database. WST runs
+as `wst:wst` with supplementary GID 998 supplied by systemd. The application
+and configuration are root-owned. Systemd confines writes to WST's private
+SQLite directory and temporary space, makes the music mount read-only in
+the unit, and hides home directories. The service binds to the existing
+mount and matching device units, logs to journald, retries bounded failures,
+and gives cooperative shutdown up to 120 seconds. An SSD absent at boot
+leaves WST down until the operator attaches it and starts the unit.
+
+Normal startup requires the configured SSD and uses Assignment E's existing
+database compatibility gate. The opt-in Linux volume guard keeps the
+startup directory descriptor open and checks UUID device identity, root
+inode, mount ID and directory access. Reconcile and Rebuild check at the
+start and after Analysis, before the final cancellation gate and Database
+Update. A missing device or fallback directory fails the operation before
+writes. If the SSD is lost after the final check, Database Update can
+complete the already verified plan without more media access. The unit
+receives a stop on mount or device loss. Per-file Discovery semantics,
+cancellation, SQLite transaction boundaries, and Assignment E's explicit
+initializer policy continue to apply.
+
+Steve's read-only inspection confirmed Ubuntu 22.04, systemd 249, system
+Python 3.10.12, the live exFAT mount and UUID device, and the generated
+10-second device timeout. Both music directories were `0750` and a sampled
+MP3 was `0640`, all owned by UID 1000 and GID 998. Port 8000 was free.
+
+The lockfile check, sdist and wheel builds, standalone CPython 3.14.10
+download, hash-locked wheelhouse install with package indexes disabled,
+installed dependency check, and systemd 249 verification passed. Static
+unit verification mapped installation paths to temporary equivalents and
+used Steve's generated mount configuration. The installed wheel served
+HTTP, the configured invite URL and packaged sound assets from outside the
+checkout with a disposable database on loopback. It refused the wrong
+volume, a fallback directory and missing or uninitialized databases. It ran
+one worker, shut down on SIGTERM and restarted successfully. SQLite
+integrity and the empty catalog were confirmed after restart.
+
+All **1,330 Python tests**, including 10 new volume-guard cases, **145
+JavaScript cases**, and **13 browser regression suites** passed. Browser
+runs used Firefox 155.0 with Playwright 1.56.0. Administration passed on a
+longer rerun after the first run reached its time limit. The rerun emitted
+the known Playwright `Target closed` teardown warning. Ruff, Git whitespace,
+and maintainer shell snippet syntax checks passed. The development database
+and both retained backups matched their starting checksums. Host
+inspection was read-only.
+
+### Assignment F2a closeout
+
+Assignment F remains open pending F2b physical installation and acceptance
+on Steve. Live systemd operation, effective service-account permissions,
+LAN connectivity, SSD absence and recovery, and operation with a
+disposable database remain subject to F2b verification.
+
+The production database remains uninitialized. Assignment G has not begun.

@@ -1,0 +1,41 @@
+[Unit]
+Description=Who Sings That?
+BindsTo=mnt-extreme\x2dssd.mount dev-disk-by\x2duuid-14FC\x2dC1C5.device
+After=mnt-extreme\x2dssd.mount dev-disk-by\x2duuid-14FC\x2dC1C5.device
+AssertPathIsMountPoint=/mnt/extreme-ssd
+StartLimitIntervalSec=60s
+StartLimitBurst=3
+
+[Service]
+Type=exec
+User=wst
+Group=wst
+SupplementaryGroups=wst-music
+WorkingDirectory=/opt/wst
+EnvironmentFile=/etc/wst/wst.conf
+ExecStart=/opt/wst/venv/bin/python -I -B -u -m who_sings_that.web
+Restart=on-failure
+RestartSec=5s
+KillSignal=SIGTERM
+TimeoutStopSec=120s
+StandardOutput=journal
+StandardError=journal
+
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/mnt/extreme-ssd
+ReadWritePaths=/var/lib/wst
+PrivateTmp=yes
+# The application stats the udev UUID link, while block-device access is denied.
+DevicePolicy=closed
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

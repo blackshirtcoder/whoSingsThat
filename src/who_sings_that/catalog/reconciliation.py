@@ -72,6 +72,7 @@ def reconcile_catalog(
     rebuild_fingerprint: str | None = None,
     on_progress: Callable[[ReconciliationProgress], None] | None = None,
     is_cancelled: Callable[[ReconciliationPhase], bool] | None = None,
+    require_music_volume: Callable[[], None] | None = None,
 ) -> ReconciliationResult:
     """Discover, analyze, and apply a plan, returning only after commit.
 
@@ -86,6 +87,8 @@ def reconcile_catalog(
     carries the committed summary and monotonic elapsed time in seconds.
     """
     started = monotonic()
+    if require_music_volume is not None:
+        require_music_volume()
     try:
         snapshot = discover_catalog(
             engine,
@@ -118,6 +121,10 @@ def reconcile_catalog(
     except (DiscoveryCancelled, AnalysisCancelled) as error:
         raise ReconciliationCancelled(str(error)) from error
 
+    # A meaningful inventory requires the same volume throughout Discovery.
+    # Database Update can then apply the verified plan without accessing music.
+    if require_music_volume is not None:
+        require_music_volume()
     if is_cancelled is not None and is_cancelled(ReconciliationPhase.DATABASE_UPDATE):
         raise ReconciliationCancelled(
             "catalog reconciliation was cancelled before Database Update"

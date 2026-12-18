@@ -23,9 +23,17 @@ class ServerSettings:
     max_websocket_message_bytes: int = 65_536
     media_capability_lifetime_seconds: float = DEFAULT_MEDIA_CAPABILITY_LIFETIME_SECONDS
     public_url: str | None = None
+    music_volume_uuid: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "public_url", _normalize_public_url(self.public_url))
+        if self.music_volume_uuid is not None and (
+            not fullmatch(r"[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}", self.music_volume_uuid)
+            or not self.music_root.is_absolute()
+        ):
+            raise ValueError(
+                "WST_MUSIC_VOLUME_UUID requires an exFAT UUID and an absolute WST_MUSIC_ROOT"
+            )
         if not 1 <= self.bind_port <= 65_535:
             raise ValueError("bind_port must be between 1 and 65535")
         if self.max_websocket_message_bytes <= 0:
@@ -47,6 +55,7 @@ class ServerSettings:
             bind_port=_environment_integer("WST_PORT", 8000),
             log_level=environ.get("WST_LOG_LEVEL", "info"),
             public_url=environ.get("WST_PUBLIC_URL"),
+            music_volume_uuid=environ.get("WST_MUSIC_VOLUME_UUID"),
             max_websocket_message_bytes=_environment_integer(
                 "WST_MAX_WEBSOCKET_MESSAGE_BYTES",
                 65_536,

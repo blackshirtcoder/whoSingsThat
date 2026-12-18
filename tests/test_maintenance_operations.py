@@ -71,7 +71,7 @@ class PausedWorker:
 
 
 def controlled_operation(checkpoint, *, pause_at="inspection", failure=None):
-    def run(engine, root, *, on_progress, is_cancelled):
+    def run(engine, root, *, on_progress, is_cancelled, require_music_volume):
         on_progress(DiscoveryProgress(EnumerationProgress("rock", 2)))
         if pause_at == "enumeration":
             checkpoint.pause()
