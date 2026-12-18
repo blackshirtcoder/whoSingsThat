@@ -11604,7 +11604,7 @@ The owner selected **WST Carol and Jamie** as the production playlist name.
 
 ## Assignment G2 — Legacy Android playlist conversion and import review
 
-**Open.** Initial conversion and read-only production review began from
+**Accepted and closed.** Initial conversion and read-only production review began from
 the clean `9c8d994` baseline. The standalone
 [inventory converter](tools/convert_android_playlist_inventory.py) uses
 the catalog filename parser and recording text normalization. It keeps
@@ -11640,13 +11640,6 @@ conflicts. It proposed creating **WST Carol and Jamie** with 961 songs.
 All 40 converter and portable-playlist tests passed, including 12
 converter cases. Ruff and Git whitespace checks passed.
 
-For owner import, open **Administration → Playlists → Import Playlists…**
-and select the corrected JSON from Downloads. Verify the review proposes
-one new playlist with 961 songs and zero missing songs, ambiguous matches,
-or name conflicts. Confirm **Import Playlists**, then open the saved
-playlist and verify its name and song count. G2 remains open pending
-owner import and final verification.
-
 ### Import review presentation correction
 
 Administration assets advance to v49. The Playlist Definitions table
@@ -11676,13 +11669,73 @@ portable playlist workflow and responsive layout checks passed on Firefox
 portable playlist Python tests passed. The validated 961-song JSON
 retained its checksum.
 
-G2 remains open pending production deployment, owner import, and final
-database verification. The production package build and deployment are
-pending. When authorized, use the
-[application update procedure](docs/development.md#update-or-roll-back-the-application)
-with a newly built package containing Administration assets v49. This
-change includes no database schema changes. Back up the stopped
-production database, retain the prior application environment for
-rollback, and keep the permanent database, environment file, and
-service unit in place. Verify the deployed Administration assets before
-the owner imports the validated playlist.
+### First production application upgrade on Steve
+
+The upgrade used clean master at `09075cb`. The fresh WST 0.3.0 wheel
+contained Administration v49 and was verified against committed source.
+The offline bundle contained 58 hash-locked dependency wheels. A
+disposable offline installation passed the dependency check, served v49
+over HTTP, and completed two start and graceful shutdown cycles with an
+unchanged disposable database checksum.
+
+The owner stopped WST, verified a SQLite backup, retained the prior
+virtual environment at `/opt/wst/venv.previous`, and installed offline
+into a fresh `/opt/wst/venv`. The installed package passed the dependency
+check and verified WST 0.3.0, Administration v49, and the existing
+CPython 3.14.10 runtime. Checksums for the production database, backup,
+environment file, systemd unit, and fstab matched across installation.
+The upgrade required no migration, initialization, or catalog rebuild.
+The runtime, production configuration, SSD safeguards, and automount
+were preserved. Steve serves Administration v49 and WST is running
+with boot enablement disabled.
+
+The retained backup is
+`/var/backups/wst/pre-g2-update.mOJEZg/wst.sqlite3` at `0600 root:root`.
+Its verified SHA-256 is
+`e4a22baf142061eeefa48f8f48eeda47994ba4b4e5e33605ddcaaac84557e706`.
+The retained environment contains Administration v46. For package
+rollback, stop WST, move the replacement environment aside, and
+restore the retained environment to `/opt/wst/venv` before starting
+it. Its entry points embed that absolute path. Keep the production
+database and verified backup in place. See the
+[application update and rollback procedure](docs/development.md#update-or-roll-back-the-application).
+
+### Accepted physical import and final verification
+
+The owner imported **WST Carol and Jamie** through Administration v49.
+Physical acceptance screenshots showed one new playlist, 961
+automatically matched references, zero missing songs or unresolved
+ambiguous matches, and successful completion in 0.056 seconds. The
+saved playlist showed 961 direct songs, zero direct child playlists,
+and 961 unique resolved songs. The architect accepted the physical
+results.
+
+Read-only verification resolved every normalized artist/title reference
+in the corrected JSON to exactly one production track. The resulting
+set of 961 track IDs exactly matched the saved direct membership set
+and resolved track set. The original inventory and corrected import JSON
+retained their verified checksums and remain outside the repository.
+
+The owner's final privileged verification confirmed revision
+`0001_wst_production_baseline`, SQLite integrity, and foreign-key
+consistency. Production contains 5,183 tracks, zero Catalog Problems,
+one playlist, 961 unique direct memberships, zero playlist inclusions,
+and zero completed games. Catalog rows, playback preferences, and
+scoring configuration exactly match the verified pre-upgrade backup.
+Backup permissions and checksum were verified again.
+
+### G2 and Assignment G closeout
+
+**Accepted and closed.** The architect formally accepted G2 and
+Assignment G with zero outstanding approved requirements or defects.
+Assignment H has not begun.
+
+### Agreed v1.0.0 release strategy
+
+Complete the remaining planned acceptance requirements, then release and
+deploy `v1.0.0-rc.1`. Begin an open-ended owner production evaluation
+period with no predetermined duration. Maintain a feature freeze during
+evaluation while permitting defect corrections, usability corrections,
+and minor presentation refinements. Issue additional release candidates
+as needed. Release `v1.0.0` after explicit acceptance by both the owner
+and architect. Defer genuinely new functionality until after `v1.0.0`.
