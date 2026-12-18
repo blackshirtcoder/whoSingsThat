@@ -139,11 +139,14 @@ def exercise(page: Page, url: str, fixture: Path) -> None:
     expect(review).to_be_visible()
     expect(review).to_contain_text("2 automatically matched direct memberships")
     definitions = review.locator("#portable-definitions")
-    assert_numeric_columns(definitions, [
-        "Direct song references",
-        "Direct songs after import",
-        "Direct children after import",
-    ])
+    assert_numeric_columns(
+        definitions,
+        [
+            "Direct song references",
+            "Direct songs after import",
+            "Direct children after import",
+        ],
+    )
     expect(confirm).not_to_have_class("danger")
     held_commit = []
     page.route(COMMIT, lambda route: held_commit.append(route), times=1)
@@ -196,7 +199,9 @@ def exercise(page: Page, url: str, fixture: Path) -> None:
     expect(matches).to_contain_text("Song 1 of 2")
     expect(matches).to_contain_text("Take 10/Nova - Echo.mp3")
     expect(matches).to_contain_text("bytes")
-    assert_numeric_columns(matches.locator("#portable-candidates"), ["Length", "File Size"])
+    assert_numeric_columns(
+        matches.locator("#portable-candidates"), ["Length", "File Size"]
+    )
     assert_compact_columns(matches.locator("#portable-candidates"), [4, 5])
     expect(page.locator("#portable-preview")).to_be_disabled()
     candidate = matches.get_by_role("radio", name="Take 2/Nova - Echo.mp3")
@@ -380,11 +385,15 @@ def assert_compact_columns(table, columns):
     )
     for actual, content in widths:
         assert abs(actual - content) <= 2, (actual, content)
-    available, used = table.evaluate("(element) => [element.clientWidth, element.scrollWidth]")
+    available, used = table.evaluate(
+        "(element) => [element.clientWidth, element.scrollWidth]"
+    )
     assert used <= available + 1, (available, used, widths)
 
 
-def exercise_column_sizing(page: Page, url: str, fixture: Path, screenshots: Path | None):
+def exercise_column_sizing(
+    page: Page, url: str, fixture: Path, screenshots: Path | None
+):
     long_name = "Road Trip Favorites From the Original Collection — Expanded Edition"
     destination = "Road Trip Favorites for Weekend Drives and Summer Get-Togethers"
     path = "Archive/2026/RemasteredConcertRecordingsFromTheOriginalTour/Nova - Echo.mp3"
@@ -406,7 +415,9 @@ def exercise_column_sizing(page: Page, url: str, fixture: Path, screenshots: Pat
             )
             review["playlists"].append(entry)
         review["ambiguous"][0]["candidates"][0].update(
-            relative_path=path, duration_seconds=74_074_080, file_size_bytes=123_456_789_012
+            relative_path=path,
+            duration_seconds=74_074_080,
+            file_size_bytes=123_456_789_012,
         )
         route.fulfill(response=response, json=review)
 
@@ -436,9 +447,7 @@ def exercise_column_sizing(page: Page, url: str, fixture: Path, screenshots: Pat
     for width in (900, 1024, 1280, 1440):
         page.set_viewport_size({"width": width, "height": 1550})
         assert_compact_columns(definitions, [2, 3, 4, 5])
-        split_words = definitions.locator(
-            "tbody tr > :nth-child(-n+2)"
-        ).evaluate_all(
+        split_words = definitions.locator("tbody tr > :nth-child(-n+2)").evaluate_all(
             r"""cells => cells.flatMap(({firstChild}) => {
               const range = document.createRange();
               return Array.from(firstChild.textContent.matchAll(/\p{L}+/gu))
@@ -452,7 +461,9 @@ def exercise_column_sizing(page: Page, url: str, fixture: Path, screenshots: Pat
         )
         assert not split_words, (width, split_words)
         if screenshots and width in (900, 1440):
-            review.screenshot(path=screenshots / f"playlist-definitions-stress-{width}.png")
+            review.screenshot(
+                path=screenshots / f"playlist-definitions-stress-{width}.png"
+            )
         page.locator("#portable-ambiguous").click()
         expect(candidates).to_contain_text(path)
         expect(candidates).to_contain_text("1234568:00")
@@ -462,29 +473,39 @@ def exercise_column_sizing(page: Page, url: str, fixture: Path, screenshots: Pat
         expect(matches).to_be_hidden()
 
 
-def exercise_owner_layout(page: Page, url: str, fixture: Path, screenshots: Path | None):
+def exercise_owner_layout(
+    page: Page, url: str, fixture: Path, screenshots: Path | None
+):
     name = "WST Carol and Jamie"
 
     def owner_review(route):
         # Reproduce the accepted review counts without loading the owner's JSON.
         response = route.fetch()
         review = response.json()
-        review["playlists"] = [dict(
-            review["playlists"][0],
-            name=name, destination=name, action="new",
-            songs=961, final_songs=961, final_children=0,
-        )]
+        review["playlists"] = [
+            dict(
+                review["playlists"][0],
+                name=name,
+                destination=name,
+                action="new",
+                songs=961,
+                final_songs=961,
+                final_children=0,
+            )
+        ]
         review["playlist_counts"]["new"] = 1
         review["song_counts"]["automatic"] = 961
         route.fulfill(response=response, json=review)
 
     page.goto(f"{url}admin")
     page.route(REVIEW, owner_review, times=1)
-    page.locator("#portable-file").set_input_files({
-        "name": "wst-carol-and-jamie-layout-fixture.json",
-        "mimeType": "application/json",
-        "buffer": (fixture / "clean.json").read_bytes(),
-    })
+    page.locator("#portable-file").set_input_files(
+        {
+            "name": "wst-carol-and-jamie-layout-fixture.json",
+            "mimeType": "application/json",
+            "buffer": (fixture / "clean.json").read_bytes(),
+        }
+    )
     review = page.get_by_role("dialog", name="Review Playlist Import")
     definitions = review.locator("#portable-definitions")
     row = definitions.locator("tbody tr")
@@ -494,7 +515,9 @@ def exercise_owner_layout(page: Page, url: str, fixture: Path, screenshots: Path
         page.set_viewport_size({"width": width, "height": 900})
         assert_compact_columns(definitions, [2, 3, 4, 5])
         if screenshots:
-            review.screenshot(path=screenshots / f"playlist-definitions-carol-jamie-{width}.png")
+            review.screenshot(
+                path=screenshots / f"playlist-definitions-carol-jamie-{width}.png"
+            )
 
 
 def main() -> None:

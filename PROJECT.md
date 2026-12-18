@@ -11739,3 +11739,145 @@ evaluation while permitting defect corrections, usability corrections,
 and minor presentation refinements. Issue additional release candidates
 as needed. Release `v1.0.0` after explicit acceptance by both the owner
 and architect. Defer genuinely new functionality until after `v1.0.0`.
+
+## Assignment H — Production acceptance and release candidate
+
+The owner and architect approved the execution plan below. Assignments A
+through G remain closed. H began from clean master at
+`01b7a5fe541420909d31ba8fd75498c598eecc30`.
+
+### Approved release and deployment decisions
+
+- Keep WST disabled at boot on Steve and retain
+  `http://steve.local:8000/` as the public invitation URL.
+- Verify the actual Invite Players workflow in H4, including camera
+  scanning and contestant joining from an owner device.
+- Play scored physical acceptance games on a disposable copy of the
+  production database. Reserve production game history for genuine owner
+  use.
+- H4 may use the H5 candidate installation with a temporary database
+  override if it provides equivalent isolation, safeguards, and rollback.
+  Before H4, verify that the production database is protected from the test
+  service and that the immediate predecessor environment and backup are
+  available for rollback. Verify the effective scratch database path before
+  any scored game. For H5, stop the service, remove the temporary override,
+  and verify the effective production path before cutover. Use a separate
+  staging installation if equivalent safeguards cannot be established.
+- Additional independent auditing and filesystem power-loss durability
+  testing are outside the H gate unless new evidence warrants review.
+- Use Git tag `v1.0.0-rc.1` and Python package version `1.0.0rc1`.
+  Follow the established release publication practice, including an
+  annotated tag and verification on origin.
+
+### Approved execution sequence
+
+1. **H1 — Scope and QR disposition.** Record the approved decisions and
+   distinguish expected behavior in the A2b fixture from configured LAN
+   behavior. Leave the physical invitation workflow for H4.
+2. **H2 — Integrated regression.** Run the full Python and JavaScript
+   suites and all 13 documented Firefox runners on disposable fixtures.
+   Check lint, formatting, lockfile, and Git whitespace. Record the
+   source revision, actual counts, browser and automation tool versions,
+   and any infrastructure failures. Refer new defects to the architect
+   before application changes.
+3. **H3 — Release preparation.** Prepare version metadata, lockfile and
+   release documentation, including compatibility, known limitations,
+   upgrade and rollback. Build the sdist, wheel and hash-locked offline
+   bundle from the reviewed release commit. Verify clean installation,
+   packaged resources, the initializer and installed service on disposable
+   data. Record artifact checksums and reuse the verified bundle.
+4. **H4 — Owner candidate acceptance.** Review both roles on representative
+   LAN devices. Scan the QR and join as a contestant. Use the imported
+   WST Carol and Jamie playlist in a scored game on the disposable copy.
+   Verify audible playback, buzz, reveal, scoring, completion and the
+   corresponding archive, plus one representative Administration preview.
+   Record devices, actual browser versions, build and outcomes. Carry
+   forward the accepted import, maintenance and sound evidence unless a
+   candidate change or finding calls for a focused repeat.
+5. **H5 — Release, production cutover and evaluation.** After candidate
+   approval, publish the annotated RC tag and release through the
+   established process. Schedule a graceful stop and verify a stopped
+   SQLite backup and the immediate predecessor environment. Install or
+   cut over the verified bundle, preserving the production database,
+   configuration and SSD safeguards. Verify versions, service identity,
+   mount and database settings, journal, LAN access, graceful restart and
+   persistence. Use the documented rollback if needed. Successful
+   cutover starts the open-ended owner evaluation under the feature freeze.
+
+Earlier acceptance remains applicable to the A and B presentation work,
+C real-device sounds, D and E audit and initializer work, F storage and
+service operation, and G production catalog and 961-song playlist import.
+H adds one integrated candidate game, a real invitation scan, and RC
+package and cutover verification. Further RCs may deliver defect fixes,
+usability corrections or minor presentation refinements. Final v1.0.0
+requires explicit owner and architect acceptance. New functionality
+remains deferred until after v1.0.0.
+
+### H1 — Invite Players disposition
+
+The A2b visual review launched the server on loopback without
+`WST_PUBLIC_URL`. An unset or blank value produces an empty invite
+address and QR source. The connected Songmaster sees a disabled Invite
+Players button with a configuration hint. The bind address and public
+invitation address are separate settings. The application uses the
+normalized configured address when generating both the displayed URL
+and the QR image.
+
+On the source baseline, a focused automated check used two live loopback
+servers with disposable databases and launched Firefox 155.0 with
+Playwright 1.56.0. In a connected Songmaster lobby, the blank configuration
+disabled the button and showed the configuration hint. Setting
+`WST_PUBLIC_URL=http://steve.local:8000/` enabled the button, opened the
+dialog, displayed the configured address and loaded the server-generated
+image. The Python production web tests independently compare the QR
+encoding with the displayed URL. The A2b observation is expected
+configuration behavior. H4 retains physical camera scanning, LAN
+reachability via the scanned address, and contestant joining.
+
+### H2 — Integrated automated verification
+
+The source baseline was `01b7a5fe541420909d31ba8fd75498c598eecc30`,
+with only this Assignment H documentation edited during the run.
+Application tests and browser runners used disposable SQLite databases
+and synthetic media. The first sandboxed runs encountered denied
+loopback socket creation. The full Python and Firefox runs were restarted
+with loopback access. The JavaScript suite and static checks ran locally.
+
+| Check | Result |
+|---|---|
+| Python, CPython 3.14.10 and pytest 9.2.0 | 1,360 passed. The F2a baseline at `869258c` was 1,330. F2b added 18 safe-removal helper cases and G2 added 12 Android inventory converter cases. No collected cases were removed. |
+| JavaScript, Node.js 22.23.3 | 145 passed across 18 files, matching the F2a count. |
+| Ruff 0.17.3 lint | Passed. |
+| Ruff 0.17.3 formatting | Check reported 73 files requiring formatting versus 72 at F2a using the same Ruff version. The additional file is `tests/browser/run_portable_playlist_regressions.py`, changed in G2. No formatting changes were made. |
+| Dependency lockfile, uv 0.13.6 | Offline locked check passed with 67 resolved packages. |
+| Git whitespace | Working-tree and index checks passed. |
+| Firefox browser regression runners | All 13 passed, matching the F2a suite count. Every runner reported launched Firefox 155.0 with Playwright 1.56.0. |
+
+Passing runners covered Administration, Audio Lifecycle, Catalog Mutations,
+Catalog Problems, Catalog Rebuild, Catalog Songs, Game History, Live
+Lifecycle, Playback and Scoring, Playlist Sort, Portable Playlists,
+Presentation Sort, and Production UI. Administration emitted the previously
+recorded Playwright `Target closed` teardown warning and exited successfully.
+The preexisting local uv cache was read-only under the sandbox. The offline
+lockfile check passed using a temporary cache. No application defects were
+discovered.
+
+### H1 and H2 architect acceptance and closeout
+
+The architect accepted the H1 QR disposition and the H2 integrated
+functional regression results. The physical invitation scan and contestant
+join remain H4 acceptance checks.
+
+The architect approved formatting only
+`tests/browser/run_portable_playlist_regressions.py`. Review of the diff
+and matching Python syntax trees, including type comments, verified a
+formatting-only change. The targeted Portable Playlists runner passed
+against a disposable fixture in launched Firefox 155.0 with Playwright
+1.56.0. Ruff 0.17.3 repository-wide lint and the targeted formatting
+check passed. The repository-wide formatting check reported the same
+72 files as the F2a baseline. The pre-existing formatting debt is
+deferred until after v1.0.0.
+
+**H1 and H2 are accepted and formally closed.** The integrated results
+above remain the accepted baseline. The targeted rerun verifies the
+formatting correction. H3 has not begun.
