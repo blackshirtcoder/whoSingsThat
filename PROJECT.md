@@ -11917,3 +11917,77 @@ Verify the installed wheel and service with disposable fixtures, record
 the source revision and artifact checksums, and retain the verified bundle
 for later acceptance and cutover. The agreed open-ended evaluation and
 feature freeze continue to govern the release.
+
+### H3b — Candidate artifact acceptance
+
+The architect formally accepted the local v1.0.0-rc.1 artifacts built
+from clean master at `ba05022cddff4719cc2ddf14e0c375561a886f5c`.
+The sdist, wheel and hash-locked Linux x86-64 offline bundle were verified.
+The wheel was installed outside the source checkout using the extracted
+bundle. The installed initializer, OpenAPI, assets, and two startup and
+graceful shutdown cycles passed on disposable fixtures.
+
+**H3 is formally closed.**
+
+### H4 — Owner physical acceptance
+
+**Accepted by the owner and architect. H4 is formally closed.** Steve ran the installed
+candidate from `ba05022cddff4719cc2ddf14e0c375561a886f5c`. The Songmaster
+used Firefox 161.0.1 (64-bit) on Steve. The contestant used Firefox 160.0.1
+on a Google Pixel 6 Pro. LAN connectivity and OpenAPI version
+`1.0.0rc1` were verified. Invite Players displayed the QR code, which the
+owner scanned and used to join as the contestant.
+
+The owner completed a six-round game using **WST Carol and Jamie**.
+Music was audible, buzzing and scoring worked, and the winner's cheer
+played. The archive agreed exactly with the played rounds and scores.
+Administration song preview worked, and catalog maintenance controls
+were available. The owner reported zero functional or presentation defects.
+
+Acceptance used `/var/lib/wst/h4-rc1.ar7ShD/wst.sqlite3` under the H4
+service override. The verified stopped production backup is
+`/var/backups/wst/pre-rc1-h4.SaMx9O/wst.sqlite3`. The immediate rollback
+environment is `/opt/wst/venv.pre-rc1-0.3.0-v49`. The older
+`/opt/wst/venv.previous` remains available.
+
+A follow-up unprivileged check on Steve confirmed the service was active
+and disabled at boot, the H4 drop-in and scratch write path were still
+effective, the expected SSD UUID was mounted, and the installed package
+and LAN OpenAPI both reported `1.0.0rc1` before the H5 cutover.
+
+### H5 — Production cutover
+
+**Accepted by the owner and architect. H5 is formally closed.** Steve
+reused the verified `1.0.0rc1` installation built from
+`ba05022cddff4719cc2ddf14e0c375561a886f5c` and switched it to the
+permanent production database. The owner verified graceful H4 shutdown,
+matching production database and backup checksums, removal of the H4
+overrides, and unchanged permanent configuration. Two production starts
+and a graceful shutdown passed. The production service used the expected
+database path and service identity with read-only SSD access. WST was
+active and disabled at boot, with final PID `252888`. On a Pixel 6 Pro
+using Firefox 160.0.1, the owner confirmed the game page and OpenAPI
+version `1.0.0rc1` over the LAN.
+
+The H4 acceptance materials are retained at
+`/var/lib/wst/h4-rc1-retired.UF5ZAx`. The verified production backup is
+`/var/backups/wst/pre-rc1-h4.SaMx9O/wst.sqlite3`. The immediate
+application rollback environment is
+`/opt/wst/venv.pre-rc1-0.3.0-v49`. The older
+`/opt/wst/venv.previous` remains available.
+
+### Assignment H closeout and RC evaluation
+
+**Assignment H is formally closed with zero outstanding approved
+requirements or defects.** The accepted v1.0.0-rc.1 candidate entered
+open-ended owner production evaluation on **December 17, 2026**, with no
+predetermined duration. The agreed feature freeze permits defect and
+usability corrections and minor presentation refinements. Further RCs
+may be issued as needed. New functionality and the existing 72-file
+formatting debt remain deferred until after v1.0.0. Final v1.0.0 remains
+pending explicit acceptance by both the owner and architect.
+
+When created, the annotated `v1.0.0-rc.1` tag must point to the exact
+verified artifact source commit
+`ba05022cddff4719cc2ddf14e0c375561a886f5c`. This documentation-only
+closeout will be recorded in a separate commit.
