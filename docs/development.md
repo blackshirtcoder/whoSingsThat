@@ -6,6 +6,8 @@ Run the commands below from the checkout root on a POSIX system.
 
 For the approved move from Steve to wxclock, follow the
 [production migration plan and acceptance gates](production-migration.md).
+Use the [wxclock operational record](wxclock-m03.md) for the installed
+system units, access boundary, verification and disposable test procedure.
 The SSD synchronization and unit installation procedures below remain
 specific to Steve. Never initialize over a migration database.
 
@@ -376,15 +378,16 @@ Normal startup uses Assignment E's compatibility and migration checks.
 
 ### Operate the service
 
-Start the service with the SSD attached and the initialized production
-database configured. Confirm HTTP is ready. Keep WST disabled at boot on
-Steve per the approved Assignment H plan. Use the unit as the only server
-for the production database.
+On Steve, start the service with the SSD attached and the initialized
+production database configured. Confirm HTTP is ready. Preserve Steve's
+current enabled boot setting through final wxclock acceptance. M08 owns
+the later switch to manual travel operation. Use the unit as the only
+server for the production database.
 
 ```bash
 sudo systemctl start wst.service
 curl --fail --retry 10 --retry-connrefused -o /dev/null http://steve.local:8000/openapi.json
-systemctl is-enabled wst.service  # Expected output: disabled
+systemctl is-enabled wst.service  # Enabled until the approved M08 switch
 
 sudo systemctl status wst.service
 sudo journalctl -u wst.service -b -n 100

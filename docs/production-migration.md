@@ -1,8 +1,9 @@
 # WST production migration from Steve to wxclock
 
-Charlie accepted M01 on December 21, 2026. M02 documents the approved
-architecture and the proposed implementation sequence. Nothing in this
-plan records a completed deployment or authorizes implementation.
+Charlie accepted M01 and M02 on December 21, 2026. M02 documents the
+approved architecture and implementation sequence. The [M03 record](wxclock-m03.md)
+documents the prepared host and disposable acceptance. The staged mirror
+design is approved in principle. M04 implementation awaits authorization.
 Steve remains primary until M08. The release candidate remains under
 evaluation. Refer any necessary application change to Charlie before coding.
 

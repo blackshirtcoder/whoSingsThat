@@ -1,9 +1,10 @@
 # Who Sings That? — PROJECT.md
 
-**December 21, 2026 — Production migration.** Charlie accepted WST-M01.
-The [WST-M02 migration plan](docs/production-migration.md) records the
-approved wxclock architecture and M03–M08 acceptance gates. Steve remains
-primary until cutover. The existing RC1 evaluation and feature freeze continue.
+**December 21, 2026 — Production migration.** Charlie accepted WST-M01
+and M02. [M03 infrastructure preparation](docs/wxclock-m03.md) installed
+RC1 on wxclock and verified it with disposable data. WST is stopped and
+disabled there. Steve remains primary until cutover. The existing RC1
+evaluation and feature freeze continue.
 
 ## Status
 
@@ -12012,3 +12013,15 @@ that state until final wxclock acceptance. Then disable automatic startup
 on Steve while retaining manual travel operation, the SSD and the independent
 database. No database synchronization is planned. Defer both OTT follow-ups
 until WST migration is complete.
+
+## WST-M03 — wxclock infrastructure preparation
+
+Charlie approved M03 and the staged local mirror design in principle.
+The M02 documentation checkpoint is `5c44c780537d9213bba34716d5b1447522245bcc`.
+The [installation and acceptance record](docs/wxclock-m03.md) covers the
+private runtime, dedicated system service, independent port filter, LAN and
+Tailscale checks, shutdown and cleanup. No production data was transferred.
+The target has no production database and its music directory is empty.
+The independent firewall loader is enabled. The WST application is disabled.
+Shared-user authorization, physical QR join and reboot remain acceptance
+items. M04 requires separate authorization.
