@@ -1,0 +1,7 @@
+{
+  "filesystem_uuid": "415b3eb5-c2d0-4717-bddd-6913cbba53a6",
+  "reserve_gib": 20,
+  "pending_warning_mib": 512,
+  "pending_limit_mib": 4096,
+  "backup_timeout_seconds": 120
+}

@@ -6,6 +6,11 @@ Run the commands below from the checkout root on a POSIX system.
 
 For the approved move from Steve to wxclock, follow the
 [production migration plan and acceptance gates](production-migration.md).
+For wxclock backups use the [M05A recovery runbook](wxclock-recovery.md)
+and [acceptance record](wxclock-m05.md). Keep the backup utility on
+system Python with its standard library, outside the frozen RC1 venv.
+Both backup classes are unencrypted. Check deployment inputs for secrets
+before capture and verify trusted checksums before recovery.
 Use the [wxclock operational record](wxclock-m03.md) for the installed
 system units, access boundary, verification and disposable test procedure.
 See the [M04 music runbook](wxclock-music.md) for the current local

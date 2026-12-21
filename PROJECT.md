@@ -1,7 +1,9 @@
 # Who Sings That? — PROJECT.md
 
 **December 21, 2026 — Production migration.** Charlie accepted WST-M01
-through M03. [M04 music publication](docs/wxclock-music.md) covers the
+through M04. The [M05A operational record](docs/wxclock-m05.md) covers
+key-independent backup and restore acceptance. Both timers stay disabled.
+[M04 music publication](docs/wxclock-music.md) covers the
 administrator-initiated wxclock mirror and startup safeguards. Steve
 remains primary until cutover. The existing RC1 evaluation and feature
 freeze continue.
@@ -12046,4 +12048,30 @@ played one recording per directory with audio output muted. Physical
 listening and broader owner acceptance remain outstanding. The
 [M04 acceptance evidence](docs/wxclock-music.md#m04-acceptance-evidence)
 records the timings and limits. Wxclock WST is stopped and disabled
-with no permanent database. M05 has not begun.
+with no permanent database. Charlie subsequently authorized M05.
+
+## WST-M05 — Automated backup and restoration
+
+Charlie accepted M04. Its implementation, documentation and tests are
+checkpointed in `1b18d2785d3952af6f1df33ced3f47d30e733bc2`.
+Wxclock has independent local SQLite backup and NAS replication
+jobs. Retain ten successful dates at each tier and pin pending copies.
+Keep two distinct accepted deployment generations as they become
+available. The music mirror remains outside those archives.
+
+## WST-M05A — Key-independent recovery
+
+Charlie explicitly rejected encryption of database backups. He prefers
+straightforward restoration without the risk of losing a key. Inspection
+found no live credentials or private keys in the RC1 deployment package.
+Both classes now use identical unencrypted packages locally and on the
+NAS, with a manifest and checksums. Read access exposes their contents.
+Review future deployment inputs for secrets before capture.
+
+The [recovery runbook](docs/wxclock-recovery.md) documents operation,
+capacity limits, isolated restoration and the approval boundary for
+any production replacement. The [M05A evidence](docs/wxclock-m05.md)
+records retention, recovery, offline reconstruction and game acceptance
+with disposable data. Steve remains primary. Wxclock WST and both backup
+timers remain stopped and disabled. Its production database is absent.
+M06 requires separate authorization.

@@ -1,0 +1,22 @@
+[Unit]
+Description=WST verified local SQLite snapshot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/wst-backup snapshot
+TimeoutStartSec=10min
+TimeoutStopSec=15s
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+ProtectSystem=strict
+ReadWritePaths=/var/backups/wst
+InaccessiblePaths=-/mnt -/srv
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+LimitCORE=0

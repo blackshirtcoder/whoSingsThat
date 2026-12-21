@@ -1,0 +1,10 @@
+[Unit]
+Description=WST backup schedule (Pacific)
+
+[Timer]
+OnCalendar=*-*-* 04:00:00 America/Los_Angeles
+Persistent=yes
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

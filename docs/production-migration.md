@@ -3,7 +3,9 @@
 Charlie accepted M01 and M02 on December 21, 2026. M02 documents the
 approved architecture and implementation sequence. The [M03 record](wxclock-m03.md)
 documents the prepared host and disposable acceptance. Charlie accepted
-M03 and authorized [M04 local music publication](wxclock-music.md).
+M03 and [M04 local music publication](wxclock-music.md). The
+[M05A acceptance record](wxclock-m05.md) and
+[recovery runbook](wxclock-recovery.md) cover the installed backup jobs.
 Steve remains primary until M08. The release candidate remains under
 evaluation. Refer any necessary application change to Charlie before coding.
 
@@ -238,7 +240,7 @@ For all track IDs the same method gives
 These logical comparisons complement the file checksum of a closed
 snapshot and independent schema and integrity checks.
 
-## Approved backup policy for M05
+## Approved backup policy for M05 and M05A
 
 | Operation | Pacific time | Retention |
 |---|---|---|
@@ -249,8 +251,16 @@ snapshot and independent schema and integrity checks.
 Use persistent systemd timers with `America/Los_Angeles`, independent
 WST jobs, locks and journals. Reuse the operational pattern of verified
 staging, manifests and publication. Do not depend on another application's
-scripts, jobs, locks or retention. The NAS parent exists. Creating and
-protecting WST's destination and testing its effective permissions await M05.
+scripts, jobs, locks or retention. M05 created the WST-specific directories.
+In M05A Charlie rejected backup encryption for the database to keep
+recovery straightforward and independent of keys. Deployment inspection
+found no operational secrets. Both tiers now store identical plaintext
+packages for both classes. CIFS projects readable modes. Readers can see
+backup contents. Verify packages against independent trusted checksums
+and review all deployment inputs before capture. Exclude secrets and
+consult Charlie if sensitive material is required. No key is needed.
+The timers are installed and disabled.
+Enable them only at authorized cutover with a verified production database.
 
 Keep database and deployment archives separately protected locally and on
 the NAS. Include the runtime, offline bundle, hashes, configuration, units,
@@ -298,6 +308,7 @@ and resolve failures before advancing. Never interrupt the shared NAS mount.
 | M03 — Prepare wxclock | Verify release hashes again, install the private runtime and locked bundle, check dependencies, system service confinement, protected directories, TCP 8000 rules and one-worker startup with disposable data. Confirm existing services remain available. Keep production access closed until ready. |
 | M04 — Publish local music | Review the separate manual tool and startup checks. Test fault cases on fixtures before the first approved transfer. Validate the three selections against the source database. Test service reads and denied writes, interrupted staging, rollback, restart and the 961-song selection latency. No catalog changes. |
 | M05 — Backups and restoration | Implement the approved policy on isolated data first. Demonstrate ten-date retention at both tiers, pending protection, independent local backups, failed replication, automatic catch-up, capacity alerts, corrupt backup rejection and both restore paths. |
+| M05A — Key-independent recovery | Inspect deployment contents, verify unencrypted replacements and restore both classes before retiring the previous mechanism. Recheck retention, outage retry and identity preservation. |
 | M06 — Migration rehearsal | Take an authorized online snapshot, transfer securely and verify a disposable local copy. Compare every table, sequence, fingerprint and direct and resolved membership set. Confirm RC1 opens without migration. Keep the rehearsal separate from production. |
 | M07 — Integrated acceptance | Use a disposable copy for scored play. Test LAN QR join, authorized Tailscale and denied access, desktop and phone browsers, WebSockets, audio, buzz, reveal, scoring, reconnect, history and administration preview. Test normal reboot in an approved host window, local-only operation and recovery drills. Verify OTT, piClock, health tracker and SFTP before and after. |
 | M08 — Production cutover | Obtain approval and a quiet window. Take and verify a fresh snapshot, compare source and destination, remove rehearsal overrides, confirm permanent paths, start wxclock and validate network, playback, history, backup and boot behavior. Obtain final acceptance before disabling automatic WST startup on Steve. Preserve manual travel operation and verify it without enabling startup. |

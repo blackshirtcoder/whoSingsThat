@@ -1,0 +1,22 @@
+[Unit]
+Description=WST verified backup replication
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/wst-backup replicate --scheduled
+TimeoutStartSec=30min
+TimeoutStopSec=15s
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_DAC_OVERRIDE
+ProtectSystem=strict
+ReadWritePaths=/var/backups/wst /mnt
+InaccessiblePaths=-/srv -/var/lib/wst
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+LimitCORE=0

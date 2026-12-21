@@ -1,0 +1,10 @@
+[Unit]
+Description=WST replicate schedule (Pacific)
+
+[Timer]
+OnCalendar=*-*-* 00,04,08,12,16,20:15:00 America/Los_Angeles
+Persistent=yes
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

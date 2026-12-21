@@ -1,0 +1,253 @@
+# wxclock WST backup and recovery runbook
+
+Charlie chose straightforward recovery without encryption or key custody
+for WST database backups. M05A uses the same key-independent format for
+the reviewed deployment files. The utility only needs the operating
+system's Python 3 standard library, SQLite and Pacific timezone data.
+RC1 remains separate. Install the utility at `/usr/local/sbin/wst-backup`
+(root 0750), settings at `/etc/wst/backup.json` and these instructions at
+`/etc/wst/RECOVERY.md` (both root 0600).
+
+## Before cutover
+
+Keep both timers stopped and disabled until authorized cutover has
+provided a validated production database. Use disposable data for tests.
+Keep an independently trusted copy of the utility, these instructions,
+the release checksums and known package hashes for recovery.
+
+Both tiers contain plaintext. Anyone able to read NAS files can read the
+data, including game history, names, catalog and host configuration.
+CIFS projects broadly readable permissions. Server ACLs were not audited.
+SHA-256 and logical checks detect corruption. A writer could replace both
+data and manifest. Compare with the local receipt or another trusted
+digest before trusting recovered files, especially executable content.
+A share writer can also delete backups. Never include credentials or
+private keys. Review proposed changes to the files below before capture.
+
+## Operations
+
+The persistent timers use America/Los_Angeles. Local online backup runs
+at 04:00. Replication runs at 04:15 with catch-up checks at 08:15, 12:15,
+16:15, 20:15 and 00:15. A completed day with no pending work is skipped
+on retry. A caught-up run before 04:00 belongs to the preceding backup
+day. systemd coalesces missed activations. It cannot reconstruct lost days.
+
+Only at authorized cutover, verify the account, source, actual device UUID
+and production paths. Run one successful snapshot and replication before
+enabling both timers. Check the next triggers.
+
+```bash
+sudo systemd-analyze verify wst-{backup,replicate}.{service,timer}
+sudo systemctl start wst-backup.service
+sudo systemctl start wst-replicate.service
+sudo /usr/local/sbin/wst-backup status
+sudo systemctl enable --now wst-backup.timer wst-replicate.timer
+systemctl list-timers --all 'wst-*'
+```
+
+Inspect status and logs during normal operation or after a failed job.
+
+```bash
+sudo /usr/local/sbin/wst-backup status
+systemctl show wst-{backup,replicate}.service -p Result -p ExecMainStatus
+sudo journalctl -u wst-backup.service -u wst-replicate.service --since '2 days ago'
+sudo journalctl -t wst-backup --since '2 days ago'
+sudo du -sh /var/backups/wst/{database,deployment}
+df -h /var/backups/wst
+findmnt -rn -T /mnt/synology01/Other/backups/WST -o TARGET,SOURCE,FSTYPE
+```
+
+Investigate stale local dates, pending counts, verification failures and
+unexpected free-space changes immediately. The journal and status command
+are local indicators. No external notification channel is configured.
+Before 04:15 the new local date can legitimately be awaiting replication.
+For a forced verification run `sudo /usr/local/sbin/wst-backup replicate`.
+If the share is down, let the next retry catch up. Do not unmount it or
+write to the underlying placeholder. Require CIFS `//synology01/syn01`
+at `/mnt/synology01`, the normal chubbard ownership and no group or other
+write bit on the destination directories.
+
+Local root-only 0700 directories are `/var/backups/wst/database` and
+`/var/backups/wst/deployment`. NAS counterparts are
+`/mnt/synology01/Other/backups/WST/database` and
+`/mnt/synology01/Other/backups/WST/deployment`. Each local 0600 .wst
+file is one canonical UTF-8 JSON manifest line, LF, then the closed SQLite
+snapshot or deployment tar. NAS publication stages and verifies this same byte
+sequence before renaming it. The manifest and payload travel as one
+atomic file. Keep the original filenames. Restore extracts separate
+manifest.json and snapshot.sqlite3 or deployment.tar files. Do not point
+SQLite directly at a .wst package. A NAS restore checks the corresponding
+local .sent checksum when present and works without local backup files.
+
+The live file must be wst:wst 0600 under a wst:wst 0700 state directory.
+SQLite opens it with mode=ro. The online copy has a 120-second progress
+deadline, a one-second busy timeout and an outer ten-minute service limit.
+A separate private verification copy runs with query_only after opening
+a writable file so SQLite evaluates CHECK constraints. Verification
+compares the exact RC1 schema and revision, integrity, foreign keys,
+row counts and M02 logical hashes of every table including sequences.
+Canonical JSON uses sorted keys, compact separators, unescaped Unicode
+and no NaN. Each table contributes its ordered columns and rows sorted
+by their JSON encoding. SHA-256 also covers the entire closed payload.
+
+The local job never waits for the NAS lock. After a verified publication,
+keep ten distinct backup dates per tier. A matching hidden .sent checksum
+records a verified remote copy. Unsent dates stay pinned outside rotation.
+Retry verifies existing copies and sends missing dates oldest first.
+An invalid existing copy blocks destructive rotation. Isolate and
+investigate it before any separately approved repair. Do not fabricate
+receipts. Keep the last verified copies. Review hidden .partial-, .online-
+and .verify- remnants only after confirming no active jobs or restores.
+An interrupted CIFS operation can remain in kernel I/O beyond the systemd
+timeout. Local snapshots still run independently.
+
+Each job checks free space, reserving 20 GiB plus work space. The pending
+warning threshold is 512 MiB or more than one queued generation. The
+4 GiB pending ceiling per class stops new writes before unbounded growth.
+Each payload is limited to 128 MiB. Alert Charlie and resolve capacity or
+replication before reaching those limits. Never delete pending generations
+to satisfy retention. Restore directories are outside rotation and must
+be removed by exact path after use.
+
+## Deployment acceptance
+
+Keep the latest two verified, distinct deployment generations. Capture
+before an approved change and again after accepting it.
+Do not capture an unaccepted candidate. The
+first capture requires a protected input directory with the original
+offline tar.gz, SOURCE-REVISION and BUNDLE-SHA256SUMS. For subsequent
+RC1 configuration changes the verified preceding archive supplies those
+files. Unchanged inputs yield no new generation. Before capture, inspect
+all files in HOST_FILES and the release inputs. Any new secret must
+be excluded with a separate recovery procedure or referred to Charlie
+before capture. Scheduled replication can publish a new generation
+automatically.
+
+```bash
+sudo /usr/local/sbin/wst-backup capture --release-dir "$verified_release_dir"
+sudo /usr/local/sbin/wst-backup capture
+sudo /usr/local/sbin/wst-backup replicate --kind deployment
+```
+
+The archive includes the original CPython, locked wheels and WST wheel
+inside the offline bundle, plus the wxclock environment, WST-only nft
+file, units, music condition, both tools, settings and these instructions.
+The mirror is excluded. Review the explicit file
+list, pinned release hashes, schema and compatibility before accepting a
+different release or adding new configuration files. When recovering
+the historical M05 predecessor, use the M05A backup command, both M05A
+backup service units and this runbook in place of the four superseded
+files in that archive. Never downgrade a live database by guessing
+release compatibility.
+
+## Independent restoration
+
+1. Record the desired date, release, manifest identity and caller's
+   authorization. Inspect local or NAS filenames with sudo. Use the
+   basename without .wst. Work in private local storage. Do not invoke
+   database initialization, catalog maintenance or the live service.
+2. Run the desired commands below. Each creates a unique root-only
+   restore directory under /var/backups/wst, verifies the package and
+   checks the extracted payload against its manifest. A failed command
+   invalidates that attempt. Compare the reported hashes with recorded
+   acceptance evidence and an independent copy when available.
+
+```bash
+sudo /usr/local/sbin/wst-backup restore database "$date"
+sudo /usr/local/sbin/wst-backup restore database "$date" --nas
+sudo /usr/local/sbin/wst-backup restore deployment "$generation"
+sudo /usr/local/sbin/wst-backup restore deployment "$generation" --nas
+```
+
+3. For host loss, provision a trusted Linux x86-64 recovery host with
+   the OS dependencies above. Use a trusted M05A tool and a private
+   local copy of a single .wst file under a root-only directory. Set
+   tool and backup_file to the absolute paths. Use the original .wst
+   name. Compare the whole file with a trusted SHA-256 from the
+   acceptance record or replication journal. Change the final argument
+   to database for a snapshot. This procedure needs no production paths.
+
+```bash
+sudo sha256sum "$backup_file"
+sudo /usr/bin/python3 -IB - "$tool" "$backup_file" deployment <<'PY'
+import os, runpy, sys, tempfile
+from pathlib import Path
+os.umask(0o077)
+tool, filename, kind = sys.argv[1:]
+assert kind in ("database", "deployment")
+b = runpy.run_path(tool)
+src = Path(filename).resolve(strict=True)
+work = Path(tempfile.mkdtemp(dir=src.parent))
+data = b["read"](src)
+manifest, payload = b["check"](kind, src.stem, "production", data, work)
+out = work / ("deployment.tar" if kind == "deployment" else "snapshot.sqlite3")
+out.write_bytes(payload)
+assert b["package"](kind, src.stem, "production", out.read_bytes(), work) == data
+(work / "manifest.json").write_bytes(b["encode"](manifest))
+print(out, manifest["sha256"])
+PY
+```
+
+4. On a clean isolated host or in an empty private reconstruction directory,
+   inspect the verified deployment tar and extract into a new directory.
+   The following commands assume a root shell with umask 077 and the
+   verified tar path in archive. Check the release against trusted values
+   before executing recovered files. Never extract over the running host.
+
+```bash
+set -euo pipefail
+umask 077
+mkdir recovery
+cd recovery
+tar -xf "$archive" --no-same-owner
+bundle=whosingsthat-1.0.0rc1-linux-x86_64-offline.tar.gz
+echo "5704c27eba89e163b608836397a46fb860338d7d661ff89c7daca682f3af95f9  $bundle" | sha256sum -c -
+echo "80f299485f1a9375dd1cb2baa5e736d8b3529a353c411025f209eb509c8b6d6f  BUNDLE-SHA256SUMS" | sha256sum -c -
+test "$(cat SOURCE-REVISION)" = ba05022cddff4719cc2ddf14e0c375561a886f5c
+mkdir offline
+tar -xzf "$bundle" -C offline --no-same-owner
+(cd offline && sha256sum --quiet -c ../BUNDLE-SHA256SUMS)
+offline/python/cpython-3.14.10-linux-x86_64-gnu/bin/python3.14 -I -m venv venv
+venv/bin/python -I -m pip --isolated --disable-pip-version-check install --no-index --no-cache-dir --only-binary=:all: --require-hashes --find-links offline/wheelhouse -r offline/runtime-requirements.txt
+venv/bin/python -I -m pip --isolated --disable-pip-version-check install --no-index --no-cache-dir --no-deps offline/dist/whosingsthat-1.0.0rc1-py3-none-any.whl
+venv/bin/python -I -m pip check
+venv/bin/python -IB -c 'import sys, importlib.metadata as m; print(sys.version, m.version("whosingsthat"))'
+```
+
+5. Expect CPython 3.14.10, WST 1.0.0rc1 and 58 applicable dependency
+   pins. Compare each recovered host file with the manifest. For a
+   replacement host rebuild the venv at its final path. Recreate the
+   non-login wst account and M03 ownership and confinement. Use the
+   recovered wxclock units and configuration, ignoring SSD templates.
+   Review device UUIDs, interface, addresses and firewall before enabling
+   anything. Verify systemd units and nft syntax. Republish music from
+   the authoritative NAS with the M04 safeguards.
+   If the authoritative inventory has changed, stop for explicit approval
+   of a fresh baseline. Never silently remap restored track identities.
+6. Test a copy of each snapshot separately as wst:wst 0600 inside its own
+   0700 directory. Provide an isolated network namespace and read-only
+   music. Mask /var/lib/wst, /mnt and backup directories. Set
+   WST_DATABASE_PATH to the disposable absolute path, WST_MUSIC_ROOT to
+   /srv/wst/music, WST_HOST to 127.0.0.1 and WST_PORT to an unused port.
+   Run the recovered Python with `-IB -m who_sings_that.web` as wst in
+   that namespace. Verify readiness, catalog and playlist identities,
+   composite resolution, settings, archived games, preview range reads
+   and a disposable game. Stop gracefully and discard the exercise copy.
+
+## Production replacement requires Charlie's separate approval
+
+Reserve a quiet window, verify no game or maintenance is active and
+record the existing service and timer states. Pause only WST backup jobs
+and stop WST gracefully. Confirm no open SQLite handles. Preserve the
+whole displaced database directory, including any WAL, SHM and journal
+files, as a protected rollback generation. Never mix sidecars. Prepare
+a fresh sibling directory on the same filesystem with wst:wst 0700
+and a copy of the independently verified snapshot named wst.sqlite3,
+wst:wst 0600. Compare checksums again. With the service stopped, move
+the old directory aside and rename the new directory into place.
+Confirm the effective environment, music check, schema and logical
+identities before starting. Verify service, HTTP, browser, media and
+history before admitting users. Reinstate the authorized timer state.
+A failed check requires stopping WST and preserving the failed directory,
+then restoring the original directory and matching release as a unit.
+Escalate discrepancies to Charlie. Keep recovery copies until acceptance.
