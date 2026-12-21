@@ -1,5 +1,10 @@
 # Who Sings That? — PROJECT.md
 
+**December 21, 2026 — Production migration.** Charlie accepted WST-M01.
+The [WST-M02 migration plan](docs/production-migration.md) records the
+approved wxclock architecture and M03–M08 acceptance gates. Steve remains
+primary until cutover. The existing RC1 evaluation and feature freeze continue.
+
 ## Status
 
 **v0.3.0 released on December 16, 2026. The v1.0.0 development roadmap is approved.**
@@ -11991,3 +11996,19 @@ When created, the annotated `v1.0.0-rc.1` tag must point to the exact
 verified artifact source commit
 `ba05022cddff4719cc2ddf14e0c375561a886f5c`. This documentation-only
 closeout will be recorded in a separate commit.
+
+## WST-M01 and M02 — Production migration to wxclock
+
+Charlie accepted the read-only M01 investigation. M02 authorizes source
+verification and documentation only. The [migration plan](docs/production-migration.md)
+governs subsequent assignments and supersedes preliminary M01 proposals.
+Keep the accepted RC1 release, dedicated system service and private runtime.
+Use a manually refreshed local music mirror on wxclock. SQLite and gameplay
+remain independent of NAS availability. Preserve the database intact,
+including song identities, playlist composition and completed games.
+
+Live inspection found Steve enabled at boot after the H5 closeout. Preserve
+that state until final wxclock acceptance. Then disable automatic startup
+on Steve while retaining manual travel operation, the SSD and the independent
+database. No database synchronization is planned. Defer both OTT follow-ups
+until WST migration is complete.

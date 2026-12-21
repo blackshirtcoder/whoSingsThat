@@ -4,6 +4,11 @@ Use a disposable checkout for clean installation and acceptance verification.
 Use the [local setup instructions](../README.md#run-locally) to run the game.
 Run the commands below from the checkout root on a POSIX system.
 
+For the approved move from Steve to wxclock, follow the
+[production migration plan and acceptance gates](production-migration.md).
+The SSD synchronization and unit installation procedures below remain
+specific to Steve. Never initialize over a migration database.
+
 ## Toolchain and installation
 
 The accepted toolchain used CPython **3.14.10**, Node.js **22.23.3**,
