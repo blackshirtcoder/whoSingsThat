@@ -1,14 +1,13 @@
 # Who Sings That? — PROJECT.md
 
-**December 21, 2026 — Production migration.** Charlie accepted WST-M01
-through M07. See [M07 integrated acceptance](docs/wxclock-m07.md)
-for the disposable wxclock rehearsal. The
-[M05A operational record](docs/wxclock-m05.md) covers
-key-independent backup and restore acceptance. Both timers stay disabled.
-[M04 music publication](docs/wxclock-music.md) covers the
-administrator-initiated wxclock mirror and startup safeguards. Steve
-remains primary until cutover. The existing RC1 evaluation and feature
-freeze continue.
+**December 21, 2026 — Production accepted on wxclock.** Charlie accepted
+the RC1 cutover. Steve is stopped and available for manual travel use.
+See the
+[M08 production record](docs/wxclock-m08.md) for wxclock access and
+database verification, the [music runbook](docs/wxclock-music.md) for
+manual publication and the [recovery runbook](docs/wxclock-recovery.md)
+for key-independent backup and restore procedures. The existing RC1
+evaluation and feature freeze continue.
 
 ## Status
 
@@ -12074,8 +12073,9 @@ The [recovery runbook](docs/wxclock-recovery.md) documents operation,
 capacity limits, isolated restoration and the approval boundary for
 any production replacement. The [M05A evidence](docs/wxclock-m05.md)
 records retention, recovery, offline reconstruction and game acceptance
-with disposable data. Steve remains primary. Wxclock WST and both backup
-timers remain stopped and disabled. Its production database is absent.
+with disposable data. At M05A handoff Steve was primary. Wxclock WST
+and both backup timers were stopped and disabled. Its production database
+was absent.
 Charlie accepted M05 and M05A and authorized M06.
 
 ## WST-M06 — Database migration rehearsal
@@ -12097,14 +12097,29 @@ passed database and deployment tests without an installed WST utility.
 Charlie accepted M06 at checkpoint `0b88b3eaffb5c55438d87248774376965607c7c4`
 and authorized rehearsal testing. The [M07 record](docs/wxclock-m07.md)
 covers Firefox gameplay, administration, network boundaries, local audio,
-backup recovery, reboot and owner checks. Only the working copy may
-contain rehearsal games. Keep Steve primary and require separate M08
-authorization and a fresh snapshot for cutover. After Charlie finished,
-the temporary rehearsal unit was removed. Wxclock WST and both permanent
-backup timers are stopped and disabled. Its production database is absent.
+backup recovery, reboot and owner checks. Only the working copy contains
+rehearsal games. After Charlie finished, the temporary rehearsal unit
+was removed. At M07 handoff wxclock WST and both permanent backup timers
+were stopped and disabled. Its production database was absent.
 Charlie accepted M07 and confirmed simultaneous audible playback on
-Steve and his Pixel. Physical QR scanning moves to M08. Defer external
+Steve and his Pixel. Physical QR scanning moved to M08. Defer external
 shared and denied Tailscale identities until suitable testers are available.
+
+## WST-M08 — Production cutover accepted
+
+The [cutover record](docs/wxclock-m08.md) contains the verification
+digests, recovery generations, permanent reboot results and owner
+acceptance. Use <http://wxclock.local:8000/> on the LAN, with
+<http://192.168.1.49:8000/> as fallback, or <http://100.126.165.88:8000/>
+over authorized Tailscale. Administration is unauthenticated.
+
+The fresh online snapshot retained all 5,183 recordings, 961 playlist
+members and the 79-round archive. Charlie verified the playlist, history
+and QR landing page and explicitly accepted production. WST and both
+backup timers start automatically on wxclock. Local and NAS restores
+passed. No release increment was made. Steve's automatic startup was
+disabled only after acceptance. See [travel operation](docs/development.md#operate-the-service).
+Keep the databases independent. No synchronization or merging is authorized.
 
 ## Deferred work after production migration
 
@@ -12117,9 +12132,9 @@ The separate automated timings were under a second. The cause of the
 longer wait remains unconfirmed. The lack of feedback makes the selection
 appear unsuccessful and encourages repeated clicks. Immediately show
 “Preparing playlist…” and prevent duplicate selection requests while
-one is pending. Restore
-appropriate controls after success or failure and show a meaningful
-error when preparation fails. On disconnect, handle the pending request
+one is pending. Restore appropriate controls after success or failure
+and show a meaningful error when preparation fails. On disconnect,
+handle the pending request
 and reconcile with authoritative selection state on reconnect before
 allowing a retry. This usability enhancement requires neither a
 determinate progress indicator nor a performance optimization. Defer

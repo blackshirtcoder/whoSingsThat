@@ -1,5 +1,10 @@
 # WST production migration from Steve to wxclock
 
+**Complete December 21, 2026.** Charlie accepted production on wxclock.
+Steve is stopped with automatic startup disabled and remains available
+for [manual travel use](development.md#operate-the-service). The two
+databases are independent. Do not synchronize or merge them.
+
 Charlie accepted M01 and M02 on December 21, 2026. M02 documents the
 approved architecture and implementation sequence. The [M03 record](wxclock-m03.md)
 documents the prepared host and disposable acceptance. Charlie accepted
@@ -10,12 +15,13 @@ Charlie accepted M05 and M05A. See the [M06 rehearsal record](wxclock-m06.md)
 for the verified online snapshot, complete identity comparison and M07
 activation procedure. RC1 opened the isolated working copy at the existing
 Alembic head. All M02 groups and both post-shutdown file hashes matched.
-Preserve the pristine copy and take a fresh snapshot during an idle M08
-cutover window. Live game state remains on the source host.
+M08 used a fresh production snapshot. Neither rehearsal copy was used.
 Charlie accepted M06 and [M07 integrated acceptance](wxclock-m07.md).
 The M07 record distinguishes rehearsal boot from permanent startup and
 Steve's Tailscale route from an external shared account.
-Steve remains primary until M08. The release candidate remains under
+See the [M08 production record](wxclock-m08.md) for current access,
+database and recovery evidence. The earlier assignments below document
+the deployment decisions and acceptance gates. RC1 remains under
 evaluation. Refer any necessary application change to Charlie before coding.
 
 ## Accepted release and host layout
@@ -268,8 +274,8 @@ packages for both classes. CIFS projects readable modes. Readers can see
 backup contents. Verify packages against independent trusted checksums
 and review all deployment inputs before capture. Exclude secrets and
 consult Charlie if sensitive material is required. No key is needed.
-The timers are installed and disabled.
-Enable them only at authorized cutover with a verified production database.
+M08 enabled both persistent timers after verifying the production
+database, replication and independent restores. Keep them enabled.
 
 Keep database and deployment archives separately protected locally and on
 the NAS. Include the runtime, offline bundle, hashes, configuration, units,

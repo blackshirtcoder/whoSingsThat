@@ -8,10 +8,12 @@ RC1 remains separate. Install the utility at `/usr/local/sbin/wst-backup`
 (root 0750), settings at `/etc/wst/backup.json` and these instructions at
 `/etc/wst/RECOVERY.md` (both root 0600).
 
-## Before cutover
+## Production scope
 
-Keep both timers stopped and disabled until authorized cutover has
-provided a validated production database. Use disposable data for tests.
+Wxclock runs RC1 with /var/lib/wst/wst.sqlite3 and /srv/wst/music.
+Only the wxclock database belongs in these rotations. Steve's travel
+database and the rehearsal copies are independent. Never use them as
+automatic recovery sources. Use disposable data for tests.
 Keep an independently trusted copy of the utility, these instructions,
 the release checksums and known package hashes for recovery.
 
@@ -32,9 +34,11 @@ at 04:00. Replication runs at 04:15 with catch-up checks at 08:15, 12:15,
 on retry. A caught-up run before 04:00 belongs to the preceding backup
 day. systemd coalesces missed activations. It cannot reconstruct lost days.
 
-Only at authorized cutover, verify the account, source, actual device UUID
-and production paths. Run one successful snapshot and replication before
-enabling both timers. Check the next triggers.
+For authorized commissioning or disaster recovery, keep both timers
+disabled until the production database is validated. Verify the account,
+source, actual device UUID and production paths. Run one successful
+snapshot and replication before enabling both timers. Check the next
+triggers. During normal operation leave both timers enabled.
 
 ```bash
 sudo systemd-analyze verify wst-{backup,replicate}.{service,timer}
@@ -134,11 +138,10 @@ inside the offline bundle, plus the wxclock environment, WST-only nft
 file, units, music condition, both tools, settings and these instructions.
 The mirror is excluded. Review the explicit file
 list, pinned release hashes, schema and compatibility before accepting a
-different release or adding new configuration files. When recovering
-the historical M05 predecessor, use the M05A backup command, both M05A
-backup service units and this runbook in place of the four superseded
-files in that archive. Never downgrade a live database by guessing
-release compatibility.
+different release or adding new configuration files. Record enabled
+units separately. After recovery verify wst-input.service, wst.service,
+wst-backup.timer and wst-replicate.timer are enabled on wxclock.
+Never downgrade a live database by guessing release compatibility.
 
 ## Independent restoration
 

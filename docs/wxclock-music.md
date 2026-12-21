@@ -1,6 +1,7 @@
 # wxclock music mirror and manual publication
 
-Charlie accepted M03 and authorized M04. Synology remains the source of
+This is the [wxclock production](wxclock-m08.md) music procedure.
+Synology remains the source of
 truth. Only the wxclock administrator publishes music. This job has no
 timer, does not open SQLite and never requests catalog maintenance. Leave
 [Steve's SSD workflow](development.md#synchronize-production-music-from-the-nas)
@@ -124,10 +125,11 @@ recording without reading the audio payload. It contacts no NAS and
 performs no full audio hashing. A missing, corrupt or incomplete
 publication prevents application startup. Check systemd state and the
 journal since a skipped condition can return success from systemctl.
-The verified music now satisfies this condition. Keep the service
-stopped and disabled before database migration. For any authorized
-disposable test, mask production database storage and redirect the
-database before starting RC1.
+The verified music satisfies this condition. For a production update
+arrange a quiet maintenance window and use the running-service form
+of the apply command. Verify the worker is ready again and automatic
+startup remains enabled. For an authorized disposable test, mask
+production database storage and redirect the database before starting RC1.
 
 ```bash
 sudo /usr/local/sbin/wst-music --check
@@ -202,7 +204,8 @@ systemd condition skipped startup on the empty mirror before any
 production database was opened. A second sync operation was refused
 while initial staging held the lock. The published manifest later passed
 the ordinary local check in 0.921 seconds wall time. This is a measured
-run with existing filesystem caches. Cold boot timing remains untested.
+run with existing filesystem caches. The [M08 production boot](wxclock-m08.md#permanent-startup-acceptance)
+subsequently verified the same inventory in 19.0 seconds.
 
 ### Initial publication
 

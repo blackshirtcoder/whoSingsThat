@@ -4,9 +4,11 @@ Use a disposable checkout for clean installation and acceptance verification.
 Use the [local setup instructions](../README.md#run-locally) to run the game.
 Run the commands below from the checkout root on a POSIX system.
 
-For the approved move from Steve to wxclock, follow the
-[production migration plan and acceptance gates](production-migration.md).
-For wxclock backups use the [M05A recovery runbook](wxclock-recovery.md)
+Wxclock is primary. Use the [M08 production record](wxclock-m08.md) for URLs,
+cutover evidence and host roles. See the
+[production migration plan and acceptance gates](production-migration.md)
+for the deployment design. Never copy the Steve SSD unit over wxclock.
+For wxclock backups use the [recovery runbook](wxclock-recovery.md)
 and [acceptance record](wxclock-m05.md). Keep the backup utility on
 system Python with its standard library, outside the frozen RC1 venv.
 Both backup classes are unencrypted. Check deployment inputs for secrets
@@ -280,10 +282,14 @@ git diff --check
 
 ## Production service on Steve
 
+Steve is now the independent travel installation. The following unit
+and SSD instructions apply only to that host. For daily operation use
+[manual travel startup and shutdown](#operate-the-service).
+
 The [unit](../deploy/wst.service) runs the installed wheel as one Uvicorn
 process. The [environment template](../deploy/wst.conf) binds IPv4 port 8000
 on all interfaces and sets the LAN invite URL to
-`http://steve.local:8000/`. Keep that URL for production. WST assumes a
+`http://steve.local:8000/`. Keep that URL on Steve only. WST assumes a
 trusted LAN. Leave router and firewall configuration as installed.
 
 ### Build a release bundle
@@ -390,21 +396,27 @@ Normal startup uses Assignment E's compatibility and migration checks.
 
 ### Operate the service
 
-On Steve, start the service with the SSD attached and the initialized
-production database configured. Confirm HTTP is ready. Preserve Steve's
-current enabled boot setting through final wxclock acceptance. M08 owns
-the later switch to manual travel operation. Use the unit as the only
-server for the production database.
+For travel, attach Steve's original SSD. Confirm that /mnt/extreme-ssd
+is the exFAT volume with UUID 14FC-C1C5 and the music directory exists.
+Use the retained database and the system unit. Keep startup disabled.
+Games and edits made here stay on Steve. Never sync, merge or copy the
+two databases back and forth. Use a trusted network for Administration.
 
 ```bash
+findmnt -T '/mnt/extreme-ssd/WST Music' -o TARGET,FSTYPE,UUID
+test -d '/mnt/extreme-ssd/WST Music'
 sudo systemctl start wst.service
 curl --fail --retry 10 --retry-connrefused -o /dev/null http://steve.local:8000/openapi.json
-systemctl is-enabled wst.service  # Enabled until the approved M08 switch
+systemctl show wst.service -p ActiveState -p UnitFileState
+```
 
-sudo systemctl status wst.service
-sudo journalctl -u wst.service -b -n 100
-sudo journalctl -fu wst.service
+Use `sudo systemctl status wst.service` and
+`sudo journalctl -u wst.service -b -n 100` for diagnostics. Finish play
+and maintenance, then stop WST and verify inactive before ejecting the SSD.
+
+```bash
 sudo systemctl stop wst.service
+systemctl show wst.service -p ActiveState -p UnitFileState
 ```
 
 Use `sudoedit /etc/wst/wst.conf` for host configuration. This is a systemd
