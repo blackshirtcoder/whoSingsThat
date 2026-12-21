@@ -12,6 +12,9 @@ activation procedure. RC1 opened the isolated working copy at the existing
 Alembic head. All M02 groups and both post-shutdown file hashes matched.
 Preserve the pristine copy and take a fresh snapshot during an idle M08
 cutover window. Live game state remains on the source host.
+Charlie accepted M06 and [M07 integrated acceptance](wxclock-m07.md).
+The M07 record distinguishes rehearsal boot from permanent startup and
+Steve's Tailscale route from an external shared account.
 Steve remains primary until M08. The release candidate remains under
 evaluation. Refer any necessary application change to Charlie before coding.
 

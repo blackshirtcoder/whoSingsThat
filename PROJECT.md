@@ -1,7 +1,9 @@
 # Who Sings That? — PROJECT.md
 
 **December 21, 2026 — Production migration.** Charlie accepted WST-M01
-through M05A. The [M05A operational record](docs/wxclock-m05.md) covers
+through M07. See [M07 integrated acceptance](docs/wxclock-m07.md)
+for the disposable wxclock rehearsal. The
+[M05A operational record](docs/wxclock-m05.md) covers
 key-independent backup and restore acceptance. Both timers stay disabled.
 [M04 music publication](docs/wxclock-music.md) covers the
 administrator-initiated wxclock mirror and startup safeguards. Steve
@@ -12086,19 +12088,36 @@ Tailscale requests without changing either wxclock file. All 961
 playlist members passed preparation in three runs, with a median of
 0.5083 seconds. Steve's live game remained on Steve. Wxclock retains
 the pristine and working databases outside production storage. WST
-and both backup timers remain stopped and disabled there. M07 needs
-separate authorization. The
+and both backup timers were stopped and disabled at M06 handoff. The
 [standalone extractor](docs/wxclock-recovery.md#independent-restoration)
 passed database and deployment tests without an installed WST utility.
 
+## WST-M07 — Integrated readiness acceptance
+
+Charlie accepted M06 at checkpoint `0b88b3eaffb5c55438d87248774376965607c7c4`
+and authorized rehearsal testing. The [M07 record](docs/wxclock-m07.md)
+covers Firefox gameplay, administration, network boundaries, local audio,
+backup recovery, reboot and owner checks. Only the working copy may
+contain rehearsal games. Keep Steve primary and require separate M08
+authorization and a fresh snapshot for cutover. After Charlie finished,
+the temporary rehearsal unit was removed. Wxclock WST and both permanent
+backup timers are stopped and disabled. Its production database is absent.
+Charlie accepted M07 and confirmed simultaneous audible playback on
+Steve and his Pixel. Physical QR scanning moves to M08. Defer external
+shared and denied Tailscale identities until suitable testers are available.
+
 ## Deferred work after production migration
 
-### Songmaster playlist preparation feedback
+### Cold-cache preparation and Songmaster feedback
 
-Charlie observed several seconds of delay after selecting a large
-playlist. The lack of feedback makes the selection appear unsuccessful
-and encourages repeated clicks. Immediately show “Preparing playlist…”
-and prevent duplicate selection requests while one is pending. Restore
+Charlie reported a 29-second wait on the first selection of the
+961-song playlist after the M07 reboot. He accepted this delay for
+RC1. Investigate cold-cache performance separately after migration.
+The separate automated timings were under a second. The cause of the
+longer wait remains unconfirmed. The lack of feedback makes the selection
+appear unsuccessful and encourages repeated clicks. Immediately show
+“Preparing playlist…” and prevent duplicate selection requests while
+one is pending. Restore
 appropriate controls after success or failure and show a meaningful
 error when preparation fails. On disconnect, handle the pending request
 and reconcile with authoritative selection state on reconnect before
