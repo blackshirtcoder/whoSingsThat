@@ -1,7 +1,7 @@
 # Who Sings That? — PROJECT.md
 
 **December 21, 2026 — Production migration.** Charlie accepted WST-M01
-through M04. The [M05A operational record](docs/wxclock-m05.md) covers
+through M05A. The [M05A operational record](docs/wxclock-m05.md) covers
 key-independent backup and restore acceptance. Both timers stay disabled.
 [M04 music publication](docs/wxclock-music.md) covers the
 administrator-initiated wxclock mirror and startup safeguards. Steve
@@ -12013,7 +12013,7 @@ including song identities, playlist composition and completed games.
 Live inspection found Steve enabled at boot after the H5 closeout. Preserve
 that state until final wxclock acceptance. Then disable automatic startup
 on Steve while retaining manual travel operation, the SSD and the independent
-database. No database synchronization is planned. Defer both OTT follow-ups
+database. No database synchronization is planned. Defer all OTT follow-ups
 until WST migration is complete.
 
 ## WST-M03 — wxclock infrastructure preparation
@@ -12074,4 +12074,41 @@ any production replacement. The [M05A evidence](docs/wxclock-m05.md)
 records retention, recovery, offline reconstruction and game acceptance
 with disposable data. Steve remains primary. Wxclock WST and both backup
 timers remain stopped and disabled. Its production database is absent.
-M06 requires separate authorization.
+Charlie accepted M05 and M05A and authorized M06.
+
+## WST-M06 — Database migration rehearsal
+
+The accepted backup checkpoint is `c405374573cf797149f764a3ea5edf71398b70e1`.
+The [rehearsal record](docs/wxclock-m06.md) documents the December 21
+online snapshot, protected copies, full comparison and M07 controls.
+All 17 tables and M02 identity groups matched. RC1 served LAN and
+Tailscale requests without changing either wxclock file. All 961
+playlist members passed preparation in three runs, with a median of
+0.5083 seconds. Steve's live game remained on Steve. Wxclock retains
+the pristine and working databases outside production storage. WST
+and both backup timers remain stopped and disabled there. M07 needs
+separate authorization. The
+[standalone extractor](docs/wxclock-recovery.md#independent-restoration)
+passed database and deployment tests without an installed WST utility.
+
+## Deferred work after production migration
+
+### Songmaster playlist preparation feedback
+
+Charlie observed several seconds of delay after selecting a large
+playlist. The lack of feedback makes the selection appear unsuccessful
+and encourages repeated clicks. Immediately show “Preparing playlist…”
+and prevent duplicate selection requests while one is pending. Restore
+appropriate controls after success or failure and show a meaningful
+error when preparation fails. On disconnect, handle the pending request
+and reconcile with authoritative selection state on reconnect before
+allowing a retry. This usability enhancement requires neither a
+determinate progress indicator nor a performance optimization. Defer
+implementation until after migration.
+
+### OTT operations
+
+After WST migration, correct the stale firewall interface and LAN
+address, reduce local and NAS database retention to ten daily snapshots
+each, and explicitly verify that OTT backups on both tiers are
+unencrypted. Leave OTT unchanged during WST migration.

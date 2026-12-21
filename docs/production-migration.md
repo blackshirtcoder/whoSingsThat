@@ -6,6 +6,12 @@ documents the prepared host and disposable acceptance. Charlie accepted
 M03 and [M04 local music publication](wxclock-music.md). The
 [M05A acceptance record](wxclock-m05.md) and
 [recovery runbook](wxclock-recovery.md) cover the installed backup jobs.
+Charlie accepted M05 and M05A. See the [M06 rehearsal record](wxclock-m06.md)
+for the verified online snapshot, complete identity comparison and M07
+activation procedure. RC1 opened the isolated working copy at the existing
+Alembic head. All M02 groups and both post-shutdown file hashes matched.
+Preserve the pristine copy and take a fresh snapshot during an idle M08
+cutover window. Live game state remains on the source host.
 Steve remains primary until M08. The release candidate remains under
 evaluation. Refer any necessary application change to Charlie before coding.
 
@@ -332,7 +338,9 @@ manual `sudo systemctl start wst.service` workflow.
 
 ## Deferred operations after WST migration
 
-Charlie deferred investigation and correction of OTT's former wireless
-interface and LAN-address rules, and reduction of OTT local and NAS database
-retention to ten daily copies each. Schedule both separately after WST
-migration. Do not change OTT during M02–M08.
+Charlie deferred these three OTT tasks until WST migration is complete.
+Do not change OTT during M02–M08.
+
+- Correct the stale firewall interface and LAN address for the wired host.
+- Reduce local and NAS database retention to ten daily snapshots each.
+- Explicitly verify that both tiers of OTT backups are unencrypted.

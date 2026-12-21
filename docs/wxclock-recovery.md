@@ -159,34 +159,50 @@ sudo /usr/local/sbin/wst-backup restore deployment "$generation"
 sudo /usr/local/sbin/wst-backup restore deployment "$generation" --nas
 ```
 
-3. For host loss, provision a trusted Linux x86-64 recovery host with
-   the OS dependencies above. Use a trusted M05A tool and a private
-   local copy of a single .wst file under a root-only directory. Set
-   tool and backup_file to the absolute paths. Use the original .wst
-   name. Compare the whole file with a trusted SHA-256 from the
-   acceptance record or replication journal. Change the final argument
-   to database for a snapshot. This procedure needs no production paths.
+3. For standalone extraction on a fresh machine, copy the desired
+   production .wst package into a private local directory. Preserve
+   its original filename. Set `backup_file` to that local path.
+   Obtain the package from a surviving backup medium or an authorized
+   share reader. Extraction needs only Python 3 with its standard
+   library. It requires no WST installation, key, wxclock credentials,
+   local receipt or surviving wxclock disk. Before trusting recovered
+   content, compare the **whole package** with a separately trusted
+   checksum such as the deployment hash in the M05A acceptance record.
+   The embedded checksum alone detects accidental corruption.
 
 ```bash
-sudo sha256sum "$backup_file"
-sudo /usr/bin/python3 -IB - "$tool" "$backup_file" deployment <<'PY'
-import os, runpy, sys, tempfile
+sha256sum -- "$backup_file"
+python3 -IBS - "$backup_file" <<'PY'
+import hashlib, json, os, sys, tempfile
 from pathlib import Path
 os.umask(0o077)
-tool, filename, kind = sys.argv[1:]
-assert kind in ("database", "deployment")
-b = runpy.run_path(tool)
-src = Path(filename).resolve(strict=True)
-work = Path(tempfile.mkdtemp(dir=src.parent))
-data = b["read"](src)
-manifest, payload = b["check"](kind, src.stem, "production", data, work)
-out = work / ("deployment.tar" if kind == "deployment" else "snapshot.sqlite3")
-out.write_bytes(payload)
-assert b["package"](kind, src.stem, "production", out.read_bytes(), work) == data
-(work / "manifest.json").write_bytes(b["encode"](manifest))
-print(out, manifest["sha256"])
+src = Path(sys.argv[1]).resolve(strict=True)
+raw = src.read_bytes()
+line, lf, data = raw.partition(b"\n")
+m = json.loads(line)
+name = {"database": "snapshot.sqlite3", "deployment": "deployment.tar"}[m["kind"]]
+if not (lf and m["format"] == 1 and m["scope"] == "production"
+        and src.name == m["generation"] + ".wst" and len(data) == m["bytes"]
+        and hashlib.sha256(data).hexdigest() == m["sha256"]):
+    raise SystemExit("Invalid package or checksum")
+out = Path(tempfile.mkdtemp(prefix="recovered-", dir=src.parent))
+(out / "manifest.json").write_bytes(line + lf)
+target = out / name
+target.write_bytes(data)
+if hashlib.sha256(target.read_bytes()).hexdigest() != m["sha256"]:
+    raise SystemExit("Discard this failed extraction")
+print(target, m["sha256"])
 PY
 ```
+
+   This creates a new private directory containing the manifest and
+   either snapshot.sqlite3 or deployment.tar. Never execute a .wst
+   file directly. For database recovery, retain the untouched extract
+   and use a separate verification copy. Check SQLite integrity, foreign
+   keys, revision, counts and the logical digest against the manifest
+   using the M02 encoding before any production use. The next step
+   recovers the application and backup utility from the deployment
+   package.
 
 4. On a clean isolated host or in an empty private reconstruction directory,
    inspect the verified deployment tar and extract into a new directory.
