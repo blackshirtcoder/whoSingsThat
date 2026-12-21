@@ -1,5 +1,9 @@
 # WST-M03 — wxclock installation and operational record
 
+This is the M03 checkpoint. The [M04 runbook](wxclock-music.md) covers
+the subsequent music installation and additional service drop-in. The
+empty fixture described below was specific to M03.
+
 December 21, 2026. Charlie accepted M02 and authorized infrastructure
 preparation with disposable data. Steve is still primary. On wxclock
 `wst.service` is inactive and disabled. Its database is absent and

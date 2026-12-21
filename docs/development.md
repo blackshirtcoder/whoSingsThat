@@ -8,6 +8,10 @@ For the approved move from Steve to wxclock, follow the
 [production migration plan and acceptance gates](production-migration.md).
 Use the [wxclock operational record](wxclock-m03.md) for the installed
 system units, access boundary, verification and disposable test procedure.
+See the [M04 music runbook](wxclock-music.md) for the current local
+publication and startup condition. The M03 empty music fixture predates
+that condition. Subsequent disposable tests should use the verified local
+mirror and redirect only the database to private test storage.
 The SSD synchronization and unit installation procedures below remain
 specific to Steve. Never initialize over a migration database.
 
@@ -172,6 +176,9 @@ A browser assertion that audio played does not verify that a physical speaker
 was audible.
 
 ## Synchronize production music from the NAS
+
+The following instructions apply to **Steve**. On wxclock use the
+[separate administrator command](wxclock-music.md#operator-workflow).
 
 Use [music-sync.example.json](../tools/music-sync.example.json) as a template
 for a private UTF-8 JSON file outside the checkout. The standalone

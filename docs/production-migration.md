@@ -2,8 +2,8 @@
 
 Charlie accepted M01 and M02 on December 21, 2026. M02 documents the
 approved architecture and implementation sequence. The [M03 record](wxclock-m03.md)
-documents the prepared host and disposable acceptance. The staged mirror
-design is approved in principle. M04 implementation awaits authorization.
+documents the prepared host and disposable acceptance. Charlie accepted
+M03 and authorized [M04 local music publication](wxclock-music.md).
 Steve remains primary until M08. The release candidate remains under
 evaluation. Refer any necessary application change to Charlie before coding.
 
@@ -86,7 +86,10 @@ boundaries and per-folder delete-after. An empty but accessible directory
 can pass validation. A late failure can leave earlier folders changed.
 Same-size, same-time replacements can escape detection.
 
-### Proposed wxclock adaptation for M04
+### wxclock adaptation for M04
+
+See the [M04 operational procedure](wxclock-music.md) for the implemented
+workflow, startup gate and recovery. The design requirements follow.
 
 Use an administrator-only, unscheduled command. Reuse the validation,
 descriptor handling, reporting and rsync logic in a separately reviewed

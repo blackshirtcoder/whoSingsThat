@@ -1,0 +1,10 @@
+{
+  "mount": "/mnt/synology01",
+  "share": "//synology01/syn01",
+  "source": "audio/Music",
+  "folders": ["BigBand & Jazz (mine)", "Ragtime", "Rock"],
+  "local_uuid": "415b3eb5-c2d0-4717-bddd-6913cbba53a6",
+  "reserve_gib": 20,
+  "initial_paths": "72283f52087a058ff6f26e3b3e6a141ebd16f576588b1b97c1aae1cff3622348",
+  "initial_metadata": "6eecd0c01f10a90bc95e6e5c04e3d0f91a1a40bfa1b8db3e4e69e6494798527c"
+}

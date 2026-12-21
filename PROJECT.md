@@ -1,10 +1,10 @@
 # Who Sings That? — PROJECT.md
 
 **December 21, 2026 — Production migration.** Charlie accepted WST-M01
-and M02. [M03 infrastructure preparation](docs/wxclock-m03.md) installed
-RC1 on wxclock and verified it with disposable data. WST is stopped and
-disabled there. Steve remains primary until cutover. The existing RC1
-evaluation and feature freeze continue.
+through M03. [M04 music publication](docs/wxclock-music.md) covers the
+administrator-initiated wxclock mirror and startup safeguards. Steve
+remains primary until cutover. The existing RC1 evaluation and feature
+freeze continue.
 
 ## Status
 
@@ -12024,4 +12024,26 @@ Tailscale checks, shutdown and cleanup. No production data was transferred.
 The target has no production database and its music directory is empty.
 The independent firewall loader is enabled. The WST application is disabled.
 Shared-user authorization, physical QR join and reboot remain acceptance
-items. M04 requires separate authorization.
+items. Charlie subsequently authorized M04.
+
+## WST-M04 — Local music mirror
+
+Charlie accepted M03. The documentation checkpoint is
+`c08548275aaffea2d951cc1d262a5d89209ab95c`. The
+[wxclock music runbook](docs/wxclock-music.md) documents the separate
+manual command, exact-preview approval, staged checksums, guarded
+publication, service coordination and recovery. A systemd condition
+validates local inventory before RC1 starts. The application has no
+new code or NAS dependency. Steve retains its independent utility,
+configuration, service and SSD. Database migration and backup
+implementation remain separate assignments.
+
+The initial publication on December 21, 2026 matched all 5,183 M02
+recordings, 596 directories and 45,974,022,371 audio bytes. All 80
+synchronization tests passed. With the NAS masked, a disposable fixture
+resolved the 961-song selection with zero exclusions and Firefox 155
+played one recording per directory with audio output muted. Physical
+listening and broader owner acceptance remain outstanding. The
+[M04 acceptance evidence](docs/wxclock-music.md#m04-acceptance-evidence)
+records the timings and limits. Wxclock WST is stopped and disabled
+with no permanent database. M05 has not begun.
