@@ -14,6 +14,7 @@ def main() -> None:
         log_level=settings.log_level,
         ws_max_size=settings.max_websocket_message_bytes,
         workers=1,
+        proxy_headers=False,  # Access policy needs the actual WebSocket peer.
     )
 
 

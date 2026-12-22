@@ -714,6 +714,7 @@ class GameController:
                             result=result,
                             update=update,
                             recipient=recipient,
+                            prior_public=prior_projection.public if prior_projection else None,
                         )
                 except Exception as error:  # noqa: BLE001 - capture failure boundary
                     self._fail_controller(queued, error)

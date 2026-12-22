@@ -290,3 +290,20 @@ history before admitting users. Reinstate the authorized timer state.
 A failed check requires stopping WST and preserving the failed directory,
 then restoring the original directory and matching release as a unit.
 Escalate discrepancies to Charlie. Keep recovery copies until acceptance.
+
+## WST access notification build
+
+The 1.0.0rc2+notify.1 helper verifies the original RC1 and RC2 packages
+and the wxclock notification build. Format 1, schema, backup schedules,
+storage and retention stay unchanged. Keep this helper for all three
+identities. For the notification build, SOURCE-REVISION identifies the
+base commit and the SHA-256 of the build input manifest in the offline
+bundle. It was built before a release commit. Verify the pinned bundle
+and its SHA256SUMS before use. Use the original private Python runtime
+and install the versioned wheel in a fresh venv.
+
+Restore the wst account before validating notify policy. On wxclock the
+additional notify-publish group and the matching notify access registry
+and policy are recovered separately per notify's recovery guide. Recheck
+the running WST process groups after restart. Missing notify does not
+prevent restoration or gameplay. Leave steve independent.

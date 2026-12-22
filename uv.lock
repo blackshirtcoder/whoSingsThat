@@ -1267,7 +1267,7 @@ wheels = [
 
 [[package]]
 name = "whosingsthat"
-version = "1.0.0rc2"
+version = "1.0.0rc2+notify.1"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },

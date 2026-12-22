@@ -1,6 +1,6 @@
 # Who Sings That? — PROJECT.md
 
-**December 21, 2026 — v1.0.0-rc.2 accepted on wxclock and Steve.**
+**December 22, 2026 — [WST notifications deployed on wxclock](docs/notify-acceptance.md).**
 Wxclock is primary. Steve remains stopped and available for manual travel
 use. See the [P03 release record](docs/wst-p03.md), [RC2 release notes](docs/release-notes-v1.0.0-rc.2.md),
 [M08 access record](docs/wxclock-m08.md#production-access), [music runbook](docs/wxclock-music.md)
@@ -12187,3 +12187,13 @@ After WST migration, correct the stale firewall interface and LAN
 address, reduce local and NAS database retention to ten daily snapshots
 each, and explicitly verify that OTT backups on both tiers are
 unencrypted. Leave OTT unchanged during WST migration.
+
+## WST access notifications — formally accepted December 22, 2026
+
+Charlie formally accepted the wxclock integration after the
+[physical trial and production verification](docs/notify-acceptance.md)
+of build `1.0.0rc2+notify.1`. [Notify](docs/notify.md)
+owns both event switches and all access exemptions. The global Tailscale
+list remains empty. The original database and music are unchanged. The
+two retained deployments are the notification build and RC2. Steve
+remains on RC2 for manual travel use.

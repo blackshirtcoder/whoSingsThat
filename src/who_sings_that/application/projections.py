@@ -224,6 +224,7 @@ class MembershipSynchronization:
     result: object
     update: AuthoritativeProjectionUpdate
     recipient: CapturedRecipientProjection
+    prior_public: PublicGameProjection | None = None
 
 
 def build_authoritative_projection(

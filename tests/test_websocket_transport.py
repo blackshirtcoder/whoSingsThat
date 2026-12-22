@@ -120,6 +120,7 @@ async def _run_server(tmp_path: Path) -> AsyncIterator[RunningServer]:
                 app,
                 log_level="warning",
                 lifespan="on",
+                proxy_headers=False,
                 # Keep the listener cap above the advertised application cap so
                 # this suite also exercises the structured Phase A size rejection.
                 ws_max_size=settings.max_websocket_message_bytes * 2,
@@ -3591,3 +3592,101 @@ async def test_reconnect_after_lost_selection_reply_restores_deck_without_replay
             assert engine.active_game.deck is prepared
             assert (await _command(restored, "select_playlist", {"playlist_id": playlist_id}))["ok"]
             assert engine.active_game.deck is not prepared
+
+
+def test_launcher_ignores_forwarded_peers(monkeypatch: pytest.MonkeyPatch) -> None:
+    from who_sings_that.web.__main__ import main
+
+    options = {}
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: options.update(kwargs))
+    main()
+    assert options["proxy_headers"] is False
+
+
+@pytest.mark.asyncio
+async def test_notify_only_new_memberships(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from who_sings_that.web import notifications
+
+    cli = tmp_path / "notify"
+    log = tmp_path / "notify.calls"
+    cli.write_text('#!/bin/sh\n{ echo "$*"; cat; echo; } >> "$0.calls"\n')
+    cli.chmod(0o700)
+    monkeypatch.setattr(notifications, "CLI", str(cli))
+    async with _run_server(tmp_path) as server:
+        async with (
+            websockets.connect(server.websocket_url) as host,
+            websockets.connect(
+                server.websocket_url,
+                local_addr=("127.0.0.2", 0),
+                additional_headers={
+                    "Forwarded": "for=192.168.1.2",
+                    "X-Forwarded-For": "192.168.1.3",
+                },
+            ) as player,
+        ):
+            for socket in (host, player):
+                _UNSOLICITED[id(socket)] = []
+                await socket.recv()
+            await _identity(host)
+            token = await _identity(player)
+            assert not (await _command(player, "join_game", {"display_name": "Bill"}))["ok"]
+            create = {"display_name": " Charlie "}
+            game = await _command(host, "create_game", create, request_id="create")
+            game_id = game["result"]["game_session_id"]
+            assert not (await _command(host, "create_game", create, request_id="create"))["ok"]
+            assert not (await _command(player, "join_game", create))["ok"]
+            join = {"display_name": "Bill"}
+            joined = await _command(player, "join_game", join, request_id="join")
+            player_id = joined["result"]["public_participant_id"]
+            assert (await _command(player, "join_game", join, request_id="join"))["ok"]
+            await player.close()
+            replacement, _ = await _connect(server)
+            try:
+                await _identity(replacement, token)
+                assert (await _command(replacement, "resume_player"))["ok"]
+                assert (await _command(replacement, "reconnect", {"game_session_id": game_id}))["ok"]
+                assert (await _command(replacement, "join_game", join))["ok"]
+                assert (await _command(host, "cancel_game", {"game_session_id": game_id}))["ok"]
+            finally:
+                await replacement.close()
+        sender = server.app.state.websocket_transport._notifications
+        await asyncio.wait_for(asyncio.to_thread(sender._pending.join), 5)
+    assert log.read_text().splitlines() == [
+        f"--source wst --event game_created --key {game_id} --stdin --quiet --peer-ip 127.0.0.1",
+        "New game created by Charlie.",
+        f"--source wst --event player_joined --key {game_id}:{player_id} --stdin --quiet --peer-ip 127.0.0.2",
+        "Bill joined Charlie's game.",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_stalled_notify_does_not_block_gameplay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from who_sings_that.web import notifications
+
+    cli = tmp_path / "notify"
+    cli.write_text('#!/bin/sh\ntouch "$0.started"\nexec sleep 15\n')
+    cli.chmod(0o700)
+    monkeypatch.setattr(notifications, "CLI", str(cli))
+    async with _run_server(tmp_path) as server:
+        host, _ = await _connect(server)
+        player, _ = await _connect(server)
+        try:
+            await _identity(host)
+            await _identity(player)
+            assert (await _command(host, "create_game", {"display_name": "Charlie"}))["ok"]
+            await _eventually((tmp_path / "notify.started").exists)
+            cli.unlink()
+            assert (await _command(player, "join_game", {"display_name": "Bill"}))["ok"]
+            round_id, _ = await _start_playing_round(server, host)
+            assert (await _command(player, "buzz", {"round_id": round_id}))["ok"]
+            assert (await _command(host, "reveal", {"round_id": round_id}))["ok"]
+            score = {"round_id": round_id, "scoring_choice": "both"}
+            assert (await _command(host, "accept_score", score))["ok"]
+            sender = server.app.state.websocket_transport._notifications
+            assert sender._pending.qsize() == 1  # Join still waiting behind the stalled CLI.
+            await asyncio.wait_for(asyncio.to_thread(sender._pending.join), 5)
+        finally:
+            await host.close()
+            await player.close()

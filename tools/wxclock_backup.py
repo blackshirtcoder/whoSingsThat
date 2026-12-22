@@ -32,10 +32,15 @@ SHARE = "//synology01/syn01"
 BASE = Path("/var/backups/wst")
 SOURCE = Path("/var/lib/wst/wst.sqlite3")
 CONFIG = Path("/etc/wst/backup.json")
-RELEASE = "1.0.0rc2"
+RELEASE = "1.0.0rc2+notify.1"
 REVISION = "0001_wst_production_baseline"
 SCHEMA = "12bccf8170f8c573400218490d8a446e51875544f1d5b87969bcc46d888c76e2"
 ARTIFACTS = {
+    "1.0.0rc2+notify.1": {
+        "whosingsthat-1.0.0rc2+notify.1-linux-x86_64-offline.tar.gz": "af67c5027062f78087617f1294866584b854b745f522cca01dd4178692e42c42",
+        "BUNDLE-SHA256SUMS": "209c35d62e6dbbf748ea0a4aa36d84183b5f5140895433dcaafb9395d1327f4e",
+        "SOURCE-REVISION": "95aeb721f3d973268ef8ce6347abef4be41122a381c491edd9357850760a94bc",
+    },
     "1.0.0rc2": {
         "whosingsthat-1.0.0rc2-linux-x86_64-offline.tar.gz": "e6120684be2646e35d3d1110d018da9d5fd44f6169925fbf9d948ff17bae0853",
         "BUNDLE-SHA256SUMS": "9c060b72732bbdd1d4cbd548e7e6b44d0f60e7bf353d9514010186e8f7bdd295",

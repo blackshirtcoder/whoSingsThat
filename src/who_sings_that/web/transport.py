@@ -69,6 +69,7 @@ from who_sings_that.domain import (
 )
 from who_sings_that.domain.scoring import scoring_curve
 
+from .notifications import Publisher
 from .protocol import (
     PAYLOAD_MODELS,
     PROTOCOL_VERSION,
@@ -550,6 +551,7 @@ class WebSocketTransport:
     def __init__(self, controller: GameController, max_message_bytes: int) -> None:
         self._controller = controller
         self._max_message_bytes = max_message_bytes
+        self._notifications = Publisher()
         self.connections = TransportConnections(self._idle_scoring)
         self._controller.add_projection_listener(self._publish_projection_update)
         self._controller.add_audio_control_listener(self._publish_audio_control)
@@ -625,6 +627,7 @@ class WebSocketTransport:
         self._controller.remove_projection_listener(self._publish_projection_update)
         self._controller.remove_audio_control_listener(self._publish_audio_control)
         await self.connections.shutdown()
+        self._notifications.close()
 
     def _publish_projection_update(
         self,
@@ -904,6 +907,16 @@ class WebSocketTransport:
         request: CreateGameRequest | JoinGameRequest | RegisterConnectionRequest,
     ) -> dict[str, Any]:
         synchronized = await self._controller.submit_membership_request(request)
+        if isinstance(request, (CreateGameRequest, JoinGameRequest)):
+            try:
+                client = session.websocket.client
+                self._notifications.submit(
+                    synchronized,
+                    created=isinstance(request, CreateGameRequest),
+                    peer=client.host if client else None,
+                )
+            except Exception:  # noqa: BLE001 - optional notification failure boundary
+                LOGGER.warning("Could not schedule notification")
         return await self._bind_member(session, synchronized)
 
     async def _bind_member(

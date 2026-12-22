@@ -4,12 +4,15 @@ Who Sings That? (WST) is a music-identification party game for a trusted local
 network. The server manages gameplay, music playback coordination, playlists,
 scoring, and completed-game history. Players join in their browsers.
 
-This checkout prepares **v1.0.0-rc.1** (Python package **1.0.0rc1**) for
-architect review. The [candidate release notes](docs/release-notes-v1.0.0-rc.1.md)
+Wxclock runs [**1.0.0rc2+notify.1**](docs/notify-acceptance.md).
+Steve retains [**v1.0.0-rc.2**](docs/wst-p03.md). The [candidate release notes](docs/release-notes-v1.0.0-rc.2.md)
 cover installation, database compatibility, and rollback. Find the approved
 roadmap and acceptance records in [PROJECT.md](PROJECT.md#68-approved-v100-development-roadmap).
 The published [v0.3.0 release notes](docs/release-notes-v0.3.0.md) remain
 available for that release.
+
+[Access notifications](docs/notify.md) are enabled on wxclock.
+Steve runs independently without notify.
 
 ## Run locally
 
