@@ -792,3 +792,31 @@ test("confirming a name cannot also submit the newly displayed Create or Join ac
     assert.equal(app.membershipAction, nextAction);
   }
 });
+
+test("playlist selection suppresses duplicate and competing requests until settled", async () => {
+  const pending = deferred();
+  const sent = [];
+  const app = Object.assign(Object.create(ProductionApp.prototype), {
+    pendingCommand: null,
+    projection: {
+      active: true, state: "lobby", participants: [],
+      recipient: { is_songmaster: true, available_songmaster_operations: ["select_playlist"] },
+    },
+    socket: {
+      sendCommand(operation, payload) {
+        sent.push([operation, payload]);
+        return pending.promise;
+      },
+    },
+    render() {}, clearMessages() {}, showNotice() {}, showError() {},
+  });
+  const first = app.selectPlaylist("one");
+  await app.selectPlaylist("one");
+  await app.selectPlaylist("two");
+  assert.deepEqual(sent, [["select_playlist", { playlist_id: "one" }]]);
+  pending.resolve({ accepted: true });
+  await first;
+  await app.selectPlaylist("one");
+  assert.equal(sent.length, 2);
+  assert.equal(app.pendingCommand, null);
+});

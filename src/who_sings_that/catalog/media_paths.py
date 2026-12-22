@@ -1,4 +1,4 @@
-"""Shared filesystem checks for playlist preparation and media delivery."""
+"""Lexical catalog paths and physical checks for gameplay and media delivery."""
 
 import os
 from pathlib import Path, PurePosixPath, PureWindowsPath

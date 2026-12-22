@@ -75,6 +75,21 @@ def configure_game(host: Page) -> None:
     expect(button(host, "Play Song")).to_be_enabled()
 
 
+def check_corrupt_recording(browser, url: str) -> None:
+    with browser.new_page() as host:
+        frames = capture(host)
+        enter_room(host, url, "Host", "Create Game")
+        confirm_output(host, lobby=True)
+        configure_game(host)
+        button(host, "Play Song").click()
+        skip = button(host, "Skip This Song")
+        expect(skip).to_be_enabled(timeout=10000)
+        assert any(frame["type"] == "prepare_audio" for frame in frames)
+        assert all(frame["type"] != "play_audio" for frame in frames)
+        skip.click()
+        expect(button(host, "Finish Game")).to_be_enabled()
+
+
 def check_disable_order(browser, url: str, *, play_first: bool) -> None:
     host, guest = browser.new_page(), browser.new_page()
     held = []
@@ -365,6 +380,15 @@ def main() -> None:
                 with server(root, port) as url:
                     run(url)
                 print(f"PASS {label}", flush=True)
+
+            # Leave catalog health intact and replace only the disposable recording.
+            (music / "Artist - Song A.mp3").write_bytes(b"invalid MPEG data")
+            with socket.socket() as listener:
+                listener.bind(("127.0.0.1", 0))
+                port = listener.getsockname()[1]
+            with server(root, port) as url:
+                check_corrupt_recording(browser, url)
+            print("PASS corrupt recording reaches browser failure and explicit skip", flush=True)
         finally:
             browser.close()
 

@@ -6,8 +6,7 @@ See the
 [M08 production record](docs/wxclock-m08.md) for wxclock access and
 database verification, the [music runbook](docs/wxclock-music.md) for
 manual publication and the [recovery runbook](docs/wxclock-recovery.md)
-for key-independent backup and restore procedures. The existing RC1
-evaluation and feature freeze continue.
+for key-independent backup and restore procedures. The feature freeze continues. See the [RC2 release notes](docs/release-notes-v1.0.0-rc.2.md) for the accepted playlist correction.
 
 ## Status
 
@@ -137,9 +136,9 @@ condition, completes within the current message. Merely entering
 occurrence, such as a timer expiry or browser response, enters the global FIFO
 queue as a new message.
 
-Gameplay playlist selection runs persistent lookup and media inspection
-synchronously inside its serialized handler. This preserves message atomicity
-but can block other asyncio loop work until that handler completes.
+Gameplay playlist selection resolves catalog data and builds the deck
+synchronously inside its serialized handler. This preserves message atomicity.
+No music-library access occurs while preparing a playlist (Section 60.3).
 Administrative playlist operations run in FastAPI worker threads outside the
 controller and its FIFO (Section 60.9).
 
@@ -315,8 +314,8 @@ A future `/statistics` endpoint may provide charts and long-term analytics.
 The Python `scan_music_library()` function discovers MP3s and returns metadata
 and validation results. `import_tracks()` inserts new catalog rows. Both
 remain available as offline operator helpers. Startup opens an initialized WST
-database and applies recognized production upgrades. Playlist selection checks
-media already in the catalog.
+database and applies recognized production upgrades. Playlist selection uses
+stored catalog facts. Catalog maintenance establishes duration and media health.
 
 **Reconcile Catalog** discovers new music as part of maintaining an
 existing catalog and preserves playlist composition. Section 61.9 describes
@@ -868,7 +867,7 @@ or a retained results state.
 
 Playlist-selection internal action:
 
-- resolve exactly one persistent playlist and validate its structural tracks;
+- resolve exactly one persistent playlist and validate stored catalog facts;
 - deduplicate stable track identities within that playlist;
 - snapshot its name, creation time, and song count;
 - build and shuffle a complete immutable deck;
@@ -905,7 +904,7 @@ On every entry:
    - stop.
 
 After entry completes, either the deck is exhausted or the pointer identifies
-the next known playable candidate. A settings or filesystem change may
+the next duration-eligible candidate that passed the availability scan. A settings or filesystem change may
 invalidate that fact without consuming anything. Eligible decks project Play Song and
 exhausted decks project Finish Game. The authorized request reruns the scan
 before committing any new skips.
@@ -1810,10 +1809,11 @@ all skip records with their skip-time settings, and ordered Songmaster events.
 views. Score correction replaces the matching item in the completed-round
 tuple and applies only its existing scoreboard delta, so the archive contains
 one round with the authoritative final adjudication and award. Playlist
-selection already copies catalog artist/title into each immutable
+selection copies catalog artist, title and duration into each immutable
 `TrackReference` and selected-playlist metadata into
-`SelectedPlaylistSnapshot`; Start Game and finalization do not query mutable
-catalog data or inspect media files.
+`SelectedPlaylistSnapshot`. Start Game checks candidate accessibility using
+the current catalog path without changing those snapshots. Finalization uses
+the game-local facts.
 
 Initial assignment, manual transfer, automatic failover, timely incumbent
 reconnect, and resumption from indefinite suspension are ordered game-local
@@ -2786,12 +2786,13 @@ At delivery, the resolved path must remain beneath the configured music root
 and identify an existing, readable regular file. Rejections do not expose
 filesystem or catalog details in the response.
 
-Playlist preparation uses the same containment check before inspecting an MP3.
-Missing files and paths that escape the root are excluded. In-root symlinks
-to readable MP3s are eligible. During a started game, the deck scan records
-`media_unavailable` with the original position and continues before issuing
-any audio preparation. The HTTP route checks the path again for each
-authorized request.
+Playlist preparation checks relative path syntax lexically. The candidate
+scan checks physical containment, regular-file status and readability at
+Start Game, on subsequent round transitions and again at Play Song. A
+readable in-root symlink is allowed. A missing file or an escaping path
+is unavailable. Committed skips retain the original position with reason
+`media_unavailable`. The HTTP route independently checks the path for
+each authorized request.
 
 Successful responses use `audio/mpeg`, `Accept-Ranges: bytes`, exact
 `Content-Length`, and standard `Content-Range` behavior. Single and multipart
@@ -3209,7 +3210,7 @@ read-only and does not advance the pointer or add skip records. Previously
 consumed or skipped entries are never revived.
 
 Playlist selection follows the same assessment after it atomically prepares a
-new deck. Persistent resolution and deduplication, structural media validation,
+new deck. Persistent resolution and deduplication, stored catalog validation,
 shuffle, and eligibility assessment all finish before the prior selection is
 replaced. A construction failure therefore leaves the prior selection and deck
 unchanged. Start Game uses this exact deck without rebuilding or shuffling it.
@@ -3236,10 +3237,10 @@ and command rejections remain visible without optimistic selection mutation.
 The controller remembers the last successfully selected playlist for this
 server run. A new lobby resolves it with the normal playlist selection and
 deck preparation logic and shows it as a real selection if at least one
-track is usable at the configured duration. The playlist snapshot counts
+catalog track meets the configured duration. The playlist snapshot counts
 stored membership. The lobby displays the projected count of prepared entries
 eligible for the configured duration. Start Game can lock that deck without
-reselecting the playlist. A missing playlist or one with no playable tracks at
+reselecting the playlist. A missing playlist or one with no eligible catalog tracks at
 the configured duration clears the remembered choice when a new lobby is
 created. Songmaster transfers leave the current selection, locked deck, and
 cursor unchanged.
@@ -3532,7 +3533,7 @@ Keep these counts distinct:
 | Direct tracks | Catalog tracks explicitly included by the playlist |
 | Direct playlists | Immediate child playlist references |
 | Unique resolved tracks | Stored catalog membership after recursive union by stable track ID |
-| Structurally usable deck entries | Entries prepared after gameplay structural validation and media inspection |
+| Catalog-eligible deck entries | Unique stored tracks passing health, path syntax and duration validation |
 | Duration-eligible deck entries | Prepared entries meeting the configured playback duration |
 
 The composite result exposes `direct_track_count`, `direct_child_playlist_count`,
@@ -3543,7 +3544,7 @@ The discovery API's `song_count` represents the unique resolved stored count.
 `list_resolved_playlist_summaries()` traverses shared descendants with
 request-local memoization and obtains all summaries in one read snapshot.
 The legacy `list_playlists()` summary keeps its direct-track count. Resolved
-stored membership includes disabled and catalog-ineligible tracks and requires
+stored membership includes catalog-ineligible tracks and requires
 no filesystem inspection or media validation.
 
 ### 60.3 Gameplay integration
@@ -3551,10 +3552,30 @@ no filesystem inspection or media validation.
 The Songmaster selects exactly one root playlist. `resolve_playlist()` reads
 the root ID, name, and original creation timestamp with the unique resolved
 stored membership in one SQLite read snapshot. The transaction closes before
-filesystem access, structural validation, live media inspection, and deck
-construction. Each unique candidate is inspected at most once. Duration
-eligibility, effective-offset calculation, media-availability checks, and skip
-behavior follow the existing deck rules.
+filtering and shuffling.
+
+**WST-P02 requires zero physical music-library access during playlist
+preparation.** This applies to direct and composite selection, replacement,
+explicit same-root preparation and remembered selection during Create Game.
+No root probes, file opens, path resolution, attribute or permission checks,
+symlink inspection, directory enumeration, traversal or media inspection
+are permitted. Relative path syntax is checked lexically.
+
+Each unique track must have complete metadata, valid stored media status,
+artist, title, file size and a positive finite recording duration. The deck
+captures its ID, artist, title and stored duration. A shorter recording
+remains in the deck for settings reassessment. The prepared count reflects
+catalog and playback-duration eligibility. It makes no promise about current
+accessibility. Even an entirely unavailable library can produce a lobby deck.
+
+The common candidate scan checks accessibility for the first and subsequent
+songs. If no candidate is available at Start Game, the lobby deck stays
+intact. During play, committed skips advance the pointer and exhaustion
+still requires explicit completion. Play Song rechecks the candidate before
+binding browser preparation in `AUDIO_PREPARING`. A readable corrupt file
+can reach browser failure handling. Changed files can leave stale duration
+and offset calculations until maintenance updates the catalog and the deck
+is prepared again. Neither selection nor the scan remeasures duration.
 
 Successful selection prepares an immutable deck and captures its playlist
 snapshot, including the stored membership count at selection. Later edits
@@ -3695,7 +3716,7 @@ For each ancestor, the resolver compares membership in the stored graph with
 membership in an in-memory graph that omits the target and its incident
 inclusions. Lost tracks are the before set minus the after set by stable track
 ID, accounting for direct overlaps and surviving alternative paths. Stored
-membership includes disabled and catalog-ineligible tracks. The preview
+membership includes catalog-ineligible tracks. The preview
 performs no writes and closes its transaction before returning.
 
 The fingerprint is SHA-256 over a canonical JSON representation of the target
@@ -3792,7 +3813,7 @@ edit-state reads each return one consistent snapshot.
 Gameplay tests cover discovery snapshot consistency, diamonds and overlaps,
 stored counts independent of eligibility, isolated corruption, and continued
 controller operation after rejection. Selection tests cover the transaction
-boundary before media inspection, deck immutability across root and nested
+boundary before shuffling, zero physical music access, deck immutability across root and nested
 edits or deletions, Start Game using the prepared deck, and explicit and
 remembered selection from committed membership. Transport and history tests
 cover answer secrecy, scored completion, and archival after playlist edits or
@@ -4946,7 +4967,7 @@ problem messages are visible in the Status cell. Disabled and Media problems
 may both match the same song. An unrecognized or absent media state without
 a known media problem is shown as Availability unknown. Catalog status
 reflects prior inspection. Gameplay eligibility is evaluated separately when
-preparing a deck, using media inspection and the configured playback rules.
+preparing a deck, using catalog health and the configured playback rules.
 
 The modal isolates interaction, starts focus on Close, restores focus to the
 launch button, and handles Escape independently of editor discard. It starts
@@ -5520,9 +5541,9 @@ metadata, valid media, and present artist, title, duration, and file size
 become enabled, including healthy records previously disabled manually.
 Exact restoration of the old Boolean values requires a pre-upgrade backup.
 
-Playlist selection applies those same stored-health requirements before live
-path, media, and positive finite duration validation. Healthy records formerly
-vetoed by the flag can enter the prepared deck after live validation. A record
+Playlist selection applies those same stored-health requirements, lexical
+path validation and positive finite stored duration validation. Healthy
+records formerly vetoed by the flag can enter the prepared deck. A record
 with ineligible stored facts stays out of the deck after a physical repair
 until its catalog facts are corrected. Playback duration rules and current
 availability checks continue to apply. Stored membership counts, composition,
@@ -12121,24 +12142,28 @@ passed. No release increment was made. Steve's automatic startup was
 disabled only after acceptance. See [travel operation](docs/development.md#operate-the-service).
 Keep the databases independent. No synchronization or merging is authorized.
 
+## WST-P02 — Database-only playlist preparation
+
+Charlie reported a 29-second first selection of the 961-song playlist after
+the M07 reboot. RC1 timings and the limits of the cold-cache evidence remain
+in the [M07 record](docs/wxclock-m07.md). WST-P01 confirmed synchronous
+per-recording inspection. WST-P02 supersedes the RC1 live inspection and
+duration rules for development builds (Section 60.3).
+
+Charlie accepted P02 automated and physical evaluation on December 21.
+All 1,437 Python tests, 146 JavaScript tests and 13 Firefox runners passed.
+On Steve, the original 961-song playlist and a 10-song test playlist felt
+equally immediate. Several songs played successfully, including with Steve
+and Pixel connected. Switching output to Pixel, detecting its browser
+disconnect and returning audio to Steve all worked normally. Only the
+disposable database contained the extra playlist. The evaluation instance
+on 8022 was stopped and removed. Its database passed integrity and foreign
+key checks before disposal. No evaluation data was published.
+
+The standalone “Preparing playlist…” enhancement is withdrawn. Keep local
+pending-command suppression, authoritative projections and reconnect recovery.
+
 ## Deferred work after production migration
-
-### Cold-cache preparation and Songmaster feedback
-
-Charlie reported a 29-second wait on the first selection of the
-961-song playlist after the M07 reboot. He accepted this delay for
-RC1. Investigate cold-cache performance separately after migration.
-The separate automated timings were under a second. The cause of the
-longer wait remains unconfirmed. The lack of feedback makes the selection
-appear unsuccessful and encourages repeated clicks. Immediately show
-“Preparing playlist…” and prevent duplicate selection requests while
-one is pending. Restore appropriate controls after success or failure
-and show a meaningful error when preparation fails. On disconnect,
-handle the pending request
-and reconcile with authoritative selection state on reconnect before
-allowing a retry. This usability enhancement requires neither a
-determinate progress indicator nor a performance optimization. Defer
-implementation until after migration.
 
 ### OTT operations
 

@@ -1,8 +1,8 @@
 from collections.abc import Callable, Iterator
 from copy import deepcopy
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import NoReturn
 
 import pytest
 from sqlalchemy import Engine
@@ -13,7 +13,6 @@ from who_sings_that.application import (
     CreateGameRequest,
     EndGameRequest,
     GameController,
-    InvalidMusicRootError,
     InvalidSelectedPlaylistIdsError,
     NoStructurallyEligibleTracksError,
     SelectedPlaylistNotFoundError,
@@ -50,6 +49,7 @@ from who_sings_that.database import (
 from who_sings_that.database.initialize import initialize_database
 from who_sings_that.domain import (
     GameEngine,
+    GameSettings,
     GameState,
     HistoricalDeckOutcome,
     TrackReference,
@@ -80,6 +80,7 @@ def catalog_database(tmp_path: Path) -> Iterator[tuple[Engine, Path]]:
 
 def import_track(
     engine: Engine, relative_path: str, *, media_status: MediaStatus = MediaStatus.VALID,
+    duration: float = 180,
 ) -> int:
     (track,) = import_tracks(
         engine,
@@ -88,7 +89,7 @@ def import_track(
                 relative_path=Path(relative_path),
                 artist="Stored Artist",
                 title=Path(relative_path).stem,
-                duration_seconds=180,
+                duration_seconds=duration,
                 file_size_bytes=10_000,
                 metadata_source=MetadataSource.FILENAME,
                 metadata_status=MetadataStatus.COMPLETE,
@@ -103,27 +104,6 @@ def catalog_playlist(engine: Engine, name: str, track_ids: list[int]) -> str:
     playlist = create_playlist(engine, name)
     add_tracks_to_playlist(engine, playlist.playlist_id, track_ids)
     return playlist.playlist_id
-
-
-def inspector(
-    durations: dict[str, float], calls: list[str] | None = None
-) -> Callable[[str | Path, str | Path], TrackMetadata]:
-    def inspect(root: str | Path, relative_path: str | Path) -> TrackMetadata:
-        relative = Path(relative_path).as_posix()
-        if calls is not None:
-            calls.append(relative)
-        return TrackMetadata(
-            relative_path=Path(relative),
-            artist="Inspected Artist",
-            title="Inspected Title",
-            duration_seconds=durations[relative],
-            file_size_bytes=20_000,
-            metadata_source=MetadataSource.FILENAME,
-            metadata_status=MetadataStatus.COMPLETE,
-            media_status=MediaStatus.VALID,
-        )
-
-    return inspect
 
 
 def write_test_mp3(path: Path, *, frame_count: int) -> None:
@@ -147,14 +127,14 @@ def engine(
 def test_resolution_requires_exactly_one_playlist(
     catalog_database: tuple[Engine, Path],
 ) -> None:
-    database, music_root = catalog_database
+    database, _ = catalog_database
     first = create_playlist(database, "First").playlist_id
     second = create_playlist(database, "Second").playlist_id
 
     with pytest.raises(InvalidSelectedPlaylistIdsError, match="exactly one"):
-        resolve_selected_playlists(database, music_root, [])
+        resolve_selected_playlists(database, [])
     with pytest.raises(InvalidSelectedPlaylistIdsError, match="exactly one"):
-        resolve_selected_playlists(database, music_root, [first, second])
+        resolve_selected_playlists(database, [first, second])
 
 
 @pytest.mark.parametrize("composite", [False, True], ids=["flat", "composite"])
@@ -162,7 +142,7 @@ def test_mixed_members_report_exclusions_and_preserve_full_membership_count(
     catalog_database: tuple[Engine, Path],
     composite: bool,
 ) -> None:
-    database, music_root = catalog_database
+    database, _ = catalog_database
     valid_id = import_track(database, "Rock/A - Valid.mp3")
     recorded_invalid_id = import_track(
         database, "Rock/B - Recorded Invalid.mp3", media_status=MediaStatus.INVALID,
@@ -170,7 +150,7 @@ def test_mixed_members_report_exclusions_and_preserve_full_membership_count(
     missing_id = import_track(database, "Rock/C - Missing.mp3")
     invalid_id = import_track(database, "Rock/D - Invalid.mp3")
     unreadable_id = import_track(database, "Rock/E - Unreadable.mp3")
-    short_id = import_track(database, "Rock/F - Short.mp3")
+    short_id = import_track(database, "Rock/F - Short.mp3", duration=5)
     leaf_id = catalog_playlist(
         database,
         "Mixed",
@@ -183,31 +163,10 @@ def test_mixed_members_report_exclusions_and_preserve_full_membership_count(
             database, "Root", track_ids=[valid_id],
             child_playlist_ids=[leaf_id, branch.playlist.playlist_id],
         ).playlist.playlist_id
-    calls: list[str] = []
-
-    def inspect_media(root: str | Path, relative_path: str | Path) -> TrackMetadata:
-        relative = Path(relative_path).as_posix()
-        calls.append(relative)
-        if "Missing" in relative:
-            raise FileNotFoundError(relative)
-        if "Unreadable" in relative:
-            raise PermissionError(relative)
-        media_status = MediaStatus.INVALID if "Invalid" in relative else MediaStatus.VALID
-        return TrackMetadata(
-            relative_path=Path(relative),
-            artist="Inspected Artist",
-            title="Inspected Title",
-            duration_seconds=None if media_status is MediaStatus.INVALID else (5 if "Short" in relative else 180),
-            file_size_bytes=20_000,
-            metadata_source=MetadataSource.FILENAME,
-            metadata_status=MetadataStatus.COMPLETE,
-            media_status=media_status,
-        )
-
     game_engine = engine()
     game = game_engine.create_game("sm", "Songmaster")
     result = select_persistent_playlist(
-        game_engine, database, music_root, "sm", playlist_id, inspect_media=inspect_media,
+        game_engine, database, "sm", playlist_id,
     )
 
     (resolved,) = result.resolution.resolved_playlists
@@ -215,17 +174,20 @@ def test_mixed_members_report_exclusions_and_preserve_full_membership_count(
     assert resolved.snapshot.playlist_song_count == 6
     assert game.selected_playlist_ids == {playlist_id}
     assert game.deck is not None
-    assert [entry.track.track_id for entry in game.deck] == [valid_id, short_id]
+    assert [entry.track.track_id for entry in game.deck] == [
+        valid_id, missing_id, invalid_id, unreadable_id, short_id,
+    ]
     assert result.warning is not None
-    assert (result.warning.total_remaining_entries, result.warning.eligible_entries) == (2, 1)
+    assert (result.warning.total_remaining_entries, result.warning.eligible_entries) == (5, 4)
     exclusions = {exclusion.track_id: exclusion for exclusion in result.resolution.exclusions}
     assert exclusions[recorded_invalid_id].reason is TrackExclusionReason.CATALOG_INELIGIBLE
-    assert exclusions[missing_id].reason is TrackExclusionReason.FILE_MISSING
-    assert exclusions[invalid_id].reason is TrackExclusionReason.INVALID_MEDIA
-    assert exclusions[unreadable_id].reason is TrackExclusionReason.FILE_UNREADABLE
-    assert all(exclusion.playlist_ids == (playlist_id,) for exclusion in exclusions.values())
-    assert "Rock/B - Recorded Invalid.mp3" not in calls
-    assert len(calls) == len(set(calls)) == 5
+    assert set(exclusions) == {recorded_invalid_id}
+    assert exclusions[recorded_invalid_id].playlist_ids == (playlist_id,)
+
+    prepared = game.deck
+    reassessed = game_engine.set_game_settings("sm", GameSettings(playback_duration_seconds=5))
+    assert reassessed.warning is None
+    assert game.deck is prepared and game.deck_pointer == 0 and not game.skipped_deck_entries
 
 
 @pytest.mark.parametrize(
@@ -241,19 +203,16 @@ def test_mixed_members_report_exclusions_and_preserve_full_membership_count(
         ("file_size_bytes", None),
     ],
 )
-def test_stored_health_is_required_before_live_inspection(
+def test_stored_health_is_required_for_selection(
     catalog_database: tuple[Engine, Path], column: str, value: str | None,
 ) -> None:
-    database, music_root = catalog_database
+    database, _ = catalog_database
     track_id = import_track(database, "Artist - Stored Candidate.mp3")
     playlist_id = catalog_playlist(database, "Stored candidates", [track_id])
     with database.begin() as connection:
         connection.exec_driver_sql(f"UPDATE tracks SET {column} = ? WHERE track_id = ?", (value, track_id))
 
-    resolution = resolve_selected_playlists(
-        database, music_root, [playlist_id],
-        inspect_media=lambda *_: pytest.fail("catalog-ineligible track inspected"),
-    )
+    resolution = resolve_selected_playlists(database, [playlist_id])
 
     assert resolution.resolved_playlists[0].snapshot.playlist_song_count == 1
     assert resolution.resolved_playlists[0].tracks == ()
@@ -273,7 +232,7 @@ def test_repaired_file_requires_corrected_catalog_health(
     repaired = extract_track_metadata(music_root, relative_path)
     assert repaired.media_status is MediaStatus.VALID
 
-    resolution = resolve_selected_playlists(database, music_root, [playlist_id])
+    resolution = resolve_selected_playlists(database, [playlist_id])
     assert resolution.resolved_playlists[0].tracks == ()
     assert resolution.exclusions[0].reason is TrackExclusionReason.CATALOG_INELIGIBLE
     assert list_tracks(database) == (stored,)
@@ -284,14 +243,14 @@ def test_repaired_file_requires_corrected_catalog_health(
             "UPDATE tracks SET media_status = ?, duration_seconds = ?, file_size_bytes = ?, problems = '[]'",
             (repaired.media_status.value, repaired.duration_seconds, repaired.file_size_bytes),
         )
-    resolution = resolve_selected_playlists(database, music_root, [playlist_id])
+    resolution = resolve_selected_playlists(database, [playlist_id])
     (track,) = resolution.resolved_playlists[0].tracks
     assert track.track_id == stored.track_id
     assert track.duration_seconds == repaired.duration_seconds
     assert resolution.exclusions == ()
 
 
-def test_uses_current_inspected_duration_without_updating_stored_duration(
+def test_selection_uses_stored_duration_even_when_recording_changes(
     catalog_database: tuple[Engine, Path],
 ) -> None:
     database, music_root = catalog_database
@@ -301,21 +260,17 @@ def test_uses_current_inspected_duration_without_updating_stored_duration(
     before_playlists = list_playlists(database)
     before_members = get_playlist_tracks(database, playlist_id)
 
-    resolution = resolve_selected_playlists(
-        database,
-        music_root,
-        [playlist_id],
-        inspect_media=inspector({"Portable/Artist - Song.mp3": 12.5}),
-    )
+    write_test_mp3(music_root / "Portable/Artist - Song.mp3", frame_count=100)
+    resolution = resolve_selected_playlists(database, [playlist_id])
 
     (track,) = resolution.resolved_playlists[0].tracks
-    assert track.duration_seconds == 12.5
+    assert track.duration_seconds == 180
     assert list_tracks(database) == before_tracks
     assert list_playlists(database) == before_playlists
     assert get_playlist_tracks(database, playlist_id) == before_members
 
 
-def test_playlist_resolution_keeps_in_root_media_and_excludes_missing_or_escaped_media(
+def test_gameplay_checks_containment_and_availability_after_selection(
     catalog_database: tuple[Engine, Path],
 ) -> None:
     database, music_root = catalog_database
@@ -333,78 +288,45 @@ def test_playlist_resolution_keeps_in_root_media_and_excludes_missing_or_escaped
         database, "Mixed paths", [regular_id, alias_id, escape_id, missing_id]
     )
 
-    resolution = resolve_selected_playlists(database, music_root, [playlist_id])
+    resolution = resolve_selected_playlists(database, [playlist_id])
 
     (playlist,) = resolution.resolved_playlists
-    assert {track.track_id for track in playlist.tracks} == {regular_id, alias_id}
-    assert {item.track_id: item.reason for item in resolution.exclusions} == {
-        escape_id: TrackExclusionReason.INVALID_RELATIVE_PATH,
-        missing_id: TrackExclusionReason.FILE_MISSING,
-    }
-    assert "leaves the configured root" in next(
-        item.detail for item in resolution.exclusions if item.track_id == escape_id
-    )
+    assert {track.track_id for track in playlist.tracks} == {regular_id, alias_id, escape_id, missing_id}
+    assert not resolution.exclusions
+    for track_id in (regular_id, alias_id, escape_id, missing_id):
+        assert start_game_module.is_track_available(database, music_root, track_id) == (
+            track_id in (regular_id, alias_id)
+        )
 
 
-@pytest.mark.parametrize("duration", [None, 0.0, float("nan")])
-def test_valid_media_without_usable_duration_is_excluded(
-    catalog_database: tuple[Engine, Path],
-    duration: float | None,
-) -> None:
-    database, music_root = catalog_database
-    relative_path = "Rock/Artist - No Duration.mp3"
-    track_id = import_track(database, relative_path)
-    playlist_id = catalog_playlist(database, "No Duration", [track_id])
-
-    resolution = resolve_selected_playlists(
-        database,
-        music_root,
-        [playlist_id],
-        inspect_media=inspector({relative_path: duration}),  # type: ignore[arg-type]
-    )
-
-    assert resolution.resolved_playlists[0].tracks == ()
-    assert resolution.exclusions[0].track_id == track_id
-    assert resolution.exclusions[0].reason is TrackExclusionReason.UNUSABLE_DURATION
+@pytest.mark.parametrize("duration", [0, -1, float("nan"), float("inf"), True, "180"])
+def test_invalid_stored_duration_is_excluded(catalog_database, duration) -> None:
+    database, _ = catalog_database
+    import_track(database, "Artist - Duration.mp3")
+    # Exercise malformed detached facts even when SQLite would coerce or reject them.
+    candidate = replace(list_tracks(database)[0], duration_seconds=duration)
+    result = start_game_module._resolve_candidate("root", candidate)
+    assert result.reason is TrackExclusionReason.UNUSABLE_DURATION
 
 
-def test_same_relative_path_resolves_portably_against_different_music_roots(
-    catalog_database: tuple[Engine, Path], tmp_path: Path
-) -> None:
-    database, first_root = catalog_database
-    relative_path = Path("Mirror/Artist - Song.mp3")
-    track_id = import_track(database, relative_path.as_posix())
-    playlist_id = catalog_playlist(database, "Portable", [track_id])
-    second_root = tmp_path / "nas-mirror"
-    second_root.mkdir()
-    write_test_mp3(first_root / relative_path, frame_count=20)
-    write_test_mp3(second_root / relative_path, frame_count=40)
-
-    first = resolve_selected_playlists(database, first_root, [playlist_id])
-    second = resolve_selected_playlists(database, second_root, [playlist_id])
-
-    first_duration = first.resolved_playlists[0].tracks[0].duration_seconds
-    second_duration = second.resolved_playlists[0].tracks[0].duration_seconds
-    assert first_duration == pytest.approx(0.52125)
-    assert second_duration == pytest.approx(1.0425)
-    assert first_duration != second_duration
+def test_selection_rejects_lexically_unsafe_catalog_paths(catalog_database) -> None:
+    database, _ = catalog_database
+    track_id = import_track(database, "Artist - Original.mp3")
+    playlist_id = catalog_playlist(database, "Unsafe", [track_id])
+    with database.begin() as connection:
+        connection.exec_driver_sql("UPDATE tracks SET relative_path = '../outside.mp3'")
+    resolution = resolve_selected_playlists(database, [playlist_id])
+    assert not resolution.resolved_playlists[0].tracks
+    assert resolution.exclusions[0].reason is TrackExclusionReason.INVALID_RELATIVE_PATH
 
 
 def test_empty_playlist_resolves_without_inspection(
     catalog_database: tuple[Engine, Path],
 ) -> None:
-    database, music_root = catalog_database
+    database, _ = catalog_database
     playlist_id = create_playlist(database, "Empty").playlist_id
 
-    def unexpected_inspection(*args: object) -> NoReturn:
-        raise AssertionError("empty playlists must not inspect media")
-
-    resolution = resolve_selected_playlists(
-        database,
-        music_root,
-        [playlist_id],
-        inspect_media=unexpected_inspection,
-    )
+    resolution = resolve_selected_playlists(database, [playlist_id])
 
     (resolved,) = resolution.resolved_playlists
     assert resolved.snapshot.playlist_song_count == 0
@@ -412,38 +334,13 @@ def test_empty_playlist_resolves_without_inspection(
     assert resolution.exclusions == ()
 
 
-@pytest.mark.parametrize("root_kind", ["relative", "missing", "file", "inaccessible"])
-def test_invalid_or_inaccessible_music_root_is_an_operational_error(
-    catalog_database: tuple[Engine, Path],
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    root_kind: str,
-) -> None:
-    database, valid_root = catalog_database
-    playlist_id = create_playlist(database, "Empty").playlist_id
-    if root_kind == "relative":
-        music_root = Path("relative/music")
-    elif root_kind == "missing":
-        music_root = tmp_path / "missing"
-    elif root_kind == "file":
-        music_root = tmp_path / "not-a-directory"
-        music_root.write_text("file")
-    else:
-        music_root = valid_root
-        monkeypatch.setattr(start_game_module.os, "access", lambda path, mode: False)
-
-    with pytest.raises(InvalidMusicRootError):
-        resolve_selected_playlists(database, music_root, [playlist_id])
-
-
 def test_selection_resolves_snapshot_and_prepares_deck_immediately(
     catalog_database: tuple[Engine, Path],
 ) -> None:
-    database, music_root = catalog_database
+    database, _ = catalog_database
     first_id = import_track(database, "Rock/A - First.mp3")
     second_id = import_track(database, "Rock/B - Second.mp3")
     playlist_id = catalog_playlist(database, "Rock", [first_id, second_id])
-    calls: list[str] = []
     shuffle_calls: list[list[int]] = []
 
     def reverse(values: list[TrackReference]) -> None:
@@ -455,12 +352,8 @@ def test_selection_resolves_snapshot_and_prepares_deck_immediately(
     result = select_persistent_playlist(
         game_engine,
         database,
-        music_root,
         "songmaster-token",
         playlist_id,
-        inspect_media=inspector(
-            {"Rock/A - First.mp3": 181, "Rock/B - Second.mp3": 182}, calls
-        ),
     )
 
     assert result.game is game
@@ -469,7 +362,6 @@ def test_selection_resolves_snapshot_and_prepares_deck_immediately(
     assert [entry.track.track_id for entry in game.deck] == [second_id, first_id]
     assert game.deck_pointer == 0
     assert shuffle_calls == [[first_id, second_id]]
-    assert calls == ["Rock/A - First.mp3", "Rock/B - Second.mp3"]
     assert game.selected_playlist_snapshots[0].playlist_name == "Rock"
     assert game.selected_playlist_snapshots[0].playlist_song_count == 2
 
@@ -477,7 +369,7 @@ def test_selection_resolves_snapshot_and_prepares_deck_immediately(
 def test_start_prepared_game_does_not_resolve_or_shuffle_again(
     catalog_database: tuple[Engine, Path],
 ) -> None:
-    database, music_root = catalog_database
+    database, _ = catalog_database
     track_id = import_track(database, "Rock/A - Song.mp3")
     playlist_id = catalog_playlist(database, "Rock", [track_id])
     shuffle_calls = 0
@@ -491,10 +383,8 @@ def test_start_prepared_game_does_not_resolve_or_shuffle_again(
     select_persistent_playlist(
         game_engine,
         database,
-        music_root,
         "songmaster-token",
         playlist_id,
-        inspect_media=inspector({"Rock/A - Song.mp3": 180}),
     )
     prepared = game_engine.active_game.deck  # type: ignore[union-attr]
 
@@ -508,7 +398,7 @@ def test_start_prepared_game_does_not_resolve_or_shuffle_again(
 def test_failed_replacement_preserves_previous_selection_and_deck(
     catalog_database: tuple[Engine, Path],
 ) -> None:
-    database, music_root = catalog_database
+    database, _ = catalog_database
     valid_track = import_track(database, "Rock/A - Valid.mp3")
     unhealthy_track = import_track(
         database, "Rock/B - Recorded Missing.mp3", media_status=MediaStatus.MISSING,
@@ -520,10 +410,8 @@ def test_failed_replacement_preserves_previous_selection_and_deck(
     select_persistent_playlist(
         game_engine,
         database,
-        music_root,
         "songmaster-token",
         valid_playlist,
-        inspect_media=inspector({"Rock/A - Valid.mp3": 180}),
     )
     before = deepcopy(game)
 
@@ -531,10 +419,8 @@ def test_failed_replacement_preserves_previous_selection_and_deck(
         select_persistent_playlist(
             game_engine,
             database,
-            music_root,
             "songmaster-token",
             unhealthy_playlist,
-            inspect_media=lambda root, path: pytest.fail("catalog-ineligible track inspected"),
         )
 
     assert raised.value.resolution.exclusions[0].reason is (
@@ -546,7 +432,7 @@ def test_failed_replacement_preserves_previous_selection_and_deck(
 def test_missing_playlist_replacement_is_atomic(
     catalog_database: tuple[Engine, Path],
 ) -> None:
-    database, music_root = catalog_database
+    database, _ = catalog_database
     game_engine = engine()
     game = game_engine.create_game("songmaster-token", "Songmaster")
     before = deepcopy(game)
@@ -555,7 +441,6 @@ def test_missing_playlist_replacement_is_atomic(
         select_persistent_playlist(
             game_engine,
             database,
-            music_root,
             "songmaster-token",
             "missing",
         )
@@ -563,10 +448,10 @@ def test_missing_playlist_replacement_is_atomic(
     assert game == before
 
 
-def test_media_inspection_runs_after_the_resolved_snapshot_is_released(
+def test_shuffle_runs_after_the_resolved_snapshot_is_released(
     catalog_database: tuple[Engine, Path],
 ) -> None:
-    database, music_root = catalog_database
+    database, _ = catalog_database
     path = "A - Original.mp3"
     track_id = import_track(database, path)
     child = create_playlist_with_composition(database, "Child", track_ids=[track_id])
@@ -574,26 +459,23 @@ def test_media_inspection_runs_after_the_resolved_snapshot_is_released(
         database, "Original Root", child_playlist_ids=[child.playlist.playlist_id],
     )
     root_id = root.playlist.playlist_id
-    game_engine = engine()
-    game = game_engine.create_game("sm", "Songmaster")
 
-    def inspect_and_edit(music_root, relative_path):
+    def shuffle_and_edit(values):
         # A rollback-journal writer cannot commit while another connection
         # holds the read snapshot. Use zero timeout to catch that immediately.
         with database.begin() as writer:
             writer.exec_driver_sql("PRAGMA busy_timeout = 0")
             writer.exec_driver_sql("UPDATE playlists SET name = 'New Root' WHERE playlist_id = ?", (root_id,))
             writer.exec_driver_sql("DELETE FROM playlist_tracks")
-        return inspector({path: 180})(music_root, relative_path)
 
-    select_persistent_playlist(
-        game_engine, database, music_root, "sm", root_id, inspect_media=inspect_and_edit,
-    )
+    game_engine = engine(shuffle_and_edit)
+    game = game_engine.create_game("sm", "Songmaster")
+    select_persistent_playlist(game_engine, database, "sm", root_id)
     assert game.selected_playlist_snapshots[0].playlist_name == "Original Root"
     assert game.selected_playlist_snapshots[0].playlist_song_count == 1
     assert game.deck is not None and game.deck[0].track.track_id == track_id
     with pytest.raises(NoStructurallyEligibleTracksError):
-        select_persistent_playlist(game_engine, database, music_root, "sm", root_id)
+        select_persistent_playlist(game_engine, database, "sm", root_id)
     assert game.selected_playlist_snapshots[0].playlist_name == "Original Root"
 
 
@@ -606,12 +488,12 @@ async def test_composite_lobby_deck_and_history_survive_playlist_changes(
     catalog_database: tuple[Engine, Path], start_game: bool, change: str,
 ) -> None:
     database, music_root = catalog_database
-    durations = {}
+    paths = []
     tracks = []
     for title in ("First", "Second", "Replacement", "Recorded Missing", "Added Later"):
         path = f"Artist - {title}.mp3"
         (music_root / path).touch()
-        durations[path] = 180
+        paths.append(path)
         media_status = MediaStatus.MISSING if title == "Recorded Missing" else MediaStatus.VALID
         tracks.append(import_track(database, path, media_status=media_status))
     first, second, replacement, recorded_missing, added_later = tracks
@@ -624,7 +506,6 @@ async def test_composite_lobby_deck_and_history_survive_playlist_changes(
     )
     root_id = root.playlist.playlist_id
     expected_tracks = {first, second}
-    calls = []
     shuffles = []
 
     def confirm_deletion(playlist_id: str) -> None:
@@ -639,7 +520,6 @@ async def test_composite_lobby_deck_and_history_survive_playlist_changes(
 
     controller = GameController(
         database, music_root, game_engine=GameEngine(shuffle=reverse),
-        inspect_media=inspector(durations, calls),
     )
     await controller.start()
     try:
@@ -675,7 +555,7 @@ async def test_composite_lobby_deck_and_history_survive_playlist_changes(
             confirm_deletion(root_id)
             expected_tracks = set()
 
-        assert all((music_root / path).is_file() for path in durations)
+        assert all((music_root / path).is_file() for path in paths)
         assert controller.game_engine.state is GameState.LOBBY
         assert game == before
         assert game.deck is prepared
@@ -685,7 +565,7 @@ async def test_composite_lobby_deck_and_history_survive_playlist_changes(
             assert game.deck is prepared and game.deck_pointer == 0
             assert not game.playlist_selection_editable
             assert game.selected_playlist_snapshots == (snapshot,)
-        assert len(calls) == 2 and shuffles == [(first, second)]
+        assert shuffles == [(first, second)]
 
         await controller.submit_request(EndGameRequest(game_id, "sm"))
         history = get_completed_game_history(database, game_id)
@@ -732,8 +612,7 @@ async def test_retained_playlist_prepares_the_next_lobby_deck_and_ignores_legacy
     path = "Rock/A - Song.mp3"
     write_test_mp3(music_root / path, frame_count=10)
     playlist_id = catalog_playlist(database, "Classic Rock", [import_track(database, path)])
-    durations = {path: 180}
-    controller = GameController(database, music_root, inspect_media=inspector(durations))
+    controller = GameController(database, music_root)
     await controller.start()
     try:
         first = await controller.submit_request(CreateGameRequest("steve", "Steve", "a"))
@@ -760,7 +639,7 @@ async def test_retained_playlist_prepares_the_next_lobby_deck_and_ignores_legacy
                 "UPDATE playback_preferences SET playlist_id = ? WHERE kind = 'remembered'",
                 (playlist_id,),
             )
-        restarted = GameController(database, music_root, inspect_media=inspector(durations))
+        restarted = GameController(database, music_root)
         await restarted.start()
         try:
             assert restarted.browser_player_name("steve") is None
@@ -770,12 +649,14 @@ async def test_retained_playlist_prepares_the_next_lobby_deck_and_ignores_legacy
         finally:
             await restarted.stop()
 
-        durations[path] = 5
+        with database.begin() as connection:
+            connection.exec_driver_sql("UPDATE tracks SET duration_seconds = 5")
         unavailable = await controller.submit_request(CreateGameRequest("steve", None, "d"))
         assert unavailable.deck is None
         await controller.submit_request(EndGameRequest(unavailable.game_session_id, "steve"))
         await controller.submit_request(CloseGameRequest(unavailable.game_session_id, "steve"))
-        durations[path] = 180
+        with database.begin() as connection:
+            connection.exec_driver_sql("UPDATE tracks SET duration_seconds = 180")
         still_unselected = await controller.submit_request(CreateGameRequest("steve", None, "e"))
         assert still_unselected.deck is None
         await controller.submit_request(SelectPlaylistRequest(still_unselected.game_session_id, "steve", playlist_id))

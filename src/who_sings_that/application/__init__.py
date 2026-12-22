@@ -80,7 +80,6 @@ from .projections import (
     RecipientProjection,
 )
 from .start_game import (
-    InvalidMusicRootError,
     InvalidSelectedPlaylistIdsError,
     NoStructurallyEligibleTracksError,
     PlaylistResolution,
@@ -134,7 +133,6 @@ __all__ = [
     "GameControllerError",
     "GameEventNotification",
     "InvalidConnectionIdError",
-    "InvalidMusicRootError",
     "InvalidSelectedPlaylistIdsError",
     "JoinGameRequest",
     "MediaCapability",

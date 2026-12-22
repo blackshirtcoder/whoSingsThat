@@ -1,8 +1,11 @@
 import asyncio
+import builtins
+import io
 import json
+import os
 import socket
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
 from decimal import Decimal
@@ -27,6 +30,8 @@ from who_sings_that.catalog import (
     MetadataSource,
     MetadataStatus,
     TrackMetadata,
+    media_paths,
+    metadata,
 )
 from who_sings_that.database import (
     add_tracks_to_playlist,
@@ -78,22 +83,6 @@ class _FixtureServer(uvicorn.Server):
         self.startup_finished.set()
 
 
-def _inspect_synthetic_track(
-    _music_root: str | Path,
-    relative_path: str | Path,
-) -> TrackMetadata:
-    return TrackMetadata(
-        relative_path=Path(relative_path),
-        artist="Inspected Artist",
-        title="Inspected Title",
-        duration_seconds=120.0,
-        file_size_bytes=10_000,
-        metadata_source=MetadataSource.FILENAME,
-        metadata_status=MetadataStatus.COMPLETE,
-        media_status=MediaStatus.VALID,
-    )
-
-
 @pytest_asyncio.fixture
 async def running_server(tmp_path: Path) -> AsyncIterator[RunningServer]:
     async with _run_server(tmp_path) as server:
@@ -116,7 +105,6 @@ async def _run_server(tmp_path: Path) -> AsyncIterator[RunningServer]:
         controller = GameController(
             engine,
             configured.music_root,
-            inspect_media=_inspect_synthetic_track,
         )
         controllers.append(controller)
         return controller
@@ -1560,6 +1548,8 @@ async def test_failed_prepare_projects_songmaster_only_skip_without_revealing_an
     host, guest, *_ = await _create_two_player_game(running_server)
     try:
         playlist = _add_secret_playlist(running_server)
+        path = running_server.app.state.settings.music_root / "private/Secret Artist - Secret Title.mp3"
+        path.write_bytes(b"readable but corrupt audio")
         assert (await _command(host, "select_playlist", {"playlist_id": playlist}))[
             "ok"
         ]
@@ -1857,7 +1847,6 @@ async def test_composite_discovery_and_selection_isolate_corrupt_roots(
         pytest.fail("Discovery attempted filesystem or media inspection")
 
     with monkeypatch.context() as patch:
-        patch.setattr("who_sings_that.application.start_game._validated_music_root", unexpectedly_inspected)
         patch.setattr("who_sings_that.application.start_game._resolve_candidate", unexpectedly_inspected)
         async with httpx.AsyncClient(base_url=running_server.http_url) as client:
             response = await client.get("/api/playlists")
@@ -3143,7 +3132,7 @@ async def test_recognized_browser_can_choose_a_new_name_after_cross_game_collisi
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("file_change", ["before_first_play", "during_round", "after_round"])
+@pytest.mark.parametrize("file_change", ["before_start", "before_first_play", "during_round", "after_round"])
 async def test_play_song_rechecks_media_in_the_locked_deck(
     running_server: RunningServer, file_change: str,
 ) -> None:
@@ -3172,9 +3161,13 @@ async def test_play_song_rechecks_media_in_the_locked_deck(
         assert game.skipped_deck_entries == ()
 
         first.unlink()
-        first.touch()
+        if file_change != "before_start":
+            first.touch()
         second.touch()
         assert (await _command(host, "start_game"))["ok"]
+        if file_change == "before_start":
+            assert game.deck_pointer == 1
+            assert game.skipped_deck_entries[0].reason is DeckSkipReason.MEDIA_UNAVAILABLE
         assert (await _command(host, "set_audio_preference", {"audio_enabled": True}))["ok"]
         assert (await _command(host, "set_audio_capability", {"browser_audio_usable": True}))["ok"]
         if file_change == "before_first_play":
@@ -3183,7 +3176,7 @@ async def test_play_song_rechecks_media_in_the_locked_deck(
 
         played = await _command(host, "play_song")
         assert played["ok"]
-        played_position = 2 if file_change == "before_first_play" else 1
+        played_position = 2 if file_change in ("before_start", "before_first_play") else 1
         assert game.pending_audio_preparation.deck_entry is deck[played_position - 1]
         prepare = (await _next_unsolicited(host, message_type="prepare_audio"))["payload"]
         assert (await _command(host, "audio_preparation_ready", {
@@ -3209,7 +3202,7 @@ async def test_play_song_rechecks_media_in_the_locked_deck(
         assert game.deck_pointer == len(deck)
         assert game.deck_exhausted
         assert [skip.reason for skip in game.skipped_deck_entries] == [DeckSkipReason.MEDIA_UNAVAILABLE]
-        skipped_position = 1 if file_change == "before_first_play" else 2
+        skipped_position = 1 if played_position == 2 else 2
         assert game.skipped_deck_entries[0].original_position == skipped_position
         assert game.pending_audio_preparation is None
         assert not controller.preparation_timeout_active
@@ -3474,3 +3467,127 @@ async def test_rejected_audio_failure_preserves_media_authorization(
     finally:
         await host.close()
         await guest.close()
+
+
+@contextmanager
+def _guard_music_library(root: Path):
+    """Record attempts before raising, including probes swallowed by the caller."""
+    attempts = []
+
+    def guard(owner, name, *, inspector=False):
+        original = getattr(owner, name)
+
+        def checked(*args, **kwargs):
+            target = args[0] if args else kwargs.get("file", kwargs.get("path"))
+            if inspector or (
+                isinstance(target, str | bytes | os.PathLike)
+                and Path(os.fsdecode(target)).is_relative_to(root)
+            ):
+                attempts.append((name, str(target)))
+                raise OSError("unexpected music access")
+            return original(*args, **kwargs)
+
+        patch.setattr(owner, name, checked)
+
+    with pytest.MonkeyPatch.context() as patch:
+        for owner in (builtins, io):
+            guard(owner, "open")
+        for name in ("open", "stat", "lstat", "access", "readlink", "listdir", "scandir", "walk"):
+            guard(os, name)
+        guard(os.path, "realpath")
+        for name in ("resolve", "exists", "stat", "lstat", "is_symlink", "iterdir", "glob", "rglob", "open"):
+            guard(Path, name)
+        for name in ("resolve_music_path", "resolve_readable_music_file"):
+            guard(media_paths, name, inspector=True)
+        for name in ("extract_track_metadata", "_inspect_track_metadata", "MP3", "ID3"):
+            guard(metadata, name, inspector=True)
+        try:
+            yield
+        finally:
+            assert not attempts, f"Music library probes: {attempts}"
+
+
+def test_music_guard_detects_suppressed_probe(tmp_path: Path) -> None:
+    root = tmp_path / "absent"
+    with pytest.raises(AssertionError, match="stat"), _guard_music_library(root):
+        # Simulate an unavailable-media handler swallowing the guard error.
+        try:
+            os.stat(root / "song.mp3")
+        except OSError:
+            pass
+
+
+@pytest.mark.asyncio
+async def test_database_only_preparation_over_websocket(running_server: RunningServer) -> None:
+    server = running_server
+    root = server.app.state.settings.music_root
+    root.rmdir()
+    db = server.app.state.database_engine
+    tracks = import_tracks(db, [
+        TrackMetadata(
+            relative_path=Path(f"private/Hidden Artist - Secret {i}.mp3"),
+            artist="Hidden Artist", title=f"Secret {i}", duration_seconds=180,
+            file_size_bytes=10_000, metadata_source=MetadataSource.FILENAME,
+            metadata_status=MetadataStatus.COMPLETE, media_status=MediaStatus.VALID,
+        )
+        for i in range(961)
+    ])
+    ids = {track.track_id for track in tracks}
+    direct = create_playlist_with_composition(db, "Direct", track_ids=sorted(ids)).playlist.playlist_id
+    composite = create_playlist_with_composition(
+        db, "Composite", track_ids=[tracks[0].track_id], child_playlist_ids=[direct],
+    ).playlist.playlist_id
+    host, guest, _, _, game_id = await _create_two_player_game(server)
+    engine = server.controllers[0].game_engine
+    async with host, guest:
+        game = engine.active_game
+        for playlist_id in (direct, direct, composite, direct):
+            previous = game.deck
+            with _guard_music_library(root):
+                result = await _command(host, "select_playlist", {"playlist_id": playlist_id})
+            assert result["ok"] and "warning" not in result["result"]
+            assert game.selected_playlist_ids == {playlist_id}
+            assert game.deck is not previous and game.deck_pointer == 0
+            assert len(game.deck) == 961 and {entry.track.track_id for entry in game.deck} == ids
+
+        assert (await _command(host, "cancel_game", {"game_session_id": game_id}))["ok"]
+        with _guard_music_library(root):
+            created = await _command(host, "create_game")
+        assert created["ok"]
+        remembered = engine.active_game
+        assert remembered is not game and remembered.selected_playlist_ids == {direct}
+        deck = remembered.deck
+        assert len(deck) == 961 and {entry.track.track_id for entry in deck} == ids
+        assert not root.exists()
+        assert not (await _command(host, "start_game"))["ok"]
+        assert engine.state is GameState.LOBBY and remembered.deck is deck
+        assert remembered.deck_pointer == 0 and not remembered.skipped_deck_entries
+
+
+@pytest.mark.asyncio
+async def test_reconnect_after_lost_selection_reply_restores_deck_without_replay(
+    running_server: RunningServer,
+) -> None:
+    host, guest, token, _, game_id = await _create_two_player_game(running_server)
+    engine = running_server.controllers[0].game_engine
+    playlist_id = _add_secret_playlist(running_server)
+    async with host, guest:
+        await host.send(json.dumps({
+            "version": 1, "request_id": "lost", "type": "select_playlist",
+            "payload": {"playlist_id": playlist_id},
+        }))
+        await _eventually(lambda: engine.active_game.deck is not None)
+        prepared = engine.active_game.deck
+        await host.close()  # Drop the response without consuming it.
+        await _eventually(lambda: engine.active_game.songmaster_recovery is not None)
+        restored, _ = await _connect(running_server)
+        async with restored:
+            await _identity(restored, token)
+            assert (await _command(restored, "reconnect", {"game_session_id": game_id}))["ok"]
+            snapshot = await _next_state_after(restored, state="lobby")
+            assert snapshot["payload"]["selected_playlist_ids"] == [playlist_id]
+            assert "Secret Artist" not in json.dumps(snapshot)
+            assert "Secret Title" not in json.dumps(snapshot)
+            assert engine.active_game.deck is prepared
+            assert (await _command(restored, "select_playlist", {"playlist_id": playlist_id}))["ok"]
+            assert engine.active_game.deck is not prepared

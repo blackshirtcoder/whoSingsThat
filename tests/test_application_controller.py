@@ -261,6 +261,7 @@ def create_persistent_playlist(
     *,
     relative_path: str = "Rock/Artist - Song.mp3",
     frame_count: int = 1600,
+    duration: float = 180,
 ) -> str:
     write_test_mp3(music_root / relative_path, frame_count=frame_count)
     (track,) = import_tracks(
@@ -270,7 +271,7 @@ def create_persistent_playlist(
                 relative_path=Path(relative_path),
                 artist="Artist",
                 title="Song",
-                duration_seconds=180.0,
+                duration_seconds=duration,
                 file_size_bytes=10_000,
                 metadata_source=MetadataSource.FILENAME,
                 metadata_status=MetadataStatus.COMPLETE,
@@ -878,28 +879,11 @@ async def test_all_ineligible_selection_warns_and_blocks_start(
     controller_storage: tuple[Engine, Path],
 ) -> None:
     database_engine, music_root = controller_storage
-    playlist_id = create_persistent_playlist(database_engine, music_root)
-
-    def short_track_inspector(
-        _: str | Path,
-        relative_path: str | Path,
-    ) -> TrackMetadata:
-        return TrackMetadata(
-            relative_path=Path(relative_path),
-            artist="Artist",
-            title="Short Song",
-            duration_seconds=10.0,
-            file_size_bytes=10_000,
-            metadata_source=MetadataSource.FILENAME,
-            metadata_status=MetadataStatus.COMPLETE,
-            media_status=MediaStatus.VALID,
-        )
-
+    playlist_id = create_persistent_playlist(database_engine, music_root, duration=10)
     controller = GameController(
         database_engine,
         music_root,
         game_engine=make_game_engine(),
-        inspect_media=short_track_inspector,
     )
     await controller.start()
     game = await create_game(controller)

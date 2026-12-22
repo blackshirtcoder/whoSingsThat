@@ -84,10 +84,9 @@ class StoredTrack:
 
     @property
     def is_catalog_eligible(self) -> bool:
-        """Return whether stored facts permit later live gameplay validation.
+        """Return whether stored health permits playlist preparation.
 
-        This does not prove the source file remains present or playable.
-        Playlist selection still performs live filesystem and media validation.
+        Gameplay checks current file accessibility when scanning candidates.
         """
 
         return (

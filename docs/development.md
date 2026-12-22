@@ -124,6 +124,32 @@ was 1,360 Python tests and 145 JavaScript cases across 18 files, and all
 Python HTTP and WebSocket tests explicitly initialize disposable databases
 and can require ephemeral loopback sockets.
 
+## Playlist preparation verification (WST-P02)
+
+Use a disposable SQLite database. Selection reads one stored membership
+snapshot and builds the shuffled deck from catalog health and stored
+duration. The prepared count reflects duration eligibility. Physical
+availability is checked during gameplay, including Start Game and Play Song.
+A recording changed since maintenance can have stale duration or fail in
+browser preparation. Preserve containment and readability checks there and
+at protected delivery. See [the gameplay contract](../PROJECT.md#603-gameplay-integration).
+
+Run the focused regression with loopback available.
+
+```bash
+uv run --locked python -m pytest tests/test_application_start_game.py \
+    tests/test_websocket_transport.py -k 'playlist or preparation or media or selection or music_guard'
+```
+
+`test_database_only_preparation_over_websocket` uses 961 eligible records
+and an absent music root. It records attempted accesses even if the caller
+handles the error. Require zero attempts for direct selection, composite
+selection, replacement, reselection and remembered Create Game. Measure
+first and repeated click-to-confirmation times separately from Start Game
+and Play Song. Avoid machine-dependent timing thresholds and host cache
+flushes. The standalone loading indicator was withdrawn after P02 physical
+acceptance. Preserve pending-command suppression and authoritative recovery.
+
 ## Firefox regressions
 
 The server subprocesses and fixture seeders expect the default POSIX
@@ -294,7 +320,7 @@ trusted LAN. Leave router and firewall configuration as installed.
 
 ### Build a release bundle
 
-For H3b, use a clean build checkout of the exact approved release source
+For release candidates, use a clean build checkout of the exact approved release source
 commit and uv. Record the commit and SHA-256 checksums of the artifacts
 and offline bundle. Verify an offline install of the wheel in a fresh
 environment with an initialized disposable SQLite database and disposable
@@ -654,6 +680,14 @@ systemctl show wst.service -p ActiveState -p MainPID -p UnitFileState
 ```
 
 ### Update or roll back the application
+
+For [RC2](release-notes-v1.0.0-rc.2.md), verify the source revision,
+bundle and inner checksums. The verified RC1 runtime and wheelhouse can be
+reused after matching the locked export. Keep the installed Python runtime
+and build a fresh venv. Preserve the prior environment. On wxclock check
+game discovery and maintenance for idle state, preserve the existing units
+and configuration and follow the [deployment capture procedure](wxclock-recovery.md#deployment-acceptance).
+Keep Steve stopped and disabled after manual verification.
 
 Prepare the new release bundle first. Schedule downtime and stop WST. Keep
 a verified SQLite backup of the stopped database before first start with

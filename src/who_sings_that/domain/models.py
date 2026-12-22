@@ -355,9 +355,8 @@ class SelectedPlaylistSnapshot:
 class ResolvedPlaylist:
     """A selected playlist's immutable metadata and resolved valid tracks.
 
-    Catalog lookup, filesystem checks, and structural media validation happen
-    outside the domain engine. Playlist selection accepts the already-resolved
-    result through this value object.
+    Selection uses stored catalog facts. Gameplay checks current accessibility
+    when scanning for the next candidate.
     """
 
     snapshot: SelectedPlaylistSnapshot

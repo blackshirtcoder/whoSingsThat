@@ -144,16 +144,12 @@ def started_engine(*tracks: TrackReference):
 def make_controller(
     storage: tuple[Engine, Path],
     engine: GameEngine,
-    *,
-    inspect_media=None,
 ) -> GameController:
     database_engine, music_root = storage
-    kwargs = {} if inspect_media is None else {"inspect_media": inspect_media}
     controller = GameController(
         database_engine,
         music_root,
         game_engine=engine,
-        **kwargs,
     )
     game = engine.active_game
     if game is not None:
@@ -381,22 +377,6 @@ def install_temporary_playlist(database_engine: Engine, music_root: Path) -> str
     return playlist.playlist_id
 
 
-def synthetic_inspector(
-    _: str | Path,
-    relative_path: str | Path,
-) -> TrackMetadata:
-    return TrackMetadata(
-        relative_path=Path(relative_path),
-        artist="Artist",
-        title="Song",
-        duration_seconds=180.0,
-        file_size_bytes=20,
-        metadata_source=MetadataSource.FILENAME,
-        metadata_status=MetadataStatus.COMPLETE,
-        media_status=MediaStatus.VALID,
-    )
-
-
 @pytest.mark.asyncio
 async def test_controller_create_start_end_close_and_create_fresh_game(
     controller_storage: tuple[Engine, Path],
@@ -407,7 +387,6 @@ async def test_controller_create_start_end_close_and_create_fresh_game(
     controller = make_controller(
         controller_storage,
         engine,
-        inspect_media=synthetic_inspector,
     )
     await controller.start()
 

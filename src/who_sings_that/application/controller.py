@@ -3,7 +3,7 @@
 The controller deliberately executes synchronous domain and persistence work on
 its asyncio event-loop thread.  That keeps each message one indivisible unit of
 authoritative work for this phase, at the cost of blocking unrelated loop work
-while persistent playlist and media inspection is in progress.
+during database queries and gameplay availability checks.
 """
 
 import asyncio
@@ -20,7 +20,6 @@ from uuid import UUID
 
 from sqlalchemy import Engine
 
-from who_sings_that.catalog import extract_track_metadata
 from who_sings_that.database import (
     CompletedGameHistoryError,
     save_completed_game_history,
@@ -122,9 +121,7 @@ from .projections import (
     build_authoritative_projection,
 )
 from .start_game import (
-    InvalidMusicRootError,
     InvalidSelectedPlaylistIdsError,
-    MediaInspector,
     NoStructurallyEligibleTracksError,
     SelectedPlaylistIntegrityError,
     SelectedPlaylistNotFoundError,
@@ -243,7 +240,6 @@ _EXPECTED_APPLICATION_ERRORS: Final = (
     CompletedGameHistoryError,
     PlaybackPreferencesError,
     CompletedGamePersistenceNotAllowedError,
-    InvalidMusicRootError,
     InvalidSelectedPlaylistIdsError,
     NoStructurallyEligibleTracksError,
     SelectedPlaylistIntegrityError,
@@ -272,7 +268,6 @@ class GameController:
         music_root: str | PathLike[str],
         *,
         game_engine: GameEngine | None = None,
-        inspect_media: MediaInspector = extract_track_metadata,
         preparation_timeout_seconds: float = DEFAULT_PREPARATION_TIMEOUT_SECONDS,
         preparation_timeout_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         playback_timeout_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
@@ -320,8 +315,6 @@ class GameController:
         self._game_engine = game_engine
         self._game_creation_guard: Callable[[], None] | None = None
         self._database_engine = database_engine
-        self._music_root = music_root
-        self._inspect_media = inspect_media
         self._preparation_timeout_seconds = float(preparation_timeout_seconds)
         self._preparation_timeout_sleep = preparation_timeout_sleep
         self._playback_timeout_sleep = playback_timeout_sleep
@@ -855,10 +848,8 @@ class GameController:
             result = select_persistent_playlist(
                 self._game_engine,
                 self._database_engine,
-                self._music_root,
                 message.requesting_browser_token,
                 message.playlist_id,
-                inspect_media=self._inspect_media,
             )
             self._last_playlist_id = next(iter(result.game.selected_playlist_ids))
             return result
@@ -1545,14 +1536,11 @@ class GameController:
         if playlist_id is None:
             return None
         try:
-            resolution = resolve_selected_playlists(
-                self._database_engine, self._music_root, (playlist_id,),
-                inspect_media=self._inspect_media,
-            )
+            resolution = resolve_selected_playlists(self._database_engine, (playlist_id,))
             playlist = resolution.resolved_playlists[0]
             if any(is_duration_eligible(track, duration_seconds) for track in playlist.tracks):
                 return playlist
-        except (InvalidMusicRootError, SelectedPlaylistIntegrityError, SelectedPlaylistNotFoundError):
+        except (SelectedPlaylistIntegrityError, SelectedPlaylistNotFoundError):
             pass
         self._last_playlist_id = None
         return None

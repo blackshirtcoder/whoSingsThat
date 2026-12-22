@@ -215,7 +215,9 @@ test("unexpected closure restores membership automatically after backoff", async
     onConnectionLost: (loss) => losses.push(loss),
     resumeCurrentPlayer: true,
   });
+  const pending = client.sendCommand("select_playlist", { playlist_id: "favorites" });
   socket.emit("close", { code: 1006 });
+  await assert.rejects(pending, /closed/);
   assert.deepEqual(losses, [{ explicit: false, code: 1006 }]);
   assert.equal(timers[0].delay, 500);
   timers[0].callback();
@@ -225,10 +227,19 @@ test("unexpected closure restores membership automatically after backoff", async
   respond(retry, retry.sent[0], { browser_token: client.browserToken, display_name: "Returning Host" });
   await new Promise(setImmediate);
   assert.equal(retry.sent[1].type, "resume_player");
+  retry.serverMessage({
+    version: 1, request_id: null, type: "state_snapshot",
+    payload: {
+      active: true, game_session_id: "original-game", previous_game_session_id: null,
+      revision: 4, selected_playlist_ids: ["favorites"],
+    },
+  });
   respond(retry, retry.sent[1], { game_session_id: "original-game" });
   await client._connectPromise;
   assert.equal(client.connected, true);
   assert.equal(client.socket, retry);
+  assert.deepEqual(client.latestState.selected_playlist_ids, ["favorites"]);
+  assert.deepEqual(retry.sent.map(({ type }) => type), ["establish_identity", "resume_player"]);
   assert.equal(timers.length, 1);
   client.disconnect();
 });
