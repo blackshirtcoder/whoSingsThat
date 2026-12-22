@@ -4,13 +4,13 @@ Charlie chose straightforward recovery without encryption or key custody
 for WST database backups. M05A uses the same key-independent format for
 the reviewed deployment files. The utility only needs the operating
 system's Python 3 standard library, SQLite and Pacific timezone data.
-RC1 remains separate. Install the utility at `/usr/local/sbin/wst-backup`
+The application runtime remains separate. Install the utility at `/usr/local/sbin/wst-backup`
 (root 0750), settings at `/etc/wst/backup.json` and these instructions at
 `/etc/wst/RECOVERY.md` (both root 0600).
 
 ## Production scope
 
-Wxclock runs RC1 with /var/lib/wst/wst.sqlite3 and /srv/wst/music.
+Wxclock uses /var/lib/wst/wst.sqlite3 and /srv/wst/music.
 Only the wxclock database belongs in these rotations. Steve's travel
 database and the rehearsal copies are independent. Never use them as
 automatic recovery sources. Use disposable data for tests.
@@ -88,7 +88,7 @@ SQLite opens it with mode=ro. The online copy has a 120-second progress
 deadline, a one-second busy timeout and an outer ten-minute service limit.
 A separate private verification copy runs with query_only after opening
 a writable file so SQLite evaluates CHECK constraints. Verification
-compares the exact RC1 schema and revision, integrity, foreign keys,
+compares the exact shared RC1/RC2 schema and revision, integrity, foreign keys,
 row counts and M02 logical hashes of every table including sequences.
 Canonical JSON uses sorted keys, compact separators, unescaped Unicode
 and no NaN. Each table contributes its ordered columns and rows sorted
@@ -118,9 +118,9 @@ be removed by exact path after use.
 Keep the latest two verified, distinct deployment generations. Capture
 before an approved change and again after accepting it.
 Do not capture an unaccepted candidate. The
-first capture requires a protected input directory with the original
+first capture of each release requires a protected input directory with the original
 offline tar.gz, SOURCE-REVISION and BUNDLE-SHA256SUMS. For subsequent
-RC1 configuration changes the verified preceding archive supplies those
+same-release configuration changes the verified preceding archive supplies those
 files. Unchanged inputs yield no new generation. Before capture, inspect
 all files in HOST_FILES and the release inputs. Any new secret must
 be excluded with a separate recovery procedure or referred to Charlie
@@ -132,6 +132,14 @@ sudo /usr/local/sbin/wst-backup capture --release-dir "$verified_release_dir"
 sudo /usr/local/sbin/wst-backup capture
 sudo /usr/local/sbin/wst-backup replicate --kind deployment
 ```
+
+P03 retains format 1. The RC2 helper accepts both RC1 and RC2 manifests,
+checks each deployment against its own pinned artifact set and writes RC2
+for new captures. Existing daily backups retain their original release
+label. Keep the dual-release helper for reading both generations, even
+when rolling back the application. Preserve the old helper with RC1 for
+a matching rollback. Review pins for every retained release before any
+later upgrade. Never relabel prior snapshots.
 
 The archive includes the original CPython, locked wheels and WST wheel
 inside the offline bundle, plus the wxclock environment, WST-only nft
@@ -219,21 +227,33 @@ umask 077
 mkdir recovery
 cd recovery
 tar -xf "$archive" --no-same-owner
-bundle=whosingsthat-1.0.0rc1-linux-x86_64-offline.tar.gz
-echo "5704c27eba89e163b608836397a46fb860338d7d661ff89c7daca682f3af95f9  $bundle" | sha256sum -c -
-echo "80f299485f1a9375dd1cb2baa5e736d8b3529a353c411025f209eb509c8b6d6f  BUNDLE-SHA256SUMS" | sha256sum -c -
-test "$(cat SOURCE-REVISION)" = ba05022cddff4719cc2ddf14e0c375561a886f5c
+case "$(cat SOURCE-REVISION)" in
+  f55c77d43b4abe4f692338e9885965030023e7c5)
+    version=1.0.0rc2
+    archive_sha=e6120684be2646e35d3d1110d018da9d5fd44f6169925fbf9d948ff17bae0853
+    inner_sha=9c060b72732bbdd1d4cbd548e7e6b44d0f60e7bf353d9514010186e8f7bdd295
+    ;;
+  ba05022cddff4719cc2ddf14e0c375561a886f5c)
+    version=1.0.0rc1
+    archive_sha=5704c27eba89e163b608836397a46fb860338d7d661ff89c7daca682f3af95f9
+    inner_sha=80f299485f1a9375dd1cb2baa5e736d8b3529a353c411025f209eb509c8b6d6f
+    ;;
+  *) exit 1 ;;
+esac
+bundle=whosingsthat-$version-linux-x86_64-offline.tar.gz
+echo "$archive_sha  $bundle" | sha256sum -c -
+echo "$inner_sha  BUNDLE-SHA256SUMS" | sha256sum -c -
 mkdir offline
 tar -xzf "$bundle" -C offline --no-same-owner
 (cd offline && sha256sum --quiet -c ../BUNDLE-SHA256SUMS)
 offline/python/cpython-3.14.10-linux-x86_64-gnu/bin/python3.14 -I -m venv venv
 venv/bin/python -I -m pip --isolated --disable-pip-version-check install --no-index --no-cache-dir --only-binary=:all: --require-hashes --find-links offline/wheelhouse -r offline/runtime-requirements.txt
-venv/bin/python -I -m pip --isolated --disable-pip-version-check install --no-index --no-cache-dir --no-deps offline/dist/whosingsthat-1.0.0rc1-py3-none-any.whl
+venv/bin/python -I -m pip --isolated --disable-pip-version-check install --no-index --no-cache-dir --no-deps "offline/dist/whosingsthat-$version-py3-none-any.whl"
 venv/bin/python -I -m pip check
 venv/bin/python -IB -c 'import sys, importlib.metadata as m; print(sys.version, m.version("whosingsthat"))'
 ```
 
-5. Expect CPython 3.14.10, WST 1.0.0rc1 and 58 applicable dependency
+5. Expect CPython 3.14.10, WST matching the selected release and 58 applicable dependency
    pins. Compare each recovered host file with the manifest. For a
    replacement host rebuild the venv at its final path. Recreate the
    non-login wst account and M03 ownership and confinement. Use the

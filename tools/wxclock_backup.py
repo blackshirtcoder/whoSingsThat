@@ -32,14 +32,20 @@ SHARE = "//synology01/syn01"
 BASE = Path("/var/backups/wst")
 SOURCE = Path("/var/lib/wst/wst.sqlite3")
 CONFIG = Path("/etc/wst/backup.json")
-RELEASE = "1.0.0rc1"
+RELEASE = "1.0.0rc2"
 REVISION = "0001_wst_production_baseline"
 SCHEMA = "12bccf8170f8c573400218490d8a446e51875544f1d5b87969bcc46d888c76e2"
-BUNDLE = "whosingsthat-1.0.0rc1-linux-x86_64-offline.tar.gz"
 ARTIFACTS = {
-    BUNDLE: "5704c27eba89e163b608836397a46fb860338d7d661ff89c7daca682f3af95f9",
-    "BUNDLE-SHA256SUMS": "80f299485f1a9375dd1cb2baa5e736d8b3529a353c411025f209eb509c8b6d6f",
-    "SOURCE-REVISION": "570c970db2be78ac0ebfddec8eb64cc83370800e323d2043611c3fabbb3d7b21",
+    "1.0.0rc2": {
+        "whosingsthat-1.0.0rc2-linux-x86_64-offline.tar.gz": "e6120684be2646e35d3d1110d018da9d5fd44f6169925fbf9d948ff17bae0853",
+        "BUNDLE-SHA256SUMS": "9c060b72732bbdd1d4cbd548e7e6b44d0f60e7bf353d9514010186e8f7bdd295",
+        "SOURCE-REVISION": "2437e38fadcec470a27ef98bb17645080cd3b7d08dbec5d79d62388df7c994c9",
+    },
+    "1.0.0rc1": {
+        "whosingsthat-1.0.0rc1-linux-x86_64-offline.tar.gz": "5704c27eba89e163b608836397a46fb860338d7d661ff89c7daca682f3af95f9",
+        "BUNDLE-SHA256SUMS": "80f299485f1a9375dd1cb2baa5e736d8b3529a353c411025f209eb509c8b6d6f",
+        "SOURCE-REVISION": "570c970db2be78ac0ebfddec8eb64cc83370800e323d2043611c3fabbb3d7b21",
+    },
 }
 HOST_FILES = (
     [
@@ -222,7 +228,7 @@ def inventory(path):
         schema = db.execute(
             "SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name"
         ).fetchall()
-        require(sha(encode(schema)) == SCHEMA, "RC1 schema mismatch")
+        require(sha(encode(schema)) == SCHEMA, "production schema mismatch")
         require(
             db.execute("SELECT version_num FROM alembic_version").fetchall()
             == [(REVISION,)],
@@ -264,9 +270,9 @@ def archive(files):
     return stream.getvalue()
 
 
-def unpack(data):
+def unpack(data, release=RELEASE):
     files = {}
-    allowed = set(ARTIFACTS) | set(HOST_FILES)
+    allowed = set(ARTIFACTS[release]) | set(HOST_FILES)
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as tar:
         for item in tar:
             require(
@@ -277,31 +283,33 @@ def unpack(data):
             )
             files[item.name] = (item.mode, tar.extractfile(item).read())
     require(files.keys() == allowed, "incomplete deployment")
-    for name, expected in ARTIFACTS.items():
+    for name, expected in ARTIFACTS[release].items():
         require(sha(files[name][1]) == expected, "release checksum mismatch")
     return files
 
 
-def details(kind, payload, base):
+def details(kind, payload, base, release):
     if kind == DEP:
-        return {"files": {n: [m, sha(b)] for n, (m, b) in unpack(payload).items()}}
+        return {"files": {n: [m, sha(b)] for n, (m, b) in unpack(payload, release).items()}}
     with tempfile.TemporaryDirectory(dir=base, prefix=".verify-") as work:
         db = Path(work) / "closed.sqlite3"
         db.write_bytes(payload)
         return inventory(db)
 
 
-def package(kind, name, scope, payload, base):
+def package(kind, name, scope, payload, base, *, release=RELEASE):
+    # Older format-1 manifests must reproduce exactly, including their release.
+    require(isinstance(release, str) and release in ARTIFACTS, "unsupported release")
     require(len(payload) <= MAX, "payload exceeds capacity limit")
     manifest = {
         "format": 1,
         "kind": kind,
         "generation": name,
         "scope": scope,
-        "release": RELEASE,
+        "release": release,
         "sha256": sha(payload),
         "bytes": len(payload),
-        **details(kind, payload, base),
+        **details(kind, payload, base, release),
     }
     return encode(manifest) + b"\n" + payload
 
@@ -311,7 +319,7 @@ def check(kind, name, scope, data, base):
     m = json.loads(header)
     require(m["sha256"] == sha(payload), "physical checksum failed")
     require(
-        data == package(kind, name, scope, payload, base),
+        data == package(kind, name, scope, payload, base, release=m.get("release")),
         "manifest or logical mismatch",
     )
     return m, payload
@@ -492,18 +500,21 @@ class Backup:
                 check_space(folder, MAX * 2, self.cfg)
                 previous = None
                 if existing:
-                    _, previous = self.verify(
+                    prior, previous = self.verify(
                         DEP, existing[-1], read(entry(folder, existing[-1]))
                     )
                 files = {}
                 if release:
-                    files = {n: (0o600, read(release / n)) for n in ARTIFACTS}
+                    files = {n: (0o600, read(release / n)) for n in ARTIFACTS[RELEASE]}
                 else:
-                    require(previous, "supply original release directory")
+                    require(
+                        previous and prior["release"] == RELEASE,
+                        "supply original release directory for this version",
+                    )
                     files = {
                         n: pair
                         for n, pair in unpack(previous).items()
-                        if n in ARTIFACTS
+                        if n in ARTIFACTS[RELEASE]
                     }
                 for n in HOST_FILES:
                     path = Path("/") / n
@@ -638,7 +649,9 @@ class Backup:
             out = Path(tempfile.mkdtemp(prefix="restore-", dir=self.base))
             result = out / ("snapshot.sqlite3" if kind == DB else "deployment.tar")
             result.write_bytes(payload)
-            recovered = package(kind, name, self.scope, read(result), self.base)
+            recovered = package(
+                kind, name, self.scope, read(result), self.base, release=manifest["release"]
+            )
             require(recovered == data, "restore verification failed")
             (out / "manifest.json").write_bytes(encode(manifest))
             log(

@@ -340,7 +340,7 @@ def test_deployment(job, nas, monkeypatch):
     release = job.base.parent
     file = release / "unit"
     (release / "bundle").write_bytes(b"offline")
-    monkeypatch.setattr(b, "ARTIFACTS", {"bundle": b.sha(b"offline")})
+    monkeypatch.setitem(b.ARTIFACTS, b.RELEASE, {"bundle": b.sha(b"offline")})
     monkeypatch.setattr(b, "HOST_FILES", [str(file).lstrip("/")])
     original = Path.lstat
 
@@ -368,3 +368,36 @@ def test_deployment(job, nas, monkeypatch):
         assert restored == job.restore(b.DEP, name, False).read_bytes()
         files = b.unpack(restored)
         assert files[b.HOST_FILES[0]][1] == str(i).encode()
+
+
+@pytest.mark.parametrize("kind", [b.DB, b.DEP])
+def test_previous_release_restores_and_replicates(job, nas, monkeypatch, kind):
+    previous = "1.0.0rc1"
+    monkeypatch.setattr(b, "HOST_FILES", [])
+    monkeypatch.setitem(b.ARTIFACTS, previous, {"old": b.sha(b"rc1")})
+    monkeypatch.setitem(b.ARTIFACTS, b.RELEASE, {"current": b.sha(b"rc2")})
+    name = b.day() if kind == b.DB else "20260101T000000000000Z"
+    payload = job.source.read_bytes() if kind == b.DB else b.archive({"old": (0o600, b"rc1")})
+    data = b.package(kind, name, job.scope, payload, job.base, release=previous)
+    b.entry(job.base / kind, name).write_bytes(data)
+    job.replicate(kind)
+    for remote in (False, True):
+        assert job.restore(kind, name, remote).read_bytes() == payload
+    with pytest.raises(b.Refused, match="unsupported release"):
+        job.verify(kind, name, data.replace(previous.encode(), b"1.0.0rc9"))
+    if kind == b.DB:
+        job.capture(kind)
+        assert first(job).read_bytes() == data
+        monkeypatch.setattr(b, "day", lambda: "2026-01-02")
+    else:
+        with pytest.raises(b.Refused, match="release directory"):
+            job.capture(kind)
+        with pytest.raises(b.Refused):
+            job.verify(kind, name, data.replace(previous.encode(), b.RELEASE.encode()))
+        (job.base.parent / "current").write_bytes(b"rc2")
+    job.capture(kind, job.base.parent if kind == b.DEP else None)
+    job.replicate(kind)
+    old, new = b.names(nas / kind, kind)
+    assert old == name
+    assert job.restore(kind, old, True).read_bytes() == payload
+    assert job.verify(kind, new, b.entry(nas / kind, new).read_bytes())[0]["release"] == b.RELEASE
