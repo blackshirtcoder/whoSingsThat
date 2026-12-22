@@ -1,12 +1,10 @@
 # Who Sings That? — PROJECT.md
 
-**December 21, 2026 — Production accepted on wxclock.** Charlie accepted
-the RC1 cutover. Steve is stopped and available for manual travel use.
-See the
-[M08 production record](docs/wxclock-m08.md) for wxclock access and
-database verification, the [music runbook](docs/wxclock-music.md) for
-manual publication and the [recovery runbook](docs/wxclock-recovery.md)
-for key-independent backup and restore procedures. The feature freeze continues. See the [RC2 release notes](docs/release-notes-v1.0.0-rc.2.md) for the accepted playlist correction.
+**December 21, 2026 — v1.0.0-rc.2 accepted on wxclock and Steve.**
+Wxclock is primary. Steve remains stopped and available for manual travel
+use. See the [P03 release record](docs/wst-p03.md), [RC2 release notes](docs/release-notes-v1.0.0-rc.2.md),
+[M08 access record](docs/wxclock-m08.md#production-access), [music runbook](docs/wxclock-music.md)
+and [recovery runbook](docs/wxclock-recovery.md). The feature freeze continues.
 
 ## Status
 
@@ -12162,6 +12160,24 @@ key checks before disposal. No evaluation data was published.
 
 The standalone “Preparing playlist…” enhancement is withdrawn. Keep local
 pending-command suppression, authoritative projections and reconnect recovery.
+
+## WST-P03 — v1.0.0-rc.2 release and deployment
+
+Charlie accepted the wxclock production smoke test. The annotated release
+tag identifies `f55c77d43b4abe4f692338e9885965030023e7c5`, the source
+of the verified wheel installed on both hosts. The separate recovery
+commit `c42f73a667da5eef7001297d4b24b9c32fb7e198` verifies both RCs.
+The full suite passed 1,439 Python tests, including 32 backup tests,
+and 146 JavaScript cases. The installed wheel also passed 1,439 Python
+tests. All 13 Firefox runners passed during P02.
+
+Wxclock's first live 961-song WebSocket selection took 67.51 ms. The median
+of five was 63.68 ms. No reboot was requested. The existing production
+schema, runtime, dependency pins, music, service policy and timers remain.
+Steve's independent travel installation is stopped and disabled. The
+[release record](docs/wst-p03.md) contains deployment checks, the NAS
+reconstruction exercise, database preservation evidence and both retained
+deployment identities. The v1.0.0 evaluation continues.
 
 ## Deferred work after production migration
 

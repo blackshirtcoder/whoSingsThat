@@ -1,6 +1,7 @@
 # WST-M08 — Production cutover and operating record
 
 **Accepted December 21, 2026. Wxclock is primary. Steve is travel only.**
+For the subsequent RC2 update see [WST-P03](wst-p03.md).
 Times are Pacific. Charlie accepted M07 at checkpoint
 `b4b65c6fafde71ab02aeb5e95470f3b65958137e` and authorized the migration.
 The release remains `v1.0.0-rc.1` (package `1.0.0rc1`, source

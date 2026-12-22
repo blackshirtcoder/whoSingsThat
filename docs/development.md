@@ -4,13 +4,14 @@ Use a disposable checkout for clean installation and acceptance verification.
 Use the [local setup instructions](../README.md#run-locally) to run the game.
 Run the commands below from the checkout root on a POSIX system.
 
-Wxclock is primary. Use the [M08 production record](wxclock-m08.md) for URLs,
+Wxclock is primary. See the [RC2 installation and recovery record](wst-p03.md).
+Use the [M08 production record](wxclock-m08.md) for URLs,
 cutover evidence and host roles. See the
 [production migration plan and acceptance gates](production-migration.md)
 for the deployment design. Never copy the Steve SSD unit over wxclock.
 For wxclock backups use the [recovery runbook](wxclock-recovery.md)
 and [acceptance record](wxclock-m05.md). Keep the backup utility on
-system Python with its standard library, outside the frozen RC1 venv.
+system Python with its standard library, outside the application venv.
 Both backup classes are unencrypted. Check deployment inputs for secrets
 before capture and verify trusted checksums before recovery.
 Use the [wxclock operational record](wxclock-m03.md) for the installed
