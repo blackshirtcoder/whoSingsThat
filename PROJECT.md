@@ -1,5 +1,12 @@
 # Who Sings That? — PROJECT.md
 
+On December 24 the wxclock backup helper and timers from e33a4d8 were
+installed after 1,445 tests passed. Capture at 09:45 UTC and replicate at
+09:50 UTC with four-hour retries. Pre-change deployment was unchanged.
+The new deployment replicated, leaving two verified deployments and four
+database days per tier with zero pending. Verify two natural cycles. Earlier
+schedules describe previous installations.
+
 **December 22, 2026 — [WST notifications deployed on wxclock](docs/notify-acceptance.md).**
 Wxclock is primary. Steve remains stopped and available for manual travel
 use. See the [P03 release record](docs/wst-p03.md), [RC2 release notes](docs/release-notes-v1.0.0-rc.2.md),
@@ -12197,8 +12204,3 @@ owns both event switches and all access exemptions. The global Tailscale
 list remains empty. The original database and music are unchanged. The
 two retained deployments are the notification build and RC2. Steve
 remains on RC2 for manual travel use.
-
-
-## December 24 UTC backup revision
-
-Capture at 09:45 UTC, replicate at 09:50 UTC and every four hours. See docs/wxclock-recovery.md. Earlier schedules describe prior deployments.
