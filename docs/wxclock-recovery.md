@@ -28,11 +28,11 @@ private keys. Review proposed changes to the files below before capture.
 
 ## Operations
 
-The persistent timers use America/Los_Angeles. Local online backup runs
-at 04:00. Replication runs at 04:15 with catch-up checks at 08:15, 12:15,
-16:15, 20:15 and 00:15. A completed day with no pending work is skipped
-on retry. A caught-up run before 04:00 belongs to the preceding backup
-day. systemd coalesces missed activations. It cannot reconstruct lost days.
+Persistent UTC timers capture at 09:45 and replicate at 09:50, then every
+four hours at 13:50, 17:50, 21:50, 01:50 and 05:50 UTC. Use the date of the
+latest 09:45 UTC slot. Pre-slot catch-up after Pacific midnight skips
+capture to avoid backdating. Verified retries with no pending work skip.
+Capture deployment before and after accepting utility or timer changes.
 
 For authorized commissioning or disaster recovery, keep both timers
 disabled until the production database is validated. Verify the account,
@@ -64,7 +64,7 @@ findmnt -rn -T /mnt/synology01/Other/backups/WST -o TARGET,SOURCE,FSTYPE
 Investigate stale local dates, pending counts, verification failures and
 unexpected free-space changes immediately. The journal and status command
 are local indicators. No external notification channel is configured.
-Before 04:15 the new local date can legitimately be awaiting replication.
+Before 09:50 UTC the new local date can legitimately be awaiting replication.
 For a forced verification run `sudo /usr/local/sbin/wst-backup replicate`.
 If the share is down, let the next retry catch up. Do not unmount it or
 write to the underlying placeholder. Require CIFS `//synology01/syn01`

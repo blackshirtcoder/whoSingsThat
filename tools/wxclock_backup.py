@@ -114,9 +114,11 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def day():
-    # A missed 04:00 timer caught before the next 04:00 belongs to yesterday.
-    return (datetime.now(PACIFIC) - timedelta(hours=4)).date().isoformat()
+def day(now=None):
+    """Date of the most recent primary UTC slot, including overnight retries."""
+    now = now or datetime.now(ZoneInfo("UTC"))
+    return (now.astimezone(ZoneInfo("UTC")) - timedelta(hours=9, minutes=45)).date().isoformat()
+
 
 
 def read(path, limit=MAX + MIB):
@@ -728,6 +730,10 @@ def main():
     signal.alarm(1800)
     job = setup()
     if a.action == "snapshot":
+        # A persisted trigger after Pacific midnight must not backdate a new copy.
+        if day() != datetime.now(PACIFIC).date().isoformat():
+            log("next Pacific generation not due")
+            return
         s = job.source.parent.lstat()
         require(
             s.st_dev == job.base.stat().st_dev

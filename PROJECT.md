@@ -12197,3 +12197,8 @@ owns both event switches and all access exemptions. The global Tailscale
 list remains empty. The original database and music are unchanged. The
 two retained deployments are the notification build and RC2. Steve
 remains on RC2 for manual travel use.
+
+
+## December 24 UTC backup revision
+
+Capture at 09:45 UTC, replicate at 09:50 UTC and every four hours. See docs/wxclock-recovery.md. Earlier schedules describe prior deployments.

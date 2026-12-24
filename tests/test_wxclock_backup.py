@@ -401,3 +401,12 @@ def test_previous_release_restores_and_replicates(job, nas, monkeypatch, kind):
     assert old == name
     assert job.restore(kind, old, True).read_bytes() == payload
     assert job.verify(kind, new, b.entry(nas / kind, new).read_bytes())[0]["release"] == b.RELEASE
+
+
+@pytest.mark.parametrize("slot", ["2027-03-14", "2027-11-07", "2027-07-01"])
+def test_utc_backup_day(slot):
+    from datetime import datetime, timedelta
+    start = datetime.fromisoformat(slot + "T09:45:00+00:00")
+    assert b.day(start - timedelta(seconds=1)) == (start.date() - timedelta(days=1)).isoformat()
+    for hours in range(0, 24, 4):
+        assert b.day(start + timedelta(hours=hours, minutes=5)) == slot

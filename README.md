@@ -75,3 +75,8 @@ has no authentication. Run one server process on a trusted LAN.
 
 See the [development and verification guide](docs/development.md) for verified
 tool versions, installed-version checks, package contents, and test commands.
+
+
+## December 24 UTC backup revision
+
+Capture at 09:45 UTC, replicate at 09:50 UTC and every four hours. See docs/wxclock-recovery.md. Earlier schedules describe prior deployments.
