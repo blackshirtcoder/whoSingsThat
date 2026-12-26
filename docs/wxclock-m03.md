@@ -1,7 +1,7 @@
 # WST-M03 — wxclock installation and operational record
 
-This is the M03 checkpoint. The [M04 runbook](wxclock-music.md) covers
-the subsequent music installation and additional service drop-in. The
+This is the M03 checkpoint. The [music runbook](wxclock-music.md) covers
+the DBX-02 transition off the subsequent M04 service drop-in. The
 empty fixture described below was specific to M03.
 
 December 21, 2026. Charlie accepted M02 and authorized infrastructure

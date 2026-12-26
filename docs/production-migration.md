@@ -8,7 +8,7 @@ databases are independent. Do not synchronize or merge them.
 Charlie accepted M01 and M02 on December 21, 2026. M02 documents the
 approved architecture and implementation sequence. The [M03 record](wxclock-m03.md)
 documents the prepared host and disposable acceptance. Charlie accepted
-M03 and [M04 local music publication](wxclock-music.md). The
+M03 and [M04 local music publication](wxclock-music.md#m04-acceptance-evidence). The
 [M05A acceptance record](wxclock-m05.md) and
 [recovery runbook](wxclock-recovery.md) cover the installed backup jobs.
 Charlie accepted M05 and M05A. See the [M06 rehearsal record](wxclock-m06.md)
@@ -58,7 +58,7 @@ offline installation, dependencies and startup in M03.
 | `/etc/wst/wst.conf` | Root-only configuration, mode 0600 |
 | `/etc/systemd/system/wst.service` | Dedicated non-login wst:wst, one worker, journald, restrictive Steve hardening and umask 0077 |
 | `/var/lib/wst/wst.sqlite3` | Local wst:wst database 0600 in directory 0700, writable for SQLite sidecars |
-| `/srv/wst/music` | Administrator-published local directories, service read and traverse only, additionally read-only in the unit |
+| `/srv/wst/music` | Administrator-maintained local directories, service read and traverse only, additionally read-only in the unit |
 | `/var/backups/wst` | Private backup storage outside application write access |
 
 Replace Steve's SSD device dependencies, assertions and UUID setting in the
@@ -72,86 +72,14 @@ the actual wired interface and address at deployment. Use
 `http://wxclock.local:8000/` for LAN invitations after phone testing and
 verify a separate reachable tailnet address. Do not assume mDNS crosses networks.
 
-## Manual music publication
+## Manual music synchronization
 
-Synology remains authoritative. Use the existing CIFS share
-`//synology01/syn01` at `/mnt/synology01` and source
-`/mnt/synology01/audio/Music`. Keep these exact subtrees under the local
-root, including spelling, spaces, case and relative structure.
-
-| Selection | M01 MP3s |
-|---|---:|
-| BigBand & Jazz (mine) | 999 |
-| Ragtime | 83 |
-| Rock | 4,101 |
-
-The selected MP3s total 45,974,022,371 bytes. The wider source contains
-7,422 additional MP3 paths, including 825 with an existing WST fingerprint.
-Never expose the whole NAS tree to automatic discovery. WST uses relative
-paths and stable integer IDs. No path edits are required.
-
-Steve's `~/sync-music ~/music-sync.json` previews changes. Adding
-`--apply` updates `/mnt/extreme-ssd/WST Music` on exFAT UUID `14FC-C1C5`.
-Leave the link, configuration, script and SSD unchanged. The
-[Steve guide](development.md#synchronize-production-music-from-the-nas)
-describes the existing invocation. The script validates all selections,
-pins directory descriptors, checks CIFS source and destination identity,
-rejects symlink components and nested mounts, locks the destination mount,
-and checks mount identities around each rsync call. It uses size and
-whole-second mtime comparisons, recursion, preserved times, filesystem
-boundaries and per-folder delete-after. An empty but accessible directory
-can pass validation. A late failure can leave earlier folders changed.
-Same-size, same-time replacements can escape detection.
-
-### wxclock adaptation for M04
-
-See the [M04 operational procedure](wxclock-music.md) for the implemented
-workflow, startup gate and recovery. The design requirements follow.
-
-Use an administrator-only, unscheduled command. Reuse the validation,
-descriptor handling, reporting and rsync logic in a separately reviewed
-target tool. Replace exFAT and SSD checks with a pinned, dedicated local
-parent on the expected internal filesystem. Reject symlinks, nested mounts,
-overlapping roots, unexpected destinations and concurrent publishers.
-Do not lock the entire root filesystem. Never synchronize into the active tree.
-
-1. Preview all three selections. Require the expected CIFS source, mount
-   identity and root, readable nonempty selections and complete traversal.
-   Compare a sorted inventory with the last accepted manifest. For initial
-   publication require exact catalog paths, sizes and recording fingerprints.
-   Fail on missing, unreadable or unexpected music during migration.
-2. For later refreshes, require explicit review of additions, removals,
-   renames and replacements against the accepted inventory. Refuse unapproved
-   differences even if counts match. Bind approval to the precise preview.
-   Require a stable source during the run. Never infer intentional deletion
-   from a smaller source. Use content checksums to catch same-size edits.
-3. Check free space for the active, staged and retained copies plus database
-   and backup headroom. Build a fresh, isolated sibling on the same filesystem.
-   No live deletion pass is needed. Abort on errors, source changes, mount
-   changes or interruption. Compare complete before/after source manifests
-   and staged content, including paths, sizes and file checksums. Check
-   service readability and absence of write access. Store the accepted
-   manifest outside the service's writable area.
-4. Stage while the old tree remains usable. For publication arrange an
-   idle maintenance window with no game or catalog operation. Gracefully
-   stop only wxclock WST. Interlock startup with publication, including
-   reboot after interruption. Exchange the verified sibling and active
-   directory atomically on the same filesystem where supported. Retain
-   the prior generation for rollback. Validate the new tree before starting
-   WST. On failure restore the known-good tree and matching manifest.
-   Rehearse interruption at each boundary using disposable trees.
-5. Require a service startup check for an approved complete local tree,
-   correct filesystem, three selections, paths, sizes and permissions.
-   Reject missing, empty, partial or unapproved generations. Keep staging
-   and prior copies outside the scan root. Exclude other writers while
-   WST runs. Publication must never invoke catalog maintenance.
-
-RC1 accepts an accessible empty directory as a valid discovery result.
-The existing volume guard requires an exFAT block device. A protected,
-stable local tree, startup validation and controlled offline publication
-avoid a new application dependency on the NAS. Test those controls before
-considering application changes. If an uncontrolled partial tree can reach
-maintenance, block acceptance and obtain approval for additional protection.
+The original M04 publication and startup gate were migration controls.
+DBX-02 supersedes them with [manual rsync synchronization](wxclock-music.md)
+of four configured directories, including Country. Preserve the existing
+local root and relative paths. Keep both databases independent and avoid
+catalog maintenance on an incomplete tree. The historical M01–M08 counts
+and acceptance gates below refer to the original three collections.
 
 ## Database preservation
 
@@ -279,7 +207,7 @@ database, replication and independent restores. Keep them enabled.
 
 Keep database and deployment archives separately protected locally and on
 the NAS. Include the runtime, offline bundle, hashes, configuration, units,
-access policy, music selection and publication configuration, backup jobs
+access policy, music synchronization configuration, backup jobs
 and restoration instructions. Retain predecessor recovery material even
 when the previous release used another host. Verify compatibility before
 any downgrade. Keep secrets out of manifests and logs and restrict archive

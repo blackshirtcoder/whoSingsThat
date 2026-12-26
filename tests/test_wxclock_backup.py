@@ -410,3 +410,28 @@ def test_utc_backup_day(slot):
     assert b.day(start - timedelta(seconds=1)) == (start.date() - timedelta(days=1)).isoformat()
     for hours in range(0, 24, 4):
         assert b.day(start + timedelta(hours=hours, minutes=5)) == slot
+
+
+def test_music_transition_archive_layouts(job, nas, monkeypatch):
+    monkeypatch.setitem(b.ARTIFACTS, b.RELEASE, {"bundle": b.sha(b"offline")})
+    current = dict.fromkeys(b.HOST_FILES, (0o600, b"fixture"))
+    current["bundle"] = (0o600, b"offline")
+    legacy = current.copy()
+    legacy.pop("usr/local/sbin/sync-music")
+    condition = "etc/systemd/system/wst.service.d/40-local-music.conf"
+    publisher = "usr/local/sbin/wst-music"
+    assert condition not in current and publisher not in current
+    legacy[condition] = legacy[publisher] = (0o600, b"old")
+    for index, files in enumerate((legacy, current)):
+        name = f"20260101T00000000000{index}Z"
+        job.stage(b.DEP, name, b.archive(files))
+        job.replicate(b.DEP)
+    for name, files in zip(b.names(nas / b.DEP, b.DEP), (legacy, current), strict=True):
+        assert b.unpack(job.restore(b.DEP, name, True).read_bytes()) == files
+    for files in (
+        current | legacy,
+        current | {condition: legacy[condition]},
+        {n: v for n, v in legacy.items() if n != condition},
+    ):
+        with pytest.raises(b.Refused):
+            b.unpack(b.archive(files))

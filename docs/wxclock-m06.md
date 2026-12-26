@@ -151,6 +151,9 @@ snapshot for M08. Never promote scored exercise data.
 
 ## Rehearsal controls for an authorized M07 session
 
+Historical pre-cutover procedure only. Do not run on production. The
+[DBX-02 procedure](wxclock-music.md) supersedes the M04 condition.
+
 Run only after the M06 snapshot and working copy have been verified and
 Charlie has authorized M07. These commands assume a root Bash shell on
 wxclock. Use the normal administrative SSH connection. Do not edit
@@ -189,7 +192,7 @@ test -z "$(ss -H -ltn 'sport = :8000')"
 test "$(grep -c '^WST_DATABASE_PATH=' "$R/rehearsal.conf")" = 1
 grep -Fxq "WST_DATABASE_PATH=$W" "$R/rehearsal.conf"
 grep -Fxq 'WST_MUSIC_ROOT=/srv/wst/music' "$R/rehearsal.conf"
-/usr/local/sbin/wst-music --check
+sudo -u wst test -r /srv/wst/music
 mkdir "$D"
 cat > "$D/90-rehearsal.conf" <<EOF
 [Service]

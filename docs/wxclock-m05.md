@@ -72,7 +72,7 @@ system Python run also passed all 30. Both synchronization suites passed
 all 80 tests.
 
 ```bash
-.venv/bin/python -m pytest -q tests/test_wxclock_backup.py tests/test_wxclock_music.py tests/test_sync_music.py
+.venv/bin/python -m pytest -q tests/test_wxclock_backup.py tests/test_wxclock_startup.py tests/test_sync_music.py
 /usr/bin/python3 -m pytest -c /dev/null -q tests/test_wxclock_backup.py
 .venv/bin/ruff check tools/wxclock_backup.py tests/test_wxclock_backup.py
 .venv/bin/ruff format --check tools/wxclock_backup.py tests/test_wxclock_backup.py

@@ -143,7 +143,16 @@ later upgrade. Never relabel prior snapshots.
 
 The archive includes the original CPython, locked wheels and WST wheel
 inside the offline bundle, plus the wxclock environment, WST-only nft
-file, units, music condition, both tools, settings and these instructions.
+file, units, both tools, settings and these instructions.
+After DBX-02 the music files in the deployment are
+`usr/local/sbin/sync-music` and `etc/wst/wxclock-music.json`.
+The updated backup helper also verifies the exact earlier layout with
+`usr/local/sbin/wst-music` and `etc/systemd/system/wst.service.d/40-local-music.conf`
+instead of the shared executable. Keep the new reader for both layouts.
+Never mix old and new JSON schemas or reinstall the retired condition
+on a directly synchronized tree. When recovering from an older deployment,
+obtain the reviewed DBX-02 utility, configuration, backup helper and
+instructions separately before adopting the new layout.
 The mirror is excluded. Review the explicit file
 list, pinned release hashes, schema and compatibility before accepting a
 different release or adding new configuration files. Record enabled
@@ -259,10 +268,16 @@ venv/bin/python -IB -c 'import sys, importlib.metadata as m; print(sys.version, 
    non-login wst account and M03 ownership and confinement. Use the
    recovered wxclock units and configuration, ignoring SSD templates.
    Review device UUIDs, interface, addresses and firewall before enabling
-   anything. Verify systemd units and nft syntax. Republish music from
-   the authoritative NAS with the M04 safeguards.
-   If the authoritative inventory has changed, stop for explicit approval
-   of a fresh baseline. Never silently remap restored track identities.
+   anything. Verify systemd units and nft syntax. For a DBX-02
+   restoration omit the M04 drop-in and publisher. Verify the local ext4
+   UUID and recreate missing /srv/wst and /srv/wst/music as root:wst 0750.
+   Preserve existing media. Verify the CIFS source and configured folders,
+   then preview with `sudo /usr/local/sbin/sync-music /etc/wst/wxclock-music.json`.
+   Default comparison uses size and mtime. For an integrity audit add
+   `--checksum` explicitly on each pass, including any corrective apply.
+   Investigate unexpected removals. Append `--apply` for approved recovery,
+   repeat the preview and verify wst can read but cannot write recordings.
+   Correct failures and retry. Never silently remap restored track identities.
 6. Test a copy of each snapshot separately as wst:wst 0600 inside its own
    0700 directory. Provide an isolated network namespace and read-only
    music. Mask /var/lib/wst, /mnt and backup directories. Set
@@ -284,7 +299,7 @@ a fresh sibling directory on the same filesystem with wst:wst 0700
 and a copy of the independently verified snapshot named wst.sqlite3,
 wst:wst 0600. Compare checksums again. With the service stopped, move
 the old directory aside and rename the new directory into place.
-Confirm the effective environment, music check, schema and logical
+Confirm the effective environment, local music access, schema and logical
 identities before starting. Verify service, HTTP, browser, media and
 history before admitting users. Reinstate the authorized timer state.
 A failed check requires stopping WST and preserving the failed directory,

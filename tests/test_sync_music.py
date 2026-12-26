@@ -1,5 +1,6 @@
 """Exercise real rsync against disposable trees with synthetic mount identities."""
 
+import fcntl
 import json
 import os
 import re
@@ -116,18 +117,17 @@ def test_preview_apply_repeat_and_changes(setup, capfd):
     assert (destination / "Other/keep.mp3").read_text() == "retained"
 
 
+@pytest.mark.parametrize("checksum", [False, True], ids=["default", "checksum"])
 @pytest.mark.parametrize(
-    ("updated_content", "updated_mtime", "expected_content"),
+    ("updated_content", "updated_mtime"),
     [
-        ("longer replacement", 1700000001, "longer replacement"),
-        ("modified", 1700000003, "modified"),
-        ("modified", 1700000001, "original"),
+        ("longer replacement", 1700000001),
+        ("modified", 1700000003),
+        ("modified", 1700000001),
     ],
     ids=["size-changed", "mtime-changed", "size-and-mtime-match"],
 )
-def test_rsync_quick_check(
-    setup, capfd, updated_content, updated_mtime, expected_content
-):
+def test_rsync_comparison(setup, capfd, checksum, updated_content, updated_mtime):
     _, config_path, source, destination, _ = setup
     config = sync_music.load_config(config_path)
     track = source / "Other/Track.mp3"
@@ -138,16 +138,62 @@ def test_rsync_quick_check(
 
     track.write_text(updated_content)
     os.utime(track, (updated_mtime, updated_mtime))
-    sync_music.run_sync(config, True)
-    assert copied.read_text() == expected_content
+    detected = (
+        checksum
+        or len(updated_content) != len("original")
+        or updated_mtime != 1700000001
+    )
+    capfd.readouterr()
+    sync_music.run_sync(config, False, checksum=checksum)
+    assert (track.name in capfd.readouterr().out) == detected
+    assert copied.read_text() == "original"
+    sync_music.run_sync(config, True, checksum=checksum)
+    assert copied.read_text() == (updated_content if detected else "original")
     assert copied.stat().st_mtime == track.stat().st_mtime
 
     capfd.readouterr()
-    sync_music.run_sync(config, False)
+    sync_music.run_sync(config, False, checksum=checksum)
     preview = capfd.readouterr().out
     for label in ("Created", "Deleted", "Files transferred"):
         assert re.findall(rf"^{label} +([0-9,]+)$", preview, re.MULTILINE) == ["0"] * 3
     assert track.name not in preview
+
+
+def test_cli_checksum_is_explicit_per_run(setup, monkeypatch, capfd):
+    data, path, source, destination, _ = setup
+    track = source / "Other/Track.mp3"
+    copied = destination / "Other/Track.mp3"
+    copied.parent.mkdir(parents=True)
+    for file, content in ((track, "modified"), (copied, "original")):
+        file.write_text(content)
+        os.utime(file, (1700000001, 1700000001))
+
+    commands = []
+    popen = subprocess.Popen
+
+    def record(command, **kwargs):
+        commands.append(command)
+        return popen(command, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", record)
+    for flags, expected in (
+        ([], "original"),
+        (["--apply"], "original"),
+        (["--checksum"], "original"),
+        (["--checksum", "--apply"], "modified"),
+        ([], "modified"),
+    ):
+        commands.clear()
+        monkeypatch.setattr("sys.argv", ["sync-music", str(path), *flags])
+        assert sync_music.main() == 0
+        output = capfd.readouterr().out
+        checksum = "--checksum" in flags
+        assert len(commands) == len(data["folders"])
+        for command in commands:
+            assert ("--checksum" in command) == checksum
+            assert ("--dry-run" in command) == ("--apply" not in flags)
+        assert (track.name in output) == checksum
+        assert copied.read_text() == expected
 
 
 @pytest.mark.parametrize(
@@ -257,10 +303,10 @@ def test_failed_rsync_and_retry(setup, monkeypatch, capfd):
     stale.write_text("stale")
     real_run = sync_music.run_rsync
 
-    def fail_first_transfer(rsync, source_fd, destination_fd, apply):
+    def fail_first_transfer(rsync, source_fd, destination_fd, apply, gid, checksum):
         if Path(os.readlink(f"/proc/self/fd/{source_fd}")).name == "Other":
             raise subprocess.CalledProcessError(23, rsync)
-        return real_run(rsync, source_fd, destination_fd, apply)
+        return real_run(rsync, source_fd, destination_fd, apply, gid, checksum)
 
     monkeypatch.setattr(sync_music, "run_rsync", fail_first_transfer)
     monkeypatch.setattr("sys.argv", ["sync-music", str(config_path), "--apply"])
@@ -286,7 +332,7 @@ def test_mount_changed_between_transfers(setup, monkeypatch):
         del mounts[20]
 
     monkeypatch.setattr(sync_music, "run_rsync", change_mount)
-    with pytest.raises(sync_music.SyncError, match="mounted SSD"):
+    with pytest.raises(sync_music.SyncError, match="mounted destination"):
         sync_music.run_sync(sync_music.load_config(config_path), True)
     assert not (destination / "Other").exists()
 
@@ -331,6 +377,104 @@ def test_system_cli_through_home_style_symlink_rejects_ordinary_directories(
     assert result.returncode == 1
     assert "Expected CIFS share" in result.stderr
     assert not destination.exists()
+
+
+@pytest.mark.parametrize(
+    "filename,root",
+    [
+        ("music-sync.example.json", "/mnt/extreme-ssd/WST Music"),
+        ("wxclock-music.json", "/srv/wst/music"),
+    ],
+)
+def test_host_configs(filename, root):
+    config = sync_music.load_config(Path("tools") / filename)
+    assert config.source_root == Path("/mnt/synology01/audio/Music")
+    assert config.destination_root == Path(root)
+    assert config.folders == (
+        ("BigBand & Jazz (mine)",),
+        ("Ragtime",),
+        ("Rock",),
+        ("Country",),
+    )
+
+
+def test_local_music_expansion(setup, monkeypatch, capfd):
+    data, path, source, destination, mounts = setup
+    uuid = json.loads(Path("tools/wxclock-music.json").read_text())["destination_uuid"]
+    data.update(destination_mount="/", destination_uuid=uuid, folders=["Other"])
+    path.write_text(json.dumps(data))
+    mounts[1] = sync_music.Mount("8:2", "/", Path("/"), "ext4", "/dev/test")
+    del mounts[20]
+    monkeypatch.setattr(sync_music, "uuid_device", lambda key: {uuid: "8:2"}[key])
+    monkeypatch.setattr(
+        sync_music,
+        "mount_id",
+        lambda fd: (
+            10
+            if Path(os.readlink(f"/proc/self/fd/{fd}")).is_relative_to(source.parent)
+            else 1
+        ),
+    )
+    destination.mkdir()
+    with pytest.raises(sync_music.SyncError):
+        sync_music.run_sync(sync_music.load_config(path), True)
+    # The overflow group in a user namespace may have no writable mapping.
+    gid = next(
+        (g for g in os.getgroups() if g not in (os.getgid(), 65534)), os.getgid()
+    )
+    monkeypatch.setattr(sync_music, "local_group", lambda fd: gid)
+    (source / "Country/Album").mkdir(parents=True)
+    (source / "Country/Album/song.mp3").write_text("new")
+    monkeypatch.setattr("sys.argv", ["sync-music", str(path)])
+    assert sync_music.main() == 0
+    assert not list(destination.iterdir())
+    sync_music.run_sync(sync_music.load_config(path), True)
+    assert not (destination / "Country").exists()
+    data["folders"].append("Country")
+    path.write_text(json.dumps(data))
+    assert sync_music.main() == 0
+    assert not (destination / "Country").exists()
+    assert "song.mp3" in capfd.readouterr().out
+    sync_music.run_sync(sync_music.load_config(path), True)
+    song = destination / "Country/Album/song.mp3"
+    assert song.read_text() == "new"
+    for item in (song, song.parent, song.parent.parent):
+        assert item.stat().st_gid == gid
+        assert item.stat().st_mode & 0o7777 == (0o640 if item == song else 0o750)
+
+
+def test_concurrent_apply_refused(setup):
+    _, path, _, destination, _ = setup
+    fd = os.open(destination.parent, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        with pytest.raises(sync_music.SyncError, match="running"):
+            sync_music.run_sync(sync_music.load_config(path), True)
+    finally:
+        os.close(fd)
+    assert not destination.exists()
+
+
+def test_interruption_then_retry(setup, monkeypatch, capfd):
+    data, path, source, destination, _ = setup
+    for folder in data["folders"]:
+        (source / folder / "track").write_text(folder)
+    real = sync_music.run_rsync
+
+    def interrupt(*args):
+        real(*args)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("sys.argv", ["sync-music", str(path), "--apply"])
+    with monkeypatch.context() as patch:
+        patch.setattr(sync_music, "run_rsync", interrupt)
+        assert sync_music.main() == 130
+    assert "interrupted" in capfd.readouterr().err
+    assert (destination / data["folders"][0] / "track").exists()
+    assert not (destination / "Other").exists()
+    assert sync_music.main() == 0
+    for folder in data["folders"]:
+        assert (destination / folder / "track").read_text() == folder
 
 
 def test_summary_alignment_and_units(capsys):

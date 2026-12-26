@@ -67,7 +67,6 @@ HOST_FILES = (
         "etc/systemd/system/" + unit
         for unit in (
             "wst.service",
-            "wst.service.d/40-local-music.conf",
             "wst-input.service",
             "wst-backup.service",
             "wst-replicate.service",
@@ -75,7 +74,7 @@ HOST_FILES = (
             "wst-replicate.timer",
         )
     ]
-    + ["usr/local/sbin/wst-music", "usr/local/sbin/wst-backup"]
+    + ["usr/local/sbin/sync-music", "usr/local/sbin/wst-backup"]
 )
 MIB = 1024**2
 MAX = 128 * MIB
@@ -279,7 +278,13 @@ def archive(files):
 
 def unpack(data, release=RELEASE):
     files = {}
-    allowed = set(ARTIFACTS[release]) | set(HOST_FILES)
+    current = set(ARTIFACTS[release]) | set(HOST_FILES)
+    # Pre-DBX deployments paired the publisher with its systemd condition.
+    legacy = (current - {"usr/local/sbin/sync-music"}) | {
+        "usr/local/sbin/wst-music",
+        "etc/systemd/system/wst.service.d/40-local-music.conf",
+    }
+    allowed = current | legacy
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as tar:
         for item in tar:
             require(
@@ -289,7 +294,7 @@ def unpack(data, release=RELEASE):
                 "unsafe recovery member",
             )
             files[item.name] = (item.mode, tar.extractfile(item).read())
-    require(files.keys() == allowed, "incomplete deployment")
+    require(files.keys() in (current, legacy), "incomplete deployment")
     for name, expected in ARTIFACTS[release].items():
         require(sha(files[name][1]) == expected, "release checksum mismatch")
     return files

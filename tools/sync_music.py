@@ -1,9 +1,10 @@
-#!/usr/bin/python3
-"""Synchronize selected NAS music folders to a dedicated SSD directory."""
+#!/usr/bin/python3 -IB
+"""Synchronize selected NAS music folders to a local music directory."""
 
 import argparse
 import codecs
 import fcntl
+import grp
 import json
 import os
 import re
@@ -72,7 +73,11 @@ def load_config(path):
 
     source_mount = absolute_path(data["source_mount"])
     source_root = absolute_path(data["source_root"])
-    destination_mount = absolute_path(data["destination_mount"])
+    destination_mount = (
+        Path("/")
+        if data["destination_mount"] == "/"
+        else absolute_path(data["destination_mount"])
+    )
     destination_root = absolute_path(data["destination_root"])
     source_identity = data["source_mount_source"]
     uuid = data["destination_uuid"]
@@ -82,26 +87,33 @@ def load_config(path):
         raise SyncError(
             "source_mount_source must identify a CIFS share as //host/share"
         )
-    if not isinstance(uuid, str) or not re.fullmatch(
-        r"[0-9a-fA-F]{4}-[0-9a-fA-F]{4}", uuid
-    ):
-        raise SyncError(
-            "destination_uuid must be an exFAT volume UUID such as 14FC-C1C5"
-        )
     if not source_root.is_relative_to(source_mount):
         raise SyncError("Source root must be on the configured NAS mount")
-    if destination_root.parent != destination_mount or not exfat_name(
-        destination_root.name
+    if source_mount.is_relative_to(destination_root) or destination_root.is_relative_to(
+        source_mount
     ):
-        raise SyncError(
-            "Destination root must be a dedicated music directory directly on the SSD"
-        )
-    if source_mount.is_relative_to(
-        destination_mount
-    ) or destination_mount.is_relative_to(source_mount):
-        raise SyncError(
-            "Source and destination mount paths must be distinct and non-overlapping"
-        )
+        raise SyncError("Source and destination must be disjoint")
+    if destination_mount == Path("/"):
+        if not isinstance(uuid, str) or not re.fullmatch(
+            r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", uuid
+        ):
+            raise SyncError("Expected a lowercase ext4 UUID")
+        if destination_root.parent == destination_mount:
+            raise SyncError("Expected a dedicated local music directory")
+    else:
+        if not isinstance(uuid, str) or not re.fullmatch(
+            r"[0-9a-fA-F]{4}-[0-9a-fA-F]{4}", uuid
+        ):
+            raise SyncError("Expected an exFAT UUID")
+        uuid = uuid.upper()
+        if destination_root.parent != destination_mount or not exfat_name(
+            destination_root.name
+        ):
+            raise SyncError("Expected a dedicated music directory directly on the SSD")
+        if source_mount.is_relative_to(
+            destination_mount
+        ) or destination_mount.is_relative_to(source_mount):
+            raise SyncError("Mount paths overlap")
 
     raw_folders = data["folders"]
     if not isinstance(raw_folders, list) or not raw_folders:
@@ -130,7 +142,7 @@ def load_config(path):
         source_identity,
         source_root,
         destination_mount,
-        uuid.upper(),
+        uuid,
         destination_root,
         tuple(folders.values()),
     )
@@ -185,7 +197,13 @@ def uuid_device(uuid):
 
 @contextmanager
 def directory(
-    parts, *, parent=None, expected_mount=None, create=False, allow_missing=False
+    parts,
+    *,
+    parent=None,
+    expected_mount=None,
+    create=False,
+    allow_missing=False,
+    gid=None,
 ):
     """Walk directory components using descriptors so symlinks are never followed."""
     fd = os.open(
@@ -198,8 +216,15 @@ def directory(
                 child = os.open(part, flags, dir_fd=fd)
             except FileNotFoundError:
                 if create:
-                    os.mkdir(part, dir_fd=fd)
+                    os.mkdir(part, mode=0o750, dir_fd=fd)
                     child = os.open(part, flags, dir_fd=fd)
+                    if gid is not None:
+                        try:
+                            os.fchown(child, -1, gid)
+                            os.fchmod(child, 0o750)
+                        except BaseException:
+                            os.close(child)
+                            raise
                 elif allow_missing:
                     yield None
                     return
@@ -240,12 +265,13 @@ def verify_mounts(config, source_id, destination_id):
         or destination.point != config.destination_mount
         or destination.root != "/"
     ):
-        raise SyncError(f"Expected a mounted SSD at {config.destination_mount}")
-    if destination.filesystem != "exfat" or destination.device != uuid_device(
+        raise SyncError(f"Expected a mounted destination at {config.destination_mount}")
+    filesystem = "ext4" if config.destination_mount == Path("/") else "exfat"
+    if destination.filesystem != filesystem or destination.device != uuid_device(
         config.destination_uuid
     ):
         raise SyncError(
-            f"Expected exFAT SSD with UUID {config.destination_uuid} at {config.destination_mount}"
+            f"Expected {filesystem} filesystem with UUID {config.destination_uuid} at {config.destination_mount}"
         )
     if source_id == destination_id or source.device == destination.device:
         raise SyncError("Source and destination must be on distinct filesystems")
@@ -365,9 +391,26 @@ def stream_rsync(process):
     return stats
 
 
-def run_sync(config, apply):
+def local_group(fd):
+    try:
+        gid = grp.getgrnam("wst").gr_gid
+    except KeyError as error:
+        raise SyncError("Missing wst group") from error
+    info = os.fstat(fd)
+    if os.geteuid() or (info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)) != (
+        0,
+        gid,
+        0o750,
+    ):
+        raise SyncError("Run as root with an existing root:wst 0750 music directory")
+    return gid
+
+
+def run_sync(config, apply, *, checksum=False):
     start = time.monotonic()
     action = "APPLY" if apply else "PREVIEW"
+    comparison = "full-content checksums" if checksum else "size and modification time"
+    message(f"{action} comparison: {comparison}", 96)
     totals = Counter()
     rsync = shutil.which("rsync")
     if rsync is None:
@@ -379,60 +422,69 @@ def run_sync(config, apply):
         )
         source_id, destination_id = mount_id(source_mount), mount_id(destination_mount)
         verify_mounts(config, source_id, destination_id)
-        lock = fcntl.LOCK_EX if apply else fcntl.LOCK_SH
-        fcntl.flock(destination_mount, lock | fcntl.LOCK_NB)
+
         source_prefix = config.source_root.relative_to(config.source_mount).parts
-        destination_prefix = config.destination_root.relative_to(
-            config.destination_mount
-        ).parts
+
+        def selected_source(parts):
+            return directory(
+                source_prefix + parts, parent=source_mount, expected_mount=source_id
+            )
+
+        relative = config.destination_root.relative_to(config.destination_mount).parts
+        # Lock the parent of the dedicated music root on both hosts.
+        parent = stack.enter_context(
+            directory(
+                relative[:-1], parent=destination_mount, expected_mount=destination_id
+            )
+        )
+        lock = fcntl.LOCK_EX if apply else fcntl.LOCK_SH
+        try:
+            fcntl.flock(parent, lock | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise SyncError("Another synchronization is running") from error
+
+        gid = None
+        root = parent
+        prefix = relative[-1:]
+        if config.destination_mount == Path("/"):
+            root = stack.enter_context(
+                directory(prefix, parent=parent, expected_mount=destination_id)
+            )
+            gid = local_group(root)
+            prefix = ()
+
+        def selected_destination(parts, create=False):
+            return directory(
+                prefix + parts,
+                parent=root,
+                expected_mount=destination_id,
+                create=create,
+                gid=gid,
+                allow_missing=not create,
+            )
 
         # Validate every mapping before creating even the first directory.
         for parts in config.folders:
-            with (
-                directory(
-                    source_prefix + parts, parent=source_mount, expected_mount=source_id
-                ),
-                directory(
-                    destination_prefix + parts,
-                    parent=destination_mount,
-                    expected_mount=destination_id,
-                    allow_missing=True,
-                ),
-            ):
+            with selected_source(parts), selected_destination(parts):
                 pass
 
         for parts in config.folders:
             verify_mounts(config, source_id, destination_id)
-            with ExitStack() as folder_stack:
-                source = folder_stack.enter_context(
-                    directory(
-                        source_prefix + parts,
-                        parent=source_mount,
-                        expected_mount=source_id,
-                    )
-                )
-                destination = folder_stack.enter_context(
-                    directory(
-                        destination_prefix + parts,
-                        parent=destination_mount,
-                        expected_mount=destination_id,
-                        create=apply,
-                        allow_missing=not apply,
-                    )
-                )
+            with (
+                selected_source(parts) as source,
+                selected_destination(parts, create=apply) as destination,
+                ExitStack() as preview,
+            ):
                 message(f"\n{action} {'/'.join(parts)!r}", 96)
                 if destination is None:
-                    message(
-                        "Destination absent. Previewing against an empty directory.", 96
-                    )
-                    empty = folder_stack.enter_context(
+                    empty = preview.enter_context(
                         tempfile.TemporaryDirectory(dir="/tmp")
                     )
-                    destination = folder_stack.enter_context(
+                    destination = preview.enter_context(
                         directory(Path(empty).parts[1:])
                     )
                 verify_mounts(config, source_id, destination_id)
-                stats = run_rsync(rsync, source, destination, apply)
+                stats = run_rsync(rsync, source, destination, apply, gid, checksum)
                 verify_mounts(config, source_id, destination_id)
                 print_stats(stats)
                 totals.update(stats)
@@ -442,12 +494,11 @@ def run_sync(config, apply):
     message(f"{action} complete", 92)
 
 
-def run_rsync(rsync, source, destination, apply):
+def run_rsync(rsync, source, destination, apply, gid, checksum):
     command = [
         rsync,
         "--recursive",
         "--times",
-        "--chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r",
         "--one-file-system",
         "--one-file-system",
         "--delete-after",
@@ -455,6 +506,12 @@ def run_rsync(rsync, source, destination, apply):
         "--info=progress2,stats2",
         "--outbuf=N",
     ]
+    if gid is not None:
+        command.extend(("--perms", "--group", f"--chown=:{gid}", "--chmod=D0750,F0640"))
+    else:
+        command.append("--chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r")
+    if checksum:
+        command.append("--checksum")
     if not apply:
         command.append("--dry-run")
     command.extend(("--", f"/proc/self/fd/{source}/", f"/proc/self/fd/{destination}/"))
@@ -483,12 +540,21 @@ def run_rsync(rsync, source, destination, apply):
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="sync-music", description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="sync-music", allow_abbrev=False, description=__doc__
+    )
     parser.add_argument("config_path", type=Path)
-    parser.add_argument("--apply", action="store_true", help="write changes to the SSD")
+    parser.add_argument(
+        "--apply", action="store_true", help="write changes to local music"
+    )
+    parser.add_argument(
+        "--checksum",
+        action="store_true",
+        help="read equal-size files on both sides to compare content (default: size and modification time)",
+    )
     args = parser.parse_args()
     try:
-        run_sync(load_config(args.config_path), args.apply)
+        run_sync(load_config(args.config_path), args.apply, checksum=args.checksum)
     except subprocess.CalledProcessError as error:
         message(
             f"sync-music: rsync failed with status {error.returncode}", 91, sys.stderr

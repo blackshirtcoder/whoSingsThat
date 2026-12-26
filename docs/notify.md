@@ -103,7 +103,7 @@ to the other host.
    No schema, music, firewall or listener change is required.
 2. Confirm wxclock, no active game, no clients, idle maintenance, current
    deployment capture, successful local and NAS backups, both WST timers,
-   mirror condition, notify health and backup. Record hashes, groups and
+   local music access, notify health and backup. Record hashes, groups and
    effective units. Reserve a maintenance window. Preserve existing
    configuration and active filters. Stop WST gracefully and take a verified
    offline SQLite backup in a fresh protected directory.

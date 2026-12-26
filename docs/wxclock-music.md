@@ -1,174 +1,180 @@
-# wxclock music mirror and manual publication
+# Manual music synchronization on Steve and wxclock
 
-This is the [wxclock production](wxclock-m08.md) music procedure.
-Synology remains the source of
-truth. Only the wxclock administrator publishes music. This job has no
-timer, does not open SQLite and never requests catalog maintenance. Leave
-[Steve's SSD workflow](development.md#synchronize-production-music-from-the-nas)
-and the independent databases alone. RC1 sees only the local publication.
+Steve uses the shared tool and [passed DBX-03](steve-dbx03.md).
+[DBX-04](wxclock-dbx04.md) installed the shared tool on wxclock and
+retired the M04 publisher, condition and inventory. Both hosts now use
+the operator workflow below. If recovering an old deployment, **never
+apply direct sync while the M04 startup condition is installed.**
+The historical M04 procedure is available at commit `1b18d278`.
 
-## Paths and access
+## Comparison policy
 
-| Location on wxclock | Purpose |
+By default both preview and apply use rsync's ordinary size and modification
+time comparison. They skip reading unchanged files for content comparison.
+Rsync still verifies transferred data. The wrapper performs no separate
+content scan. A same-size edit with a preserved comparison timestamp can
+escape the default check. Keep **Preserve file date on tagged and renamed
+files** disabled in MP3/Tag Studio v3.01. See [Charlie’s controlled test](steve-dbx03.md#why-the-14-edits-escaped-ordinary-comparison).
+
+Use `--checksum` for an exceptional integrity audit or suspected timestamp
+preservation. This reads equal-size files on both sides. It applies only
+to the current invocation. Review the comparison mode printed at startup.
+Choose the same comparison mode for preview, apply and the follow-up check.
+
+| Operation on Steve | Command |
 |---|---|
-| `/usr/local/sbin/wst-music` | [Administrative command](../tools/wxclock_music.py), root:root 0750, private WST CPython 3.14 |
-| `/etc/wst/wxclock-music.json` | [Host configuration](../tools/wxclock-music.json), root:root 0600 |
-| `/srv/wst/music` | Published root. Directories root:wst 0750, MP3s root:wst 0640 |
-| `/srv/wst/music/.wst-inventory.json` | Matching root-only 0600 manifest, travels with the music during exchange |
-| `/srv/wst/music-staging/music` | Candidate under a root:root 0700 parent |
-| `/srv/wst/music-previous/music` | Immediate predecessor under a root:root 0700 parent, available after the second publication |
-| `/etc/systemd/system/wst.service.d/40-local-music.conf` | Local startup validation and additional filesystem isolation |
+| Normal preview | `~/sync-music ~/music-sync.json` |
+| Normal apply | `~/sync-music ~/music-sync.json --apply` |
+| Checksum preview | `~/sync-music ~/music-sync.json --checksum` |
+| Checksum apply | `~/sync-music ~/music-sync.json --checksum --apply` |
 
-The configuration pins the internal ext4 device UUID and the original
-catalog digests. The expected CIFS source is `//synology01/syn01` at
-`/mnt/synology01`. The command selects only `BigBand & Jazz (mine)`,
-`Ragtime` and `Rock` below `audio/Music`. It preserves subdirectories,
-including empty descendants, and copies only regular MP3 files by exact
-relative name, including case. Missing or entirely empty selections are
-errors. Review a device replacement before updating the configured UUID.
+An audit requires no apply. If correcting a same-size, same-time edit,
+repeat `--checksum` on the approved apply. A normal apply will skip that edit.
 
 ## Operator workflow
 
-Log in to wxclock as the administrator. Keep the source stable for the
-entire operation. Do not run other publication or service management
-commands concurrently. The default is a read-only preview.
+Use Linux system Python 3.10+ and rsync on PATH. Both hosts read
+`//synology01/syn01` mounted at `/mnt/synology01`. The source is
+`/mnt/synology01/audio/Music`. Each host has its own JSON file.
 
-```bash
-hostname
-systemctl show wst.service -p ActiveState -p UnitFileState
-df -h /srv/wst
-sudo /usr/local/sbin/wst-music
-```
+| Host | Configuration in this repository | Destination | Run as |
+|---|---|---|---|
+| Steve | [music-sync.example.json](../tools/music-sync.example.json) | `/mnt/extreme-ssd/WST Music`, exFAT UUID `14FC-C1C5` | chubbard |
+| wxclock | [wxclock-music.json](../tools/wxclock-music.json) | `/srv/wst/music`, ext4 on `/` | root |
 
-Review every ADD, REPLACE, REMOVE and directory change. Replacements
-include same-size edits with preserved mtimes. A rename appears as a
-removal and an addition. Confirm changes against the administrator's
-intended NAS edits. If any subtree appears incomplete or unfamiliar,
-stop, investigate the source and preview again. Never automate approval
-by piping the preview into apply.
+Keep the source stable. Confirm the actual mounts, device UUIDs, available
+space (including database and backup headroom on wxclock) and contents of
+each source selection. Use the commands below only after installation.
 
-Copy the complete two-part approval value from the reviewed preview.
-Replace the placeholders in **one** applicable command below. A removal
-also requires the exact list digest printed by that preview.
+| Host | Preview |
+|---|---|
+| Steve | `~/sync-music ~/music-sync.json` |
+| wxclock | `sudo /usr/local/sbin/sync-music /etc/wst/wxclock-music.json` |
 
-```bash
-# When WST is stopped
-sudo /usr/local/sbin/wst-music --apply APPROVAL
-# When WST is running and an idle maintenance window is arranged
-sudo /usr/local/sbin/wst-music --apply APPROVAL --maintenance-window
-# Only for confirmed intentional removals, here with WST running
-sudo /usr/local/sbin/wst-music --apply APPROVAL --remove REMOVAL_DIGEST --maintenance-window
-```
+1. Review each folder's itemized changes and rsync statistics. Expect
+   BigBand & Jazz (mine), Ragtime, Rock and Country. Charlie confirmed the
+   23 unmatched Rock removals in DBX-01. Investigate unexpected deletions
+   and missing or unusually small collections. An accessible empty source
+   can delete everything in its selected destination.
+2. Append **`--apply`** to that host's preview command to write. Each run
+   evaluates the current source. Check exit status zero and `APPLY complete`.
+3. Repeat the preview. Expect no outstanding transfers or deletions. Check
+   representative recordings, including Country, for readability by WST
+   and denied writes. Verify existing playback and playlist/history
+   visibility without editing them. Catalog changes are a separate manual
+   WST Administration operation. A copied track need not appear in WST yet.
 
-The approval binds the configuration, old recording inventory, NAS mount
-and directory identities, file attributes and complete content hashes.
-Any stale approval or unexpected result requires a new preview. The
-first publication additionally requires the M02 path and byte-size
-digest and the refreshed digest of paths, artists, titles, durations,
-sizes and RC1 recording fingerprints. Later music changes are independent
-of database maintenance. A removed song may remain referenced by the
-catalog. Handle any later catalog work under separate authorization.
+[The utility](../tools/sync_music.py) uses rsync once per selected directory.
+It preserves modification times and mirrors
+regular files (including sidecars) and directories. It skips source symlinks
+and special files. M04 selected only MP3s. Renames appear as additions and
+deletions. `--delete-after` affects the selected tree only. Keep unrelated
+files outside it. To expand, add a relative path to `folders` on each host.
+Removing an entry leaves the local copy unmanaged unless another selection
+covers it. Use portable, nonoverlapping names with distinct case-insensitive
+spellings. Check case-only renames carefully on exFAT.
 
-Allow room for a fresh copy in addition to the published and previous
-trees. The initial selection is about 42.8 GiB. Three such generations
-need about 128.5 GiB before filesystem overhead. The preflight reserves
-another 20 GiB and checks free inodes. A retired older copy or failed
-candidate can remain under staging until the next applicable run. The
-preflight conservatively checks space before recycling that tree.
+Use absolute, normalized paths. The configuration pairs an exact CIFS
+mount and share with the source root. For the destination, a mount of
+`/` selects wxclock's internal ext4 volume and requires an existing
+root:wst 0750 music root. A separate mount selects Steve's exFAT volume
+with the music root directly underneath. Both check the UUID.
+Missing selections, symlink path components, wrong mounts, unexpected
+nested mounts and concurrent writers fail validation. The tool performs no
+scheduling, service control, database work or catalog discovery. A failure
+or interruption can leave a partial update visible to WST. Correct the
+source, space, mount or access problem, preview again and complete the apply.
+Avoid catalog maintenance on a partial collection. There is no automatic
+undo or retained generation. Restore accidentally lost source files on the
+NAS before retrying.
 
-### What the tool verifies
+## Install on Steve
 
-- A nonblocking exclusive lock on the local WST parent excludes other
-  sync, full verification, rollback and recovery jobs. Startup may check
-  the existing publication during staging.
-- Descriptor-based traversal rejects symlinks, special files, wrong
-  mount identities and unexpected nested trees. Source and destination
-  must be distinct. A missing share cannot become a local fallback.
-- Each changed publication uses a fresh staging tree. Rsync receives a
-  NUL-delimited explicit list and pinned source and destination descriptors.
-  Nonzero exit or interruption aborts staging. No rsync writes target
-  the published collection. No quick-check reuse or live deletion is used.
-- The candidate's per-file SHA-256 inventory must match the approval and
-  an independent fresh source read. Repeated inventory comparisons detect
-  changes during verification. The administrator must prevent edits during
-  the operation because CIFS enumeration is not a transactional snapshot.
-- The current publication stays live during staging. For a running WST,
-  reserve the final cutover for a quiet window. Ask players and other
-  administrators to stay out until completion. RC1's maintenance endpoint
-  must report inactive and allow catalog mutations. The latter requires
-  NO_GAME and no concurrent catalog mutation, import or rebuild admission.
-  This read-only check observes current activity. It cannot block new clients.
-  If busy, the command refuses the stop. Do not force a stop.
-- The tool stops only wxclock WST if needed, checks for graceful shutdown,
-  exchanges directories using Linux renameat2 with RENAME_EXCHANGE on the
-  same filesystem, rotates the former publication into previous storage
-  and validates the new live inventory. It restores the original running
-  state and checks HTTP readiness. A stopped service stays stopped. Boot
-  enablement is never changed.
+From the reviewed checkout, check `readlink -f ~/sync-music`. An existing
+link to this checkout picks up script edits immediately. If absent, create
+it with `ln -s "$PWD/tools/sync_music.py" "$HOME/sync-music"`. Compare the
+private `~/music-sync.json` with the Steve configuration above. Preserve
+the original privately and update the selections, or for a new file use
+`install -m 0600 tools/music-sync.example.json ~/music-sync.json`.
+Follow the operator workflow. Keep the [SSD mount and service](development.md#steves-ssd-mount-established-in-f1)
+and the independent travel database unchanged. The Steve group named
+`wst-music` is unrelated to the retired wxclock executable.
 
-## Startup and diagnostics
+## Transition wxclock
 
-The permanent systemd drop-in contains these settings.
+This one-time procedure was completed in DBX-04. Use it only for an
+intact legacy installation. For routine updates use the
+[operator workflow](#operator-workflow). The 14 legacy edits were
+corrected and verified on both hosts. No recurring exception is needed.
 
-```ini
-[Service]
-ExecCondition=+/usr/local/sbin/wst-music --check
-InaccessiblePaths=/srv/wst/music-staging /srv/wst/music-previous
-```
+1. Arrange Charlie's approval after accounting for pending backup cycle
+   and notification acceptance. Check hostname, `systemctl cat wst.service`,
+   enabled/active state, PID, journal, HTTP readiness, database path and
+   existing playlist and history observations. Confirm current verified
+   database backups and take a [pre-change deployment capture](wxclock-recovery.md#deployment-acceptance)
+   with the installed helper. Keep protected copies of files being replaced.
+   Leave timers, notification access, firewall, environment and app untouched.
+2. Ensure no publisher is running, neither `/srv/wst/.publishing` nor
+   `/srv/wst/.published` exists, and the old
+   `sudo /usr/local/sbin/wst-music --check` succeeds. Resolve any incomplete
+   M04 work with the installed version before proceeding. Inspect
+   `findmnt -T /srv/wst/music -o TARGET,FSTYPE,UUID` against the JSON.
+   Confirm `/srv/wst` and its existing `music` directory are root:wst 0750.
+   Preserve the live directory in place throughout.
+3. Inspect `/etc/systemd/system/wst.service.d/40-local-music.conf`.
+   Expect only `ExecCondition=+/usr/local/sbin/wst-music --check` and
+   `InaccessiblePaths=/srv/wst/music-staging /srv/wst/music-previous`
+   under Service. Both must go before retiring their targets. Stop for
+   review on drift. Move only this file outside systemd's search path
+   to protected storage. Keep the [wxclock base units](wxclock-m03.md#permanent-files-on-wxclock)
+   and unrelated overrides. Never substitute Steve's `deploy/wst.service`.
 
-Only the condition runs privileged, so it can validate the protected
-manifest and local device. RC1 still runs as wst with the M03 restrictions.
-Startup checks the local device, transaction state, directory layout,
-manifest integrity, file identities, sizes, nanosecond modification and
-change times, ownership, permissions and link counts. It opens each
-recording without reading the audio payload. It contacts no NAS and
-performs no full audio hashing. A missing, corrupt or incomplete
-publication prevents application startup. Check systemd state and the
-journal since a skipped condition can return success from systemctl.
-The verified music satisfies this condition. For a production update
-arrange a quiet maintenance window and use the running-service form
-of the apply command. Verify the worker is ready again and automatic
-startup remains enabled. For an authorized disposable test, mask
-production database storage and redirect the database before starting RC1.
+   ```bash
+   sudo systemctl daemon-reload
+   sudo systemd-analyze verify wst.service wst-input.service
+   systemctl cat wst.service
+   systemctl show wst.service -p DropInPaths -p ExecCondition -p InaccessiblePaths -p ReadOnlyPaths -p ReadWritePaths -p Requires -p After -p MainPID -p ActiveState -p UnitFileState
+   ```
 
-```bash
-sudo /usr/local/sbin/wst-music --check
-sudo /usr/local/sbin/wst-music --verify
-systemctl show wst.service -p ActiveState -p Result -p MainPID -p UnitFileState
-sudo journalctl -u wst.service -b -n 30 --no-pager
-```
+   Confirm no publisher or private tree references, unchanged running PID
+   and enablement, wst-input ordering, wst identity, masked /mnt, read-only
+   /srv/wst/music and writable /var/lib/wst. Reloading leaves the running
+   worker alone. Before any music writes, verify normal startup at an
+   authorized manual restart or next planned boot. Check active state,
+   journal, HTTP 200 from `http://127.0.0.1:8000/api/admin/catalog`,
+   existing playlists, history and playback. Startup now uses local music
+   without inventory validation or NAS access. If verification fails before
+   music changes, restore the saved matching configuration and drop-in,
+   reload and diagnose. A stale condition can block startup after an apply.
+4. From reviewed files on wxclock, install the shared command, replace
+   the incompatible M04 JSON and update deployment capture and recovery
+   together. Avoid a running backup job. Use the existing service paths.
 
-Use `--verify` for full local checksum verification. Do not edit published
-files or manually regenerate their manifest. A file-level restore to new
-inodes requires a separately reviewed recovery or republication. Startup
-metadata checks cannot detect silent disk corruption that leaves all
-attributes unchanged.
+   ```bash
+   sudo install -o root -g root -m 0750 tools/sync_music.py /usr/local/sbin/sync-music
+   sudo install -o root -g root -m 0600 tools/wxclock-music.json /etc/wst/wxclock-music.json
+   sudo install -o root -g root -m 0750 tools/wxclock_backup.py /usr/local/sbin/wst-backup
+   sudo install -o root -g root -m 0600 docs/wxclock-recovery.md /etc/wst/RECOVERY.md
+   ```
 
-## Failed publication, recovery and rollback
+5. Retire the old executable from /usr/local/sbin. Follow the operator
+   workflow. New files should be root:wst 0640 and directories root:wst
+   0750. Check with `stat`, `sudo -u wst test -r "$sample"` and
+   `sudo -u wst test ! -w "$sample"` for a known recording in each tree.
+   After acceptance capture and verify the new deployment and replication
+   per the recovery runbook. Confirm old deployments remain readable.
+6. The root-only `/srv/wst/music/.wst-inventory.json` is now inert.
+   Archive it outside the music root. Inspect the staging and previous
+   parents named above, retaining root-only access until disposal.
+   Remove only verified empty containers with `rmdir`. Preserve unexpected
+   data for Charlie's review. Never recursively clean the live tree.
 
-1. On an rsync, capacity or checksum failure, leave the existing collection
-   alone. Fix the source or space issue, review a fresh preview and reapply.
-   Staging is expendable only outside an outstanding publication transaction.
-2. A durable `.publishing` record under `/srv/wst` blocks new starts while
-   names are changing. After the new live tree passes validation the
-   record becomes `.published` so a requested restart can use that verified
-   tree. A remaining record blocks new publication work. Neither record
-   should be manually removed.
-3. Ordinary publication failures attempt automatic rollback. After an
-   interruption, reserve a quiet maintenance window. Run
-   `sudo /usr/local/sbin/wst-music --recover` if a record remains. Recovery
-   identifies the original directory inodes, reverses completed exchanges
-   as necessary, checks the restored tree and restores service state.
-   Inspect any refusal before proceeding. Never manufacture missing trees.
-4. To reverse a completed update with a verified predecessor, use
-   `sudo /usr/local/sbin/wst-music --rollback`, adding
-   `--maintenance-window` for running WST. This locally verifies and
-   swaps the two complete generations. It needs no NAS. An initial
-   publication has no earlier generation. A corrupt publication or
-   predecessor requires investigation before further action.
-5. Repeat the local checks above. Verify the intended service state and
-   inspect representative playback before admitting clients. Rollback
-   affects music only and does not rewind a database.
+## Repository checks
+
+Run `.venv/bin/python -m pytest -q tests/test_sync_music.py tests/test_wxclock_startup.py tests/test_wxclock_backup.py`.
+Fixtures use real local rsync with simulated devices, offline base unit
+verification with substitute executable paths and disposable application
+startup. Host UUIDs, service access and actual boot remain field checks.
 
 ## M04 acceptance evidence
 
@@ -178,17 +184,8 @@ the M04 working tree and installed files on wxclock.
 
 ### Tests and failure handling
 
-Run these checks from the repository root with the Python 3.14
-development environment and Linux rsync available.
-
-```bash
-.venv/bin/python -m pytest -q tests/test_wxclock_music.py tests/test_sync_music.py
-.venv/bin/ruff check tools/wxclock_music.py tests/test_wxclock_music.py
-.venv/bin/ruff format --check tools/wxclock_music.py tests/test_wxclock_music.py
-```
-
-The 44 [wxclock cases](../tests/test_wxclock_music.py) and 36 existing
-Steve cases passed. New tests use disposable trees, real rsync and
+At the M04 checkpoint, the 44 wxclock cases and 36 existing
+Steve cases passed. Those tests used disposable trees, real rsync and
 directory exchanges, synthetic mount identities and injected faults.
 They cover first and subsequent publication, no change, exact removal
 approval, empty descendants, same-size edits, unavailable and wrong
