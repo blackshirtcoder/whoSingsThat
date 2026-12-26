@@ -1,11 +1,60 @@
 # Who Sings That? — PROJECT.md
 
+**WST-DBX-04 accepted — [wxclock production expansion](docs/wxclock-dbx04.md), December 25, 2026.**
+Wxclock is active and enabled on the shared four-collection sync layout.
+Automated production checks passed with 5,660 healthy tracks, zero Catalog
+Problems and 955 eligible WST Carol and Jamie memberships. All four games,
+3,844 deck entries and 107 completed rounds were preserved.
+Charlie confirmed all four listening checks, seeking and switching, and
+formally accepted DBX-04. Deployment `20261226T045617490398Z` was verified
+on wxclock and the NAS. [Closeout evidence](docs/wxclock-dbx04.md#accepted-deployment-backup)
+includes both retained generations. Notification and natural backup-cycle
+acceptance remain separate.
+
+**WST-DBX-03 — [Steve trial complete](docs/steve-dbx03.md), December 25, 2026.**
+Charlie accepted the automated checks and confirmed every
+[physical listening check](docs/steve-dbx03.md#physical-listening-acceptance-on-steve)
+passed. After a successful disposable rehearsal, Steve's installed WST
+[removed 81 obsolete records](docs/steve-dbx03.md#catalog-cleanup).
+The final catalog has 5,660 healthy tracks and zero problems. All 955
+WST Carol and Jamie members are eligible. The original game, 961-entry
+deck and 79 rounds are unchanged. SQLite integrity and foreign-key checks
+passed. Steve is stopped with automatic startup disabled. DBX-03 left
+wxclock unchanged.
+
+**Music sync comparison.** Normal preview and apply use rsync size and
+mtime checks. Neither checksums the collection. Add `--checksum` explicitly
+to each invocation for exceptional reconciliation and integrity audits.
+Charlie disabled MP3/Tag Studio
+v3.01's date preservation setting and verified that same-size ID3 edits
+now advance mtime. See the [experiment and requirements](docs/steve-dbx03.md#why-the-14-edits-escaped-ordinary-comparison).
+
+**WST-DBX-02 — shared synchronization.** Follow the
+[shared music procedure](docs/wxclock-music.md) for installation and
+verification. It supersedes the M04 publication instructions below.
+DBX-03 exercised the original checksum-only version on Steve.
+
+The target selections are BigBand & Jazz (mine), Ragtime, Rock and Country from
+`/mnt/synology01/audio/Music` on both Steve (`/mnt/extreme-ssd/WST Music`)
+and wxclock (`/srv/wst/music`). The shared `tools/sync_music.py` previews
+by default and applies direct, per-selection rsync updates and
+deletions only with `--apply`. Edit the JSON selections to expand. All 23
+unmatched DBX-01 Rock removals were intentional. Correct failures and
+rerun to completion. Temporary inconsistency is accepted. Catalog work
+stays in WST Administration and each host retains its own database.
+DBX-04 retired the wxclock M04 systemd drop-in before direct updates.
+The backup reader accepts complete old and new deployment layouts.
+Backup schedules and pending acceptance work are unchanged.
+
 On December 24 the wxclock backup helper and timers from e33a4d8 were
 installed after 1,445 tests passed. Capture at 09:45 UTC and replicate at
 09:50 UTC with four-hour retries. Pre-change deployment was unchanged.
 The new deployment replicated, leaving two verified deployments and four
-database days per tier with zero pending. Verify two natural cycles. Earlier
-schedules describe previous installations.
+database days per tier with zero pending. The December 25 natural 09:45/09:50 UTC
+cycle passed. Verify the second natural cycle on December 26, including
+the expanded database and current deployment. Manual DBX-04 replication
+does not count toward that check. Earlier schedules describe previous
+installations.
 
 **December 22, 2026 — [WST notifications deployed on wxclock](docs/notify-acceptance.md).**
 Wxclock is primary. Steve remains stopped and available for manual travel
@@ -11282,8 +11331,9 @@ limits rsync deletions to the corresponding selected destination tree.
 Removed configuration entries leave their copies in place. Before physical
 acceptance, the architect and owner approved rsync's standard pathname,
 size and mtime comparison. Source modification times are preserved at the
-destination's available precision. The owner accepts that edits with the
-same size and comparison timestamp may be skipped. A failed run can leave completed transfers in place and can be retried.
+destination's available precision. At F1 the owner accepted that edits with the
+same size and comparison timestamp could be skipped. Use `--checksum`
+for those edits. A failed run can leave completed transfers in place and can be retried.
 The operating instructions, configuration fields and installed mount entry are
 in [the maintainer guide](docs/development.md#synchronize-production-music-from-the-nas).
 
@@ -12058,14 +12108,10 @@ items. Charlie subsequently authorized M04.
 ## WST-M04 — Local music mirror
 
 Charlie accepted M03. The documentation checkpoint is
-`c08548275aaffea2d951cc1d262a5d89209ab95c`. The
-[wxclock music runbook](docs/wxclock-music.md) documents the separate
-manual command, exact-preview approval, staged checksums, guarded
-publication, service coordination and recovery. A systemd condition
-validates local inventory before RC1 starts. The application has no
-new code or NAS dependency. Steve retains its independent utility,
-configuration, service and SSD. Database migration and backup
-implementation remain separate assignments.
+`c08548275aaffea2d951cc1d262a5d89209ab95c`.
+M04 introduced a separate publisher and startup inventory condition.
+DBX-02 supersedes that design. DBX-04 completed the
+[wxclock transition](docs/wxclock-music.md#transition-wxclock).
 
 The initial publication on December 21, 2026 matched all 5,183 M02
 recordings, 596 directories and 45,974,022,371 audio bytes. All 80
