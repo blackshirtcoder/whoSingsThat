@@ -1,4 +1,4 @@
-import { compareExact as compare, compareNames, naturalTextOrder as naturalSongOrder } from "./presentation-order.js?v=49";
+import { compareExact as compare, compareNames, naturalTextOrder as naturalSongOrder } from "./presentation-order.js?v=52";
 // A quoted phrase accepts only escaped quotes and escaped backslashes.
 function readPhrase(expression, start) {
   let value = "";
@@ -176,10 +176,30 @@ export function songMembershipFilter(category, draft, resolution) {
   };
 }
 
-export function matchingSongs(tracks, searchText, { artist, title, directory, membership }) {
-  return tracks.filter(({ track_id, relative_path }) => {
+export function metadataFilter({ year, from, to, language, country }) {
+  if (year === "range" && (!/^[1-9]\d{3}$/.test(from) || !/^[1-9]\d{3}$/.test(to) || from > to)) {
+    return null;
+  }
+  return (track) => {
+    const release = track.release_year;
+    if (year === "missing" && release != null) return false;
+    if (year === "range" && (release == null || release < Number(from) || release > Number(to))) return false;
+    if (year && year !== "range" && year !== "missing" && release !== Number(year)) return false;
+    if (country && (country === "missing" ? track.artist_country != null : track.artist_country !== country)) return false;
+    if (!language) return true;
+    if (language === "missing") return track.sung_language == null;
+    const languages = track.sung_language?.split(",") ?? [];
+    if (language === "multi") return languages.length > 1 || languages.includes("mul");
+    return languages.includes(language);
+  };
+}
+
+export function matchingSongs(tracks, searchText, { artist, title, directory, membership, metadata }) {
+  return tracks.filter((track) => {
+    const { track_id, relative_path } = track;
     const text = searchText.get(track_id);
-    return artist(text?.artist ?? "") && title(text?.title ?? "") && directory(relative_path) && membership(track_id);
+    return artist(text?.artist ?? "") && title(text?.title ?? "") && directory(relative_path)
+      && membership(track_id) && (!metadata || metadata(track));
   });
 }
 

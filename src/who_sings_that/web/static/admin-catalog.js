@@ -1,9 +1,10 @@
-import { showMessage } from "./admin-messages.js?v=49";
-import { bindPreviewAction } from "./admin-preview.js?v=49";
-import { matchesResolvedStatus, resolvedSongStatus } from "./admin-resolved.js?v=49";
-import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=49";
-import { installSongTable, songLength, trackCells } from "./admin-song-table.js?v=49";
-import { byId, cell, compositionRequest, requireResponse, showAdminModal, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=49";
+import { installMetadataEditor, metadataFields, metadataNames, paintMetadata, readCodes } from "./admin-metadata.js?v=52";
+import { showMessage } from "./admin-messages.js?v=52";
+import { bindPreviewAction } from "./admin-preview.js?v=52";
+import { matchesResolvedStatus, resolvedSongStatus } from "./admin-resolved.js?v=52";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=52";
+import { installSongTable, songLength, trackCells } from "./admin-song-table.js?v=52";
+import { byId, cell, compositionRequest, requireResponse, showAdminModal, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=52";
 
 const number = new Intl.NumberFormat();
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -104,12 +105,17 @@ export function installDetails() {
         && Array.isArray(playlists) && playlists.every((playlist) => validPlaylist(playlist)
           && typeof playlist.is_direct === "boolean" && typeof playlist.is_inherited === "boolean"
           && (playlist.is_direct || playlist.is_inherited)));
+      const names = metadataNames(track, await readCodes());
+      if (sequence !== request || !dialog.open) return;
       const recording = byId("recording-information");
       const health = byId("catalog-health");
       recording.replaceChildren();
       health.replaceChildren();
       for (const [label, value] of [
         ["Artist", track.artist || "—"], ["Title", track.title || "—"],
+        ["Release Year", String(track.release_year ?? "—")],
+        ["Sung Language", track.sung_language ? `${names.language_name} (${track.sung_language})` : "—"],
+        ["Artist Country", track.artist_country ? `${names.country_name} (${track.artist_country})` : "—"],
         ["Length", songLength(track.duration_seconds)], ["File Size", fileSize(track)],
         ["Relative Path", copyable(track.relative_path, "relative path", notice)],
         ["Date Added", dateAdded(track)],
@@ -146,6 +152,9 @@ export function installCatalog(mutations, openDetails) {
   const scroller = byId("catalog-songs");
   const deleteSongs = byId("catalog-delete-songs");
   const replaceSong = byId("catalog-replace-song");
+  const collection = byId("catalog-collection");
+  const missing = byId("catalog-missing");
+  const files = byId("catalog-files");
   let records = new Map();
   let directCounts = {};
   let stale = true;
@@ -169,15 +178,29 @@ export function installCatalog(mutations, openDetails) {
     cell(row, fileSize(track), { numeric: true });
     cell(row, track.relative_path);
     cell(row, dateAdded(track));
-    const status = cell(row, track.status.label);
+    for (const key of metadataFields) paintMetadata(cell(row, ""), track, key);
+    const status = cell(row, track.status.label === "Available in catalog" ? "Available" : track.status.label);
     status.className = "resolved-catalog-status";
     status.dataset.severity = track.status.hasMediaProblem ? "error"
       : track.status.rank === 0 ? "success" : "warning";
   }, updateActions, openSelected, {
-    statusMatches: (track, category) => category === "metadata" ? track.status.needsReview
-      : matchesResolvedStatus(track, category),
+    filters: [collection, missing],
+    statusMatches: (track, category) => {
+      if (collection.value && !track.relative_path.startsWith(collection.value + "/")) return false;
+      if (missing.value === "any" ? metadataFields.every((key) => track[key] != null)
+        : missing.value && track[missing.value] != null) return false;
+      return category === "metadata" ? track.status.needsReview : matchesResolvedStatus(track, category);
+    },
     canPreview: (track) => track.status.available,
   });
+
+  files.addEventListener("click", () => {
+    const active = content.classList.toggle("file-view");
+    files.setAttribute("aria-pressed", String(active));
+    files.textContent = active ? "Metadata columns" : "File columns";
+  });
+  installMetadataEditor(scroller, table, (id) => records.get(id),
+    () => !loading && !stale && mutations.allowed);
 
   async function refresh() {
     const sequence = ++request;
@@ -185,7 +208,9 @@ export function installCatalog(mutations, openDetails) {
     updateActions();
     showMessage(notice, content.hidden ? "Loading catalog songs…" : "Refreshing catalog songs…");
     try {
-      const { tracks, direct_playlist_counts = {} } = await compositionRequest("/catalog");
+      const [{ tracks, direct_playlist_counts = {} }, codes] = await Promise.all([
+        compositionRequest("/catalog"), readCodes(),
+      ]);
       if (sequence !== request) return;
       requireResponse(Array.isArray(tracks) && tracks.every(validCatalogTrack));
       directCounts = direct_playlist_counts;
@@ -194,9 +219,14 @@ export function installCatalog(mutations, openDetails) {
         // The server returns UTC timestamps. Its serializer omits a zero
         // fraction, so pad that case before comparing the stored timestamps.
         const date_added_order = track.created_at.replace(/(?<=:\d{2})Z$/, ".000000Z");
-        return [track.track_id, { ...track, status, status_order: status.rank, date_added_order }];
+        return [track.track_id, { ...track, ...metadataNames(track, codes), status, status_order: status.rank, date_added_order }];
       }));
-      table.replaceCatalog(records, prepareSongSearch(records.values()), songDirectories(records.values()));
+      const directories = songDirectories(records.values());
+      const previous = collection.value;
+      const collections = directories.filter((path) => path !== "." && !path.includes("/"));
+      collection.replaceChildren(new Option("All collections", ""), ...collections.map((path) => new Option(path, path)));
+      if (collections.includes(previous)) collection.value = previous;
+      table.replaceCatalog(records, prepareSongSearch(records.values()), directories);
       content.hidden = false;
       if (resetViewport && !workspace.hidden) {
         scroller.scrollTo(0, 0);

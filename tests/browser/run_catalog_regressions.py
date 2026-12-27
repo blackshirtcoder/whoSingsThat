@@ -168,7 +168,7 @@ def check_catalog_actions(page: Page) -> None:
 
 def check_catalog_layout(page: Page) -> None:
     table = locator(page, "catalog-songs")
-    headers = table.locator("thead th")
+    headers = table.locator("thead th:visible")
 
     def widths():
         return headers.evaluate_all(
@@ -275,6 +275,48 @@ def test_catalog(page: Page, url: str, database: Path, ids):
     assert len(catalog_requests) == 1
     table = locator(page, "catalog-songs")
     rows = table.locator("tbody tr")
+    expect(table.get_by_role("columnheader")).to_have_text(
+        ["Artist", "Title", "Length", "Year", "Language", "Country", "Status"]
+    )
+    collection = locator(page, "catalog-collection")
+    missing = locator(page, "catalog-missing")
+    collection.select_option("Rock")
+    missing.select_option("any")
+    count(page, "2", 0)
+    editor = table.locator("input")
+    rows.first.locator('[data-field="release_year"]').click()
+    editor.fill("203")
+    editor.press("Enter")
+    expect(editor).to_have_attribute("aria-invalid", "true")
+    editor.fill("1981")
+    editor.press("Tab")
+    expect(locator(page, "catalog-save")).to_contain_text("Saved")
+    expect(editor).to_have_accessible_name("Sung language for Alpha – Anthem")
+    editor.fill("English, German")
+    editor.press("Tab")
+    expect(editor).to_have_accessible_name("Artist country for Alpha – Anthem")
+    editor.fill("Ireland")
+    editor.press("Enter")
+    count(page, "1", 0)
+    expect(editor).to_have_accessible_name("Artist country for Alpha – Ballad")
+    editor.press("Escape")
+    for field in ("release_year", "sung_language", "artist_country"):
+        missing.select_option(field)
+        count(page, "1", 0)
+    missing.select_option("")
+    expect(rows.first).to_contain_text("English, German")
+    expect(rows.first).to_contain_text("Ireland")
+    rows.first.press("F2")
+    editor.fill("")
+    editor.press("Enter")
+    expect(editor).to_have_accessible_name("Release year for Alpha – Ballad")
+    editor.press("Escape")
+    with connect(database) as connection:
+        assert connection.execute(
+            "SELECT release_year, sung_language, artist_country FROM tracks WHERE title='Anthem'"
+        ).fetchone() == (None, "eng,deu", "IE")
+    locator(page, "clear-catalog-filters").click()
+    locator(page, "catalog-files").click()
     expect(table.get_by_role("columnheader")).to_have_text(
         [
             "Artist",
@@ -495,7 +537,7 @@ def running(operation_id, phase="discovery", *, inspection=False, pending=False)
         "operation_id": operation_id,
         "state": "running",
         "active": True,
-        "cancellation_available": phase != "database_update" and not pending,
+        "cancellation_available": phase not in ("database_update", "metadata") and not pending,
         "cancellation_pending": pending,
         "progress": {
             "phase": phase,
@@ -504,7 +546,8 @@ def running(operation_id, phase="discovery", *, inspection=False, pending=False)
             "discovery_stage": "inspection" if inspection else "enumeration",
             "examined": 12,
             "inspection_total": 20,
-            "fraction": 0.6 if inspection else None,
+            "fraction": 0.6 if inspection or phase == "metadata" else None,
+            "metadata": {"processed": 6, "total": 10, "updated": 4, "failed": 0},
             "healthy": 10,
             "unhealthy": 2,
         },
@@ -521,6 +564,7 @@ def outcome(operation_id, state):
         else None,
         "result": {
             "elapsed_seconds": 1.25,
+            "metadata": {"processed": 10, "total": 10, "updated": 8, "incomplete": 3},
             "summary": {
                 "physical_recordings_examined": 20,
                 "unchanged": 12,
@@ -641,6 +685,10 @@ def test_maintenance_snapshots(page: Page, url: str):
     expect(action).to_have_text("Reconciliation Progress")
     action.click()
     expect(phase).to_have_text("Updating database…")
+    snapshot = running(FIRST, "metadata")
+    expect(phase).to_have_text("Looking up Rock and Country metadata…")
+    expect(locator(page, "maintenance-counts")).to_contain_text("6 of 10")
+    expect(cancel).to_be_disabled()
     progress.get_by_role("button", name="Close").click()
     locator(page, "catalog-title").fill("Anthem")
     locator(page, "catalog-songs").get_by_role("rowheader", name="Anthem").click()
@@ -660,10 +708,13 @@ def test_maintenance_snapshots(page: Page, url: str):
             "Relocated songs",
             "New songs",
             "Total catalog songs",
+            "Metadata checked",
+            "Recordings with metadata added",
+            "Still missing metadata",
         ]
     )
     expect(locator(page, "maintenance-summary").locator("dd")).to_have_text(
-        ["1.25 seconds", "20", "12", "0", "1", "7", "20"]
+        ["1.25 seconds", "20", "12", "0", "1", "7", "20", "10 of 10", "8", "3"]
     )
     expect(
         locator(page, "maintenance-problems").locator(".catalog-problem-total")
@@ -779,6 +830,8 @@ def test_real_reconciliation(page: Page, url: str):
     snapshot = page.request.get(f"{url.rstrip('/')}{MAINTENANCE}").json()
     assert snapshot["operation_id"] == accepted.value.json()["operation_id"]
     assert snapshot["result"]["summary"]["physical_recordings_examined"] == 2
+    if snapshot["result"]["metadata"]["interrupted"]:
+        expect(locator(page, "maintenance-summary")).to_contain_text("Stopped early")
     result.get_by_role("button", name="Close").click()
     expect(
         locator(page, "catalog-songs").get_by_role(

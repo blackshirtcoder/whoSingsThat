@@ -1,9 +1,9 @@
-import { compareOptionalText } from "./presentation-order.js?v=49";
-import { adminRequest } from "./admin-api.js?v=49";
-import { fact } from "./admin-catalog.js?v=49";
-import { showMessage } from "./admin-messages.js?v=49";
-import { compileSongExpression, naturalSongOrder, normalizeSongSearchText } from "./admin-song-query.js?v=49";
-import { bindRowSelection, byId, cell, requireResponse, showAdminModal, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=49";
+import { compareOptionalText } from "./presentation-order.js?v=52";
+import { adminRequest } from "./admin-api.js?v=52";
+import { fact } from "./admin-catalog.js?v=52";
+import { showMessage } from "./admin-messages.js?v=52";
+import { compileSongExpression, naturalSongOrder, normalizeSongSearchText } from "./admin-song-query.js?v=52";
+import { bindRowSelection, byId, cell, requireResponse, showAdminModal, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=52";
 
 const historyPath = "/game-history";
 const number = new Intl.NumberFormat();

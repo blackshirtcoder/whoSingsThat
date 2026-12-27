@@ -76,3 +76,14 @@ test("only the server's inspection fraction is rendered as determinate progress"
     assert.deepEqual(reconciliationProgress(snapshot), { message, fraction: null, rows: [] });
   }
 });
+
+test("post-commit metadata progress reports incomplete recordings checked", () => {
+  const progress = {
+    phase: "metadata", fraction: 0.5,
+    metadata: { processed: 10, total: 20, updated: 7, failed: 1 },
+  };
+  assert.deepEqual(reconciliationProgress({ progress }), {
+    message: "Looking up Rock and Country metadata…", fraction: 0.5,
+    rows: [["Checked", "10 of 20"], ["Recordings updated", "7"], ["Lookup failures", "1"]],
+  });
+});

@@ -1,10 +1,10 @@
-import { showMessage } from "./admin-messages.js?v=49";
-import { bindPreviewAction } from "./admin-preview.js?v=49";
+import { showMessage } from "./admin-messages.js?v=52";
+import { bindPreviewAction } from "./admin-preview.js?v=52";
 import {
   compileSongExpression, matchingSongs, songDirectoryFilter, songInheritance, songMembershipFilter,
   SongSelection, sortSongs,
-} from "./admin-song-query.js?v=49";
-import { bindMultiSelection, bindRowSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=49";
+} from "./admin-song-query.js?v=52";
+import { bindMultiSelection, bindRowSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=52";
 
 const unrestricted = compileSongExpression("");
 const format = new Intl.NumberFormat();
@@ -31,11 +31,12 @@ export function songLength(seconds) {
 
 const catalogColumns = [
   ...songColumns, ["file_size_bytes", "File Size"], ["relative_path", "Relative Path"],
-  ["date_added_order", "Date Added"], ["status_order", "Status"],
+  ["date_added_order", "Date Added"], ["release_year", "Year", true],
+  ["language_name", "Language"], ["country_name", "Country"], ["status_order", "Status"],
 ];
 
 export function installSongTable(panel, renderCells, updateActions, openRow, {
-  statusMatches, canPreview = () => true, singleSelection = false,
+  filters = [], metadata, statusMatches, canPreview = () => true, singleSelection = false,
 } = {}) {
   const isReplacement = panel === "replacement";
   const isCatalog = panel === "catalog";
@@ -153,9 +154,10 @@ export function installSongTable(panel, renderCells, updateActions, openRow, {
       ? { status: "ready", matches: (id) => statusMatches(catalog.get(id), category.value) }
       : songMembershipFilter(category?.value ?? "all", draft, resolution);
     const [artist, title] = fields.map(({ matches }) => matches);
-    resultStatus = !artist || !title ? "invalid" : member.status;
+    resultStatus = !artist || !title || metadata?.invalid ? "invalid" : member.status;
     const ids = resultStatus === "ready" ? matchingSongs(ordered, searchText, {
       artist, title, directory: songDirectoryFilter(directory?.value ?? ""), membership: member.matches,
+      metadata: metadata?.matches,
     }).map((track) => track.track_id) : [];
     if (reset || ids.length !== selection.ids.length || ids.some((id, index) => id !== selection.ids[index])) {
       const previous = focusedRow;
@@ -196,7 +198,7 @@ export function installSongTable(panel, renderCells, updateActions, openRow, {
     }
     empty.hidden = Boolean(ids.length);
     const message = {
-      invalid: "Correct the search expression to see matching songs.",
+      invalid: metadata?.invalid ? "Correct the year range to see matching songs." : "Correct the search expression to see matching songs.",
       pending: "Calculating membership for this filter…",
       unavailable: "Membership is unavailable. Retry the draft count in Destination.",
       ready: records.length ? "No matching songs." : {
@@ -231,6 +233,8 @@ export function installSongTable(panel, renderCells, updateActions, openRow, {
     }
     if (directory) directory.value = "";
     if (category) category.value = "all";
+    for (const filter of filters) filter.value = "";
+    metadata?.clear();
     if (feedback) showMessage(feedback);
   }
 
@@ -241,7 +245,7 @@ export function installSongTable(panel, renderCells, updateActions, openRow, {
       render();
     });
   }
-  for (const control of [directory, category].filter(Boolean)) {
+  for (const control of [directory, category, ...filters].filter(Boolean)) {
     control.addEventListener("change", () => {
       if (feedback) showMessage(feedback);
       render();
@@ -333,6 +337,14 @@ export function installSongTable(panel, renderCells, updateActions, openRow, {
     },
     setDirectTracks,
     render,
+    refreshOrder() {
+      sortRecords();
+      render();
+    },
+    focusTrack(id) {
+      if (rows.has(id)) focusRow(rows.get(id));
+      else focusSort();
+    },
     get matching() { return selection.ids; },
     get selected() { return selection.selected; },
     contains(id) { return selection.contains(id); },

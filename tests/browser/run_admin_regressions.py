@@ -1121,6 +1121,16 @@ def check_source_songs(page: Page, url: str, database: Path) -> None:
                 (plain, "Cafe/Artists/plain.mp3", "Arzte", "Arzte Theme", 180, "complete", "[]"),
             ],
         )
+        connection.executemany(
+            "UPDATE tracks SET release_year=?, sung_language=?, artist_country=? WHERE track_id=?",
+            [
+                (1980, "deu,eng", "DE", first),
+                (1989, "eng", "GB", second),
+                (1989, "deu", "DE", third),
+                (1990, "und", None, fourth),
+                (None, "zxx", "DE", accented),
+            ],
+        )
     left = create_state(page, url, "Source child left", direct_track_ids=[second, third]).rsplit("/", 1)[1]
     right = create_state(page, url, "Source child right", direct_track_ids=[second]).rsplit("/", 1)[1]
     path = create_state(
@@ -1168,6 +1178,55 @@ def check_source_songs(page: Page, url: str, database: Path) -> None:
         return source.locator(f'tbody tr[data-member-id="{track_id}"]')
 
     result_count(catalog_count)
+    year = page.locator("#source-year")
+    language = page.locator("#source-language")
+    country = page.locator("#source-country")
+    bounds = page.locator("#source-year-range")
+    for field in (year, language, country):
+        expect(field).to_be_visible()
+    assert len({field.bounding_box()["y"] for field in (year, language, country)}) == 1
+    expect(bounds).to_be_hidden()
+    title.fill("Light")
+    year.select_option("range")
+    page.locator("#source-year-from").fill("1989")
+    page.locator("#source-year-to").fill("1980")
+    result_count("—")
+    expect(add_all).to_be_disabled()
+    page.locator("#source-year-from").fill("1980")
+    page.locator("#source-year-to").fill("1989")
+    assert row_ids() == [first, third, second]
+    language.select_option(label="German")
+    country.select_option(label="Germany")
+    assert row_ids() == [first, third]
+    membership.select_option("both")
+    directory.select_option("Rock")
+    assert row_ids() == [third]
+    expect(bounds).to_be_visible()
+    clear.click()
+    result_count(catalog_count)
+    expect(bounds).to_be_hidden()
+    for field in (title, directory, year, language, country,
+                  page.locator("#source-year-from"), page.locator("#source-year-to")):
+        expect(field).to_have_value("")
+    expect(membership).to_have_value("all")
+    year.select_option("1980")
+    language.select_option(label="Multilingual")
+    assert row_ids() == [first]
+    language.select_option(label="English")
+    assert row_ids() == [first]
+    year.select_option("missing")
+    language.select_option(label="Instrumental")
+    assert row_ids() == [accented]
+    year.select_option("")
+    language.select_option(label="Unknown")
+    country.select_option("missing")
+    assert row_ids() == [fourth]
+    language.select_option("missing")
+    assert plain in row_ids() and fourth not in row_ids()
+    clear.click()
+    result_count(catalog_count)
+    history_counts(page, 0, 0)
+    assert not writes and read_state(page, path) == saved
     reference = page.get_by_role("region", name="Search reference")
     expect(reference).to_be_hidden()
     summary = page.locator("#source-search-help summary")

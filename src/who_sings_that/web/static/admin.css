@@ -618,12 +618,34 @@ body:has(#catalog-workspace:not([hidden])) > main,
 #catalog-songs { min-height: 6rem; max-height: min(60dvh, 28rem); }
 #catalog-songs table { min-width: 57rem; }
 #catalog-songs tbody { user-select: none; }
-/* Keep compact columns at their content width and let Artist, Title, and
-   Relative Path share the remaining space under automatic table layout. */
-#catalog-songs thead th:is(:nth-child(3), :nth-child(4), :nth-child(6), :nth-child(7)) { width: 1%; }
-#catalog-songs tbody td:is(:nth-child(3), :nth-child(4), :nth-child(6)) { white-space: nowrap; }
-#catalog-songs thead th:nth-child(4) { text-align: right; }
-#catalog-songs thead th:nth-child(7) { min-width: 13rem; }
+#catalog-content:not(.file-view) #catalog-songs tr > :is(:nth-child(4), :nth-child(5), :nth-child(6)),
+.file-view #catalog-songs tr > :is(:nth-child(7), :nth-child(8), :nth-child(9)),
+.file-view #catalog-edit-bar { display: none; }
+#catalog-files { min-height: 1.85rem; padding: .15rem .45rem; }
+#catalog-edit-bar {
+  display: flex; flex-wrap: wrap; gap: .3rem 1rem; justify-content: space-between;
+  padding: .15rem 0 .45rem; color: var(--muted); font-size: .87rem;
+}
+#catalog-edit-bar kbd { font: inherit; font-weight: 650; }
+#catalog-save { color: #166345; font-weight: 600; }
+#catalog-save.invalid { color: #a12030; }
+#catalog-content:not(.file-view) table { table-layout: fixed; min-width: 66rem; }
+#catalog-songs thead th:nth-child(3) { width: 6.3rem; }
+#catalog-songs thead th:nth-child(7) { width: 5.8rem; }
+#catalog-songs thead th:is(:nth-child(8), :nth-child(9)) { width: 12rem; }
+#catalog-songs thead th:nth-child(10) { width: 8rem; }
+#catalog-songs tr > :nth-child(7) { text-align: right; font-variant-numeric: tabular-nums; }
+#catalog-songs tbody tr { scroll-margin-top: 2.5rem; }
+#catalog-songs [data-field] { cursor: text; color: #164e72; background: #357fc509; }
+#catalog-songs [data-field].missing { color: #65778b; }
+#catalog-songs [data-field]:hover { box-shadow: inset 0 0 0 1px #739ac2; background: #e1eefb; }
+#catalog-songs [data-field]:has(input) { padding: 0; }
+#catalog-songs [data-field] input { width: 100%; height: 2rem; padding: 0 .45rem; user-select: text; }
+#catalog-songs [aria-invalid] { outline: 2px solid #a12030; }
+.file-view #catalog-songs thead th:is(:nth-child(4), :nth-child(6)) { width: 1%; }
+.file-view #catalog-songs tbody td:is(:nth-child(4), :nth-child(6)) { white-space: nowrap; }
+.file-view #catalog-songs thead th:nth-child(4) { text-align: right; }
+.file-view #catalog-songs thead th:nth-child(10) { width: 13rem; }
 #catalog-content > .song-filter-toolbar:has(#catalog-search-help[open]) { flex: 0 1 auto; }
 #catalog-content:has(#catalog-search-help[open]) #catalog-songs { min-height: 0; }
 #catalog-search-help .search-help-content { overscroll-behavior: contain; }
@@ -632,7 +654,10 @@ body:has(#catalog-workspace:not([hidden])) > main,
   #catalog-songs { max-height: none; }
 }
 @media (min-width: 850px) {
-  #catalog-content .song-filters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #catalog-content .song-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (min-width: 1050px) {
+  #catalog-content .song-filters { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
 
 .catalog-dialog[open] { display: flex; flex-direction: column; }
@@ -970,3 +995,23 @@ body:has(#game-history-workspace:not([hidden])) > main,
 .history-facts-dialog .catalog-facts { grid-template-columns: minmax(8rem, 45%) minmax(0, 1fr); }
 #game-history-dialog table :is(th, td) { padding-block: .35rem; }
 #game-history-dialog table .number { width: 1%; white-space: nowrap; }
+
+#source-metadata-fields {
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+#source-year-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem;
+  grid-column: 1 / -1;
+  font-size: .9rem;
+}
+#source-year-range input { width: 5rem; }
+#source-year-note { color: var(--muted); }
+#source-year-range:has([aria-invalid="true"]) #source-year-note { color: #952632; }
+@media (min-width: 701px) and (min-height: 580px) {
+  #source-songs-view { overflow-y: auto; }
+  #source-songs-view:not(:has(#source-search-help[open])) #source-songs { min-height: 8rem; }
+}

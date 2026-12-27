@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Who Sings That? — Administration</title>
     <link rel="icon" href="/favicon.ico">
-    <link rel="stylesheet" href="/static/admin.css?v=49">
-    <script type="module" src="/static/admin.js?v=49"></script>
+    <link rel="stylesheet" href="/static/admin.css?v=52">
+    <script type="module" src="/static/admin.js?v=52"></script>
   </head>
   <body>
     <header class="admin-header">
@@ -134,6 +134,31 @@
                       <option value="absent">Not included</option>
                     </select>
                   </div>
+                  <div id="source-metadata-fields" class="song-filters">
+                    <div>
+                      <label for="source-year">Release year</label>
+                      <select id="source-year">
+                        <option value="">Any year</option>
+                        <option value="range">Year range…</option>
+                        <option value="missing">Missing year</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label for="source-language">Sung language</label>
+                      <select id="source-language"></select>
+                    </div>
+                    <div>
+                      <label for="source-country">Artist country</label>
+                      <select id="source-country"></select>
+                    </div>
+                    <div id="source-year-range" hidden>
+                      <label for="source-year-from">From</label>
+                      <input id="source-year-from" inputmode="numeric" placeholder="1980" aria-describedby="source-year-note">
+                      <label for="source-year-to">Through</label>
+                      <input id="source-year-to" inputmode="numeric" placeholder="1989" aria-describedby="source-year-note">
+                      <span id="source-year-note" role="status"></span>
+                    </div>
+                  </div>
                   <div id="source-filter-errors" class="admin-message filter-errors" data-severity="error" role="status" hidden>
                     <strong>ERROR:</strong>
                     <div>
@@ -162,6 +187,11 @@
                       </dl>
                       <p>If inherited membership is still being calculated, the affected results return when the
                         calculation finishes.</p>
+
+                      <p>Filter Source songs by release year, sung language and artist country.
+                        A year range includes both ends. A multilingual recording matches each of its languages.
+                        Unknown is an explicit language value. Missing means no value was entered.
+                        Clear Filters resets all Source song filters.</p>
 
                       <h5>Combined filters</h5>
                       <p>A song must satisfy all active filters to appear in the Source song list. Entering
@@ -326,6 +356,20 @@
               <input id="catalog-title" type="search" aria-describedby="catalog-title-error" autocomplete="off">
             </div>
             <div>
+              <label for="catalog-collection">Collection</label>
+              <select id="catalog-collection"><option value="">All collections</option></select>
+            </div>
+            <div>
+              <label for="catalog-missing">Missing metadata</label>
+              <select id="catalog-missing">
+                <option value="">All recordings</option>
+                <option value="any">Any missing field</option>
+                <option value="release_year">Missing year</option>
+                <option value="sung_language">Missing language</option>
+                <option value="artist_country">Missing country</option>
+              </select>
+            </div>
+            <div>
               <label for="catalog-directory">Directory</label>
               <select id="catalog-directory"></select>
             </div>
@@ -348,6 +392,7 @@
           </div>
           <div class="song-filter-toolbar">
             <p id="catalog-counts" class="song-counts muted" role="status"></p>
+            <button id="catalog-files" aria-pressed="false" type="button">File columns</button>
             <button id="clear-catalog-filters" class="clear-song-filters" type="button">Clear Filters</button>
             <details id="catalog-search-help" class="song-search-help">
               <summary>Search help</summary>
@@ -357,6 +402,11 @@
                 <p>Status reflects stored catalog information. Available means valid media with no recorded
                   media problems. A song can be available and still need metadata review. The Media problems filter
                   includes songs with missing, inaccessible, or invalid files.</p>
+                <h5>Editing metadata</h5>
+                <p>Click a year, language or country, or press F2 on a row. Type a name or code.
+                  Separate languages with commas. Use Instrumental (zxx) or Unknown (und) alone.
+                  Clear a cell to leave it missing. Reconcile Catalog can refill gaps in Rock and Country.
+                  Artist and title come from your files. Missing optional fields do not change Status.</p>
                 <h5>Combined filters</h5>
                 <p>A song must satisfy all active filters. For example, choose <strong>Rock</strong> in Directory
                   and <strong>Media problems</strong> in Status to find songs with media problems in Rock
@@ -364,6 +414,11 @@
               </div>
             </details>
           </div>
+          <div id="catalog-edit-bar">
+            <span>Click a value or press <kbd>F2</kbd> to edit · <kbd>Enter</kbd> next row · <kbd>Tab</kbd> next field · <kbd>Esc</kbd> cancel</span>
+            <span id="catalog-save" role="status"></span>
+          </div>
+          <datalist id="metadata-choices"></datalist>
           <div id="catalog-songs" class="table-scroll member-scroll"></div>
         </div>
       </section>

@@ -1,14 +1,15 @@
-import { compareNames } from "./presentation-order.js?v=49";
-import { sortPlaylists } from "./admin-playlist-order.js?v=49";
-import { DraftResolution, PlaylistDraft } from "./admin-draft.js?v=49";
-import { installSourcePlaylists, sourceCycleMessage, sourceItemCount } from "./admin-source-playlists.js?v=49";
-import { prepareSongSearch, songDirectories, sortSongs } from "./admin-song-query.js?v=49";
-import { installSongTable, trackCells } from "./admin-song-table.js?v=49";
-import { showMessage } from "./admin-messages.js?v=49";
+import { compareNames } from "./presentation-order.js?v=52";
+import { sortPlaylists } from "./admin-playlist-order.js?v=52";
+import { DraftResolution, PlaylistDraft } from "./admin-draft.js?v=52";
+import { installSourcePlaylists, sourceCycleMessage, sourceItemCount } from "./admin-source-playlists.js?v=52";
+import { prepareSongSearch, songDirectories, sortSongs } from "./admin-song-query.js?v=52";
+import { installMetadataFilters, readCodes } from "./admin-metadata.js?v=52";
+import { installSongTable, trackCells } from "./admin-song-table.js?v=52";
+import { showMessage } from "./admin-messages.js?v=52";
 import {
   bindRowSelection, byId, cell, childId, compositionRequest, playlistPath, readCompositionResolution,
   readPlaylists, requireResponse, showAdminModal, validCatalogTrack, validateEditState,
-} from "./admin-ui.js?v=49";
+} from "./admin-ui.js?v=52";
 
 const format = new Intl.NumberFormat();
 
@@ -183,7 +184,11 @@ export function installPlaylistEditor(onReturn, resolvedViewer) {
   let catalogStale = false;
   let writesAllowed = true;
 
-  const source = installSongTable("source", trackCells, updateActions, (id) => addSongs([id]));
+  const metadata = installMetadataFilters(() => {
+    source.clearFeedback();
+    source.render();
+  });
+  const source = installSongTable("source", trackCells, updateActions, (id) => addSongs([id]), { metadata });
   const sourcePlaylists = installSourcePlaylists(trackCells, updateActions, (id) => {
     if (sourcePlaylists.hasSong(id)) void addPlaylistItems({ tracks: [id], children: [] });
   });
@@ -309,10 +314,11 @@ export function installPlaylistEditor(onReturn, resolvedViewer) {
     retry.hidden = true;
     showMessage(status, "Loading playlist editor…");
     try {
-      const [saved, catalog, playlists] = await Promise.all([
+      const [saved, catalog, playlists, codes] = await Promise.all([
         workflow.id ? compositionRequest(playlistPath(workflow.id)).then((state) => validateEditState(state, workflow.id)) : null,
         readCatalog(),
         readPlaylists(),
+        readCodes(),
       ]);
       if (current !== workflow) return;
       const draft = new PlaylistDraft(saved);
@@ -333,6 +339,7 @@ export function installPlaylistEditor(onReturn, resolvedViewer) {
       const searchText = prepareSongSearch(catalog.values());
       const directories = songDirectories(catalog.values());
       const { direct_track_ids: tracks, direct_child_playlist_ids: childIds } = draft.members();
+      metadata.open(catalog.values(), codes);
       source.open(catalog, searchText, directories, draft, workflow.resolution);
       songs.open(catalog, searchText, directories, draft, workflow.resolution, tracks);
       renderChildren(childIds, playlists, true);

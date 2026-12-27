@@ -1,8 +1,8 @@
-import { adminRequest } from "./admin-api.js?v=49";
-import { showMessage } from "./admin-messages.js?v=49";
-import { renderProblemDetails } from "./admin-problem-details.js?v=49";
-import { naturalSongOrder } from "./admin-song-query.js?v=49";
-import { bindRowSelection, byId, cell, requireResponse, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=49";
+import { adminRequest } from "./admin-api.js?v=52";
+import { showMessage } from "./admin-messages.js?v=52";
+import { renderProblemDetails } from "./admin-problem-details.js?v=52";
+import { naturalSongOrder } from "./admin-song-query.js?v=52";
+import { bindRowSelection, byId, cell, requireResponse, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=52";
 
 const labels = new Map([
   ["missing_recording", "Missing file"],

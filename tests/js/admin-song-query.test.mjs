@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { PlaylistDraft } from "../../src/who_sings_that/web/static/admin-draft.js";
 import {
-  compileSongExpression, matchingSongs, normalizeSongSearchText, prepareSongSearch, songDirectories,
+  compileSongExpression, matchingSongs, metadataFilter, normalizeSongSearchText, prepareSongSearch, songDirectories,
   songDirectoryFilter, songInheritance, songMembershipFilter, SongSelection, sortSongs,
 } from "../../src/who_sings_that/web/static/admin-song-query.js";
 
@@ -275,4 +275,38 @@ test("directory selectors keep the root and each exact hierarchy together in nat
     ".", "CAFE 2", "CAFE 2/A", "Cafe\u0301 02", "Cafe\u0301 02/Z",
     "Café 2", "Café 2/Set 2", "Café 2/Set 10", "Café 10", "Café 10/A",
   ]);
+});
+
+const recordings = [
+  { track_id: 1, release_year: 1980, sung_language: "deu,eng", artist_country: "AT" },
+  { track_id: 2, release_year: 1989, sung_language: "eng", artist_country: "GB" },
+  { track_id: 3, release_year: 1990, sung_language: "zxx", artist_country: "AT" },
+  { track_id: 4, release_year: null, sung_language: "und", artist_country: null },
+  { track_id: 5, release_year: null, sung_language: null, artist_country: null },
+  { track_id: 6, release_year: 1985, sung_language: "mul", artist_country: "DE" },
+];
+const filtered = (criteria) => recordings.filter(metadataFilter(criteria)).map(({ track_id }) => track_id);
+
+test("exact years and inclusive year ranges exclude missing dates and reject invalid bounds", () => {
+  assert.deepEqual(filtered({}), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(filtered({ year: "1980" }), [1]);
+  assert.deepEqual(filtered({ year: "missing" }), [4, 5]);
+  assert.deepEqual(filtered({ year: "range", from: "1980", to: "1989" }), [1, 2, 6]);
+  assert.deepEqual(filtered({ year: "range", from: "1989", to: "1989" }), [2]);
+  for (const [from, to] of [["", "1980"], ["1980", ""], ["1989", "1980"], ["19xx", "2020"], ["1e03", "1990"]]) {
+    assert.equal(metadataFilter({ year: "range", from, to }), null);
+  }
+});
+
+test("language codes are whole tokens, including secondary languages and special values", () => {
+  assert.deepEqual(filtered({ language: "deu" }), [1]);
+  assert.deepEqual(filtered({ language: "eng" }), [1, 2]);
+  assert.deepEqual(filtered({ language: "en" }), []);
+  assert.deepEqual(filtered({ language: "multi" }), [1, 6]);
+  assert.deepEqual(filtered({ language: "zxx" }), [3]);
+  assert.deepEqual(filtered({ language: "und" }), [4]);
+  assert.deepEqual(filtered({ language: "missing" }), [5]);
+  assert.deepEqual(filtered({ country: "missing" }), [4, 5]);
+  assert.deepEqual(filtered({ country: "AT" }), [1, 3]);
+  assert.deepEqual(filtered({ language: "eng", country: "AT", year: "range", from: "1980", to: "1989" }), [1]);
 });

@@ -1,6 +1,6 @@
-import { showMessage } from "./admin-messages.js?v=49";
-import { previewReady, validPreviewRequest } from "./admin-preview.js?v=49";
-import { byId } from "./admin-ui.js?v=49";
+import { showMessage } from "./admin-messages.js?v=52";
+import { previewReady, validPreviewRequest } from "./admin-preview.js?v=52";
+import { byId } from "./admin-ui.js?v=52";
 
 const volumeKey = "wst-admin-preview-volume";
 const origin = window.location.origin;
