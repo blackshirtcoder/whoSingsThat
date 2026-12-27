@@ -200,4 +200,4 @@ Local and NAS restores verified the same 3,125,248-byte payload with
 SHA-256 `c6614ea193f0a564b2ce4158bb790a81d76313ef77cb891e1d1f35b8634f990d`.
 Inventory confirmed 5,660 tracks, zero problems and the production
 baseline. This snapshot preceded the [DBX-09 migration](wst-dbx09.md).
-The first daily snapshot with metadata will follow the normal schedule.
+The [first metadata snapshot](wst-dbx12.md#scheduled-backup-evidence) passed on December 27.

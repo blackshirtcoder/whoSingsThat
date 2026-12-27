@@ -1,7 +1,36 @@
 # Who Sings That? — PROJECT.md
 
+**WST-DBX-13 — [Production acceptance and recovery](docs/wst-dbx12.md#accepted-deployment-backup), December 27, 2026.**
+Charlie formally accepted DBX-12 on wxclock. Deployment
+`20261227T210748599165Z` and its DBX-09 predecessor verified locally
+and on the NAS. Both queues were empty. The schedule was accepted on
+December 26. The December 27 natural cycle verified schema 0002. The
+[first daily check of schema 0003](docs/wst-dbx12.md#december-28-follow-up)
+is due after 09:50 UTC December 28. No repeat physical checks are open.
+The latest tag remains `v1.0.0-rc.2`. The [release strategy](#agreed-v100-release-strategy)
+requires explicit owner and architect approval for final v1.0.0.
+
+**WST-DBX-12 accepted — [Integrated deployment](docs/wst-dbx12.md), December 27, 2026.**
+Wxclock runs `1.0.0rc2+dbx.12`. Startup migrated the live database in place
+to `0003_neither_score`. All 5,660 recordings, manual edits, 13 playlists
+and seven games matched the stopped recovery point. Neither migrated at
+zero and is now −30. Charlie confirmed audible two-player play on Steve
+and his Pixel, unanimous surrender, normal progression and negative scoring.
+
+**WST-DBX-11 accepted — [Gameplay enhancements](docs/wst-dbx11.md), December 27, 2026.**
+Charlie formally accepted the Playback and Scoring layout and Neither help,
+both roles’ surrender controls, shared counts, immediate reveal after both
+gave up, next-round reset and a −30 penalty with negative standings.
+On Steve, 1,454 Python tests, 152 JavaScript cases and eight Firefox
+runners passed.
+
+**WST-DBX-10 accepted — [Administration enhancements](docs/wst-dbx10.md), December 27, 2026.**
+Charlie formally accepted revised playlist naming, bulk metadata editing
+across all four collections and the final Catalog Songs filter layout.
+DBX-10 required no schema change. DBX-12 deployed it with DBX-11.
+
 **WST-DBX-09 accepted — [Integrated acceptance on wxclock](docs/wst-dbx09.md), December 26, 2026.**
-Wxclock is active and enabled on `1.0.0rc2+dbx.9`, schema
+Wxclock was active and enabled on `1.0.0rc2+dbx.9`, schema
 `0002_recording_metadata`. Reconcile Catalog took 53 min 29.7 s,
 including about 50 min 22 s for the installed provider. Of 4,578 Rock
 and Country recordings, 3,901 received all three values, 666 received
@@ -102,7 +131,7 @@ and [recovery runbook](docs/wxclock-recovery.md). The feature freeze continues.
 
 ## Status
 
-**v0.3.0 released on December 16, 2026. The v1.0.0 development roadmap is approved.**
+**Production evaluation continues on wxclock with the accepted DBX-12 build.**
 The current database initialization policy is in roadmap Assignment E.
 
 This document describes the current web game and its architectural invariants.
@@ -122,7 +151,9 @@ administrative song preview.
 | v0.1.0 | Feature-complete core gameplay | Released 2026-12-08 |
 | v0.2.0 | Complete playlist administration | Released and accepted 2026-12-11 |
 | v0.3.0 | Complete remaining administrative functionality | Released and physically accepted 2026-12-16. See Section 67. |
-| v1.0.0 | Production readiness and final acceptance | Roadmap approved. See Section 68. |
+| v1.0.0-rc.1 | First production candidate | Released 2026-12-17 |
+| v1.0.0-rc.2 | Playlist preparation fix | Released 2026-12-21 |
+| v1.0.0 | Production readiness and final acceptance | Awaiting joint release approval. See Section 68. |
 
 The annotated `v0.2.0` tag points to release commit
 `af0856824689d86878bcdc5836221d742dc5d769`. The release completes playlist
@@ -528,7 +559,8 @@ joins after that snapshot may observe the pending/current round but may not buzz
 in it. An existing member who was included in the snapshot remains eligible by
 browser token: disconnect prevents that member from buzzing only while
 disconnected, and the member may buzz again after successfully reconnecting
-through the current authoritative connection while the round remains open. An
+through the current authoritative connection while the round remains open,
+unless that member already gave up. An
 existing member who was not connected at transition C is absent from the
 snapshot and cannot gain eligibility by reconnecting later in the song.
 
@@ -869,7 +901,7 @@ stateDiagram-v2
     AUDIO_PREPARING --> PLAYING: E Prepare Ready
 
     PLAYING --> AWAITING_REVEAL: F Buzz
-    PLAYING --> AWAITING_REVEAL: G Timeout
+    PLAYING --> AWAITING_REVEAL: G Timeout or unanimous surrender
 
     AWAITING_REVEAL --> SCORING: H Reveal after Buzz
     AWAITING_REVEAL --> ROUND_COMPLETE: I Reveal after Timeout
@@ -895,7 +927,7 @@ reference. `docs/statemachine.svg` is the earlier A–L design sketch.
 | D | `AUDIO_PREPARING` | `ROUND_COMPLETE` | No audio target can prepare selected song; SM acknowledges failure |
 | E | `AUDIO_PREPARING` | `PLAYING` | Preparation evaluation finds at least one READY target |
 | F | `PLAYING` | `AWAITING_REVEAL` | First valid buzz wins before timeout |
-| G | `PLAYING` | `AWAITING_REVEAL` | Playback duration expires before valid buzz |
+| G | `PLAYING` | `AWAITING_REVEAL` | Playback expires or every connected eligible player gives up before a valid buzz |
 | H | `AWAITING_REVEAL` | `SCORING` | Reveal requested and round ended by buzz |
 | I | `AWAITING_REVEAL` | `ROUND_COMPLETE` | Reveal requested and round ended by timeout |
 | J | `SCORING` | `ROUND_COMPLETE` | Accept Score requested and provisional scoring choice exists |
@@ -1189,7 +1221,7 @@ Internal work:
 
 - maintain authoritative elapsed time;
 - update optional progress display;
-- accept valid buzz requests;
+- accept a valid buzz or an irreversible surrender from an eligible member;
 - reject ineligible/stale/duplicate buzzes;
 - keep artist/title hidden.
 
@@ -1200,7 +1232,7 @@ Condition:
 - the game and actual-round identities match;
 - state is `PLAYING` and buzzing is enabled;
 - the requesting member is currently connected and belongs to the frozen
-  transition-C buzz-eligible set;
+  transition-C buzz-eligible set and has not surrendered;
 - the trusted server receipt timestamp is within the strict monotonic playback
   interval; and
 - no earlier terminating event has completed.
@@ -1220,14 +1252,16 @@ sufficient inputs without reconstructing timing from wall-clock timestamps.
 
 Target: `AWAITING_REVEAL`.
 
-### Transition G — timeout
+### Transition G — playback expiration
 
 Condition:
 
 - the event identifies the current game and actual round;
 - state remains `PLAYING`; and
-- the authoritative monotonic deadline has been reached without an accepted
-  buzz.
+- the deadline is reached without a valid buzz, or every connected member
+  of the transition-C eligibility snapshot has surrendered. Recheck after
+  a contestant disconnect if playback continues. Playback-client loss and
+  Songmaster recovery retain their normal precedence.
 
 Actions:
 
@@ -1415,7 +1449,7 @@ Each selection replaces the prior provisional choice, recalculates provisional p
 The production browser offers **Artist Only**, **Title Only**, **Both**, and
 **Neither** as a radio group with no initial selection. It sends each choice
 through `select_score` and waits for the authoritative projection before
-enabling **Accept Score**. **Neither** is an explicit zero-point selection.
+enabling **Accept Score**. **Neither** applies the game’s fixed value.
 Contestants see the revealed answer, winner, buzz time, and provisional
 award in a read-only view. Acceptance sends the projected choice together
 with the round UUID through the existing `accept_score` command.
@@ -1459,7 +1493,7 @@ trusted elapsed time. The winner's cumulative score changes by:
 new award - previous award
 ```
 
-Repeated identical correction is idempotent, and `Neither` is a valid zero-point
+Repeated identical correction is idempotent, and `Neither` is a valid fixed-value
 replacement. Correction does not change the round identity, winner, answer,
 timing/settings snapshot, deck pointer, display, or state.
 
@@ -1478,8 +1512,11 @@ Target: `ROUND_COMPLETE`.
 
 ## 34. Scoring Rules
 
-Artist, Title, and Both have independent developer-configured base scores.
-Neither always awards zero. For duration `D`, plateau fraction `P`, trusted
+Neither awards its configured integer once, with no speed adjustment.
+The default is zero. Negative awards, provisional totals, committed totals
+and final scores are allowed. Surrender and timeout never apply Neither.
+
+Artist, Title and Both have independent base scores. For duration `D`, plateau fraction `P`, trusted
 buzz elapsed time `t`, and the game's configured maximum multiplier `M`:
 
 ```text
@@ -1512,18 +1549,19 @@ The software does not judge fuzzy correctness; the Songmaster/humans do.
 
 ### 34.1 Installation scoring configuration
 
-Alembic revision `0007_scoring_configuration` creates the singleton SQLite
-`scoring_configuration` row with `id = 1` and required text columns.
+The production baseline seeds the singleton SQLite `scoring_configuration`
+row with `id = 1`. Revision `0003_neither_score` adds the fixed Neither value.
 
 | Column | Initial value |
 | --- | --- |
 | `artist_base_score` | 20 |
 | `title_base_score` | 20 |
 | `both_base_score` | 60 |
+| `neither_base_score` | 0 |
 | `maximum_score_multiplier` | 3.0 |
 
 The maintainer edits the values using **Playback and Scoring** in
-Administration (Section 65). **Create Game** loads all four values in a
+Administration (Section 65). **Create Game** loads all five values in a
 single database read. The validated, immutable snapshot applies beginning in
 the lobby and throughout the game, including preview, provisional awards,
 score acceptance, correction, and later rounds. The completed archive stores
@@ -1797,9 +1835,17 @@ Phase C1 additionally stops/cancels affected audio activity.
 
 V1 does not persist active-game state across server restart/crash.
 
-## 38. Buzz Mechanics
+## 38. Buzz Mechanics and Surrender
 
-During `PLAYING`, eligible players see a large Buzz control.
+During `PLAYING`, eligible players including the Songmaster see **I Give Up!**
+above the live scoring graph and **Buzz In!** below it. Surrender is immediate,
+irreversible and scoreless. It disables both actions for that player, keeps
+the progress display and audio active, and leaves Songmaster duties intact.
+The shared count includes connected members of the frozen set only. A new
+joiner sees the count but cannot act. Reconnection restores a surrender by
+membership token. Transition E clears surrenders for the next actual round.
+A single eligible player can end playback alone through G. Reveal and
+progression follow I as for natural expiration.
 
 On press, the client immediately disables its own buzz control and sends a buzz request.
 
@@ -2554,6 +2600,7 @@ audio_preparation_ready
 audio_preparation_failed
 acknowledge_audio_preparation_failure
 buzz
+surrender
 reveal
 select_score
 accept_score
@@ -2564,6 +2611,12 @@ close_game
 retry_completed_game_persistence
 transfer_songmaster
 ```
+
+`surrender` takes only `round_id` and shares the authenticated connection,
+game binding, server receipt clock and strict playback interval of `buzz`.
+The same FIFO serializes both with joins, disconnects and timeout. The first
+accepted action removes that member’s opportunity. Duplicates and stale
+game, connection or round submissions cannot change later rounds.
 
 The original application API combines scoring selection and score commit, so
 `accept_score` continues to carry `scoring_choice` (`artist`, `title`, `both`,
@@ -2708,6 +2761,7 @@ ID and advisory UI facts:
 ```text
 is_songmaster
 eligible_to_buzz
+surrendered
 has_authoritative_connection
 has_control_privileges
 audio_enabled
@@ -2719,7 +2773,10 @@ available_songmaster_operations
 Buzz eligibility combines the transition-C token snapshot, current connection,
 current `PLAYING` state, and enabled buzzing. A new mid-round member is false;
 an originally snapshotted contestant who reconnects during the still-live
-round becomes true again. These fields do not replace domain/controller
+round becomes true again unless they gave up. During playback,
+`current_round.surrendered_count` and `current_round.eligible_connected_count`
+give all participants the same totals. Only the recipient sees their own
+`surrendered` flag. These fields do not replace domain/controller
 validation of incoming commands.
 
 ### 52.5 Answer-secrecy boundary
@@ -8860,9 +8917,9 @@ visual acceptance are complete. No outstanding defects remain.
 | 95 — Playback Defaults | Edit the factory row. The Songmaster's Restore Factory Defaults reads the persisted values into the editor. An accepted Songmaster Save applies them to the game and remembered preferences. |
 | 96 — Combined dialog | Playback Defaults and Scoring share one modal and one Save Settings action. Their persisted settings remain in separate tables. |
 | 97 — Admission | Configuration is available during games and catalog maintenance. Configuration commits and game creation use SQLite snapshots. Reconciliation and rebuild preserve the two settings tables. |
-| 98 — Validation | Playback uses the Songmaster's server-side `GameEngine.validate_game_settings`. Scoring validates independent nonnegative whole-number base awards and a finite decimal multiplier of at least 1.0. |
+| 98 — Validation | Playback uses the Songmaster's server-side `GameEngine.validate_game_settings`. Scoring validates nonnegative Artist, Title and Both integers, a nonpositive Neither integer and a finite decimal multiplier of at least 1.0. |
 | 99 — Game lifetime | Validated scoring is immutable from Create Game, including the lobby, through round transitions, scoring, corrections, and archival. |
-| 100 — Migration and repair | Fresh databases receive the existing 20/20/60/3.0 seed from revision 0007. Revision 0012 preserves installation values and adds nullable historical snapshot columns. Missing or invalid scoring rejects game creation and remains repairable through the modal. |
+| 100 — Migration and repair | The production baseline includes the earlier scoring seed and historical snapshot columns. Revision `0003_neither_score` adds the fixed Neither value, initially zero. Missing or invalid scoring rejects game creation and remains repairable through the modal. |
 | 101 — Save and cancel | The dialog reloads on open. Save Settings follows dirty state. Validation and database errors keep the draft available. A stale save requests reopening. Cancel, Escape, and Close use discard confirmation for a dirty draft. |
 | 102 — Navigation | Playback and Scoring opens over the active light-mode Administration workspace. The modal reuses section styling, semantic messages, gold actions, and modal keyboard and focus behavior. |
 | 103 — Acceptance | Codex verifies functional behavior against isolated databases. The owner reviews modal presentation and ergonomics using the visual fixture below. |
@@ -8909,12 +8966,13 @@ multiplier. With multiplier 1.0 there are zero cutoffs. The authoritative
 award uses exact rational interpolation and truncates once to an integer.
 The Decimal multiplier remains available for display and archival.
 
-The `completed_games` root stores the three base awards as integers and
-the maximum multiplier as exact decimal text. Older development archives
-read with an absent scoring snapshot. Existing scores and archive hashes
-are preserved, including idempotent archive retries. The migration leaves
-both settings tables intact and adds the four columns transactionally.
-Production initialization and migration consolidation remain deferred.
+Neither accepts integers from −2,147,483,647 to 0 and has no graph cutoffs.
+The `completed_games` root stores four integer awards and the maximum
+multiplier as exact decimal text. New Neither decisions record 1× as the
+applied factor. Revision `0003_neither_score` adds zero to existing snapshots
+and leaves absent snapshots unavailable. Archived rounds, scores and
+hashes remain as stored. The zero default is implicit in the hash to
+preserve idempotent retries for pre-upgrade games.
 
 ### 65.3 Automated verification
 
@@ -9079,7 +9137,7 @@ loaded records and reuse the administrative table and dialog conventions.
 A game that ended before Start Game displays **Not started** and
 **No playlist recorded** in Game Details when those values are absent.
 Older archives without a game scoring snapshot display **Unavailable**
-for the four scoring fields. Optional song or round values that are
+for all five scoring fields. Optional song or round values that are
 applicable but missing also display **Unavailable** in Round Information.
 The archive has final round adjudications and awards. The interface presents
 those values directly. Playback offset, duration, and plateau come from the
@@ -12285,6 +12343,6 @@ Charlie formally accepted the wxclock integration after the
 [physical trial and production verification](docs/notify-acceptance.md)
 of build `1.0.0rc2+notify.1`. [Notify](docs/notify.md)
 owns both event switches and all access exemptions. The global Tailscale
-list remains empty. The original database and music are unchanged. The
-two retained deployments are the notification build and RC2. Steve
-remains on RC2 for manual travel use.
+list remains empty. The original database and music were unchanged at that time.
+The two retained deployments then were the notification build and RC2.
+[DBX-05](docs/wst-dbx05.md) subsequently retired Steve from travel use.

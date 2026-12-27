@@ -4,12 +4,12 @@ Who Sings That? (WST) is a music-identification party game for a trusted local
 network. The server manages gameplay, music playback coordination, playlists,
 scoring, and completed-game history. Players join in their browsers.
 
-Wxclock alone runs [**1.0.0rc2+dbx.9**](docs/wst-dbx09.md).
+Wxclock alone runs [**1.0.0rc2+dbx.12**](docs/wst-dbx12.md).
 Use [wxclock over Tailscale](http://100.126.165.88:8000/) when traveling.
 [DBX-05](docs/wst-dbx05.md) covers Steve’s retirement, isolated development
 and the standalone MusicBrainz lookup on wxclock.
 
-Use the [recovery guide](docs/wxclock-recovery.md#dbx-09-metadata-upgrade-and-rollback)
+Use the [recovery guide](docs/wxclock-recovery.md#dbx-12-scoring-migration-and-rollback)
 for the current migration and rollback. The [RC2 release notes](docs/release-notes-v1.0.0-rc.2.md)
 describe the earlier baseline. Find the approved
 roadmap and acceptance records in [PROJECT.md](PROJECT.md#68-approved-v100-development-roadmap).
@@ -17,6 +17,13 @@ The published [v0.3.0 release notes](docs/release-notes-v0.3.0.md) remain
 available for that release.
 
 [Access notifications](docs/notify.md) are enabled on wxclock.
+
+The release includes the accepted [Administration enhancements](docs/wst-dbx10.md)
+and [gameplay enhancements](docs/wst-dbx11.md). Administration → Playback
+and Scoring can set a fixed, nonpositive Neither award for new games.
+During playback, **I Give Up!** forfeits one player’s buzz for the song
+without changing their score. When everyone eligible and connected gives up,
+the Songmaster can reveal immediately.
 
 ## Run locally
 
@@ -63,7 +70,9 @@ release. See the
    In this checkout, the same operation then [fills missing Rock and Country
    metadata](docs/wst-dbx06.md) when the local provider is available.
    To [edit recording metadata](docs/wst-dbx07.md), click a Year, Language or
-   Country cell or press F2 on a row. Use File columns for path and size.
+   Country cell or press F2 on a row. Use [Set Metadata…](docs/wst-dbx10.md)
+   to update selected rows or all filtered matches across collections.
+   Use File columns for path and size.
    **Rebuild Catalog** is a
    destructive alternative that replaces catalog records and problems and
    deletes saved playlists. It leaves the physical music files intact.

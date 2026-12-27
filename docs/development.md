@@ -80,12 +80,12 @@ intended database name also prevents publication. Choose a fresh path in
 either case.
 
 Exit status 0 reports a verified database at revision
-`0002_recording_metadata` and includes the destination. See
+`0003_neither_score` and includes the destination. See
 [DBX-06](wst-dbx06.md) for the optional post-commit lookup phase and
 disposable results. Initialization
 requires only the path. There are two playback rows with offset 30 seconds,
 duration 30 seconds, plateau 10 percent, and no selected playlist. The scoring
-seed is 20 points for artist, 20 for title, and 60 for both, with a maximum
+seed is 20 points for artist, 20 for title, 60 for both and 0 for Neither, with a maximum
 multiplier of 3. The catalog maintenance record has no last successful run.
 Songs, playlists, catalog problems, and all game history and participants
 start empty.
@@ -122,7 +122,7 @@ uv run --locked ruff check .
 git diff --check
 ```
 
-The Node command reports individual test cases. The accepted H2 baseline
+The Node command reports individual test cases. [DBX-11](wst-dbx11.md) covers signed scoring and surrender. The accepted H2 baseline
 was 1,360 Python tests and 145 JavaScript cases across 18 files, and all
 13 Firefox runners below passed.
 Python HTTP and WebSocket tests explicitly initialize disposable databases
@@ -194,6 +194,7 @@ wst_browser run_catalog_mutation_regressions
 wst_browser run_catalog_problems_regressions
 wst_browser run_catalog_rebuild_regressions --screenshots "$wst_browser_output/rebuild"
 wst_browser run_catalog_regressions
+wst_browser run_gameplay_enhancements --screenshots "$wst_browser_output/gameplay"
 wst_browser run_game_history_regressions --screenshots "$wst_browser_output/history"
 wst_browser run_live_lifecycle
 wst_browser run_playback_scoring_regressions --screenshots "$wst_browser_output/scoring"
@@ -531,9 +532,10 @@ systemctl show 'mnt-extreme\x2dssd.automount' -p ActiveState -p SubState
 
 Historical Steve release and acceptance procedures follow.
 
-For the current wxclock release see [DBX-09](wst-dbx09.md) and the
-[recovery instructions](wxclock-recovery.md#dbx-09-metadata-upgrade-and-rollback).
-DBX-09 adds the locked pycountry wheel and migrates the production baseline.
+For the current wxclock release see [DBX-12](wst-dbx12.md) and the
+[recovery instructions](wxclock-recovery.md#dbx-12-scoring-migration-and-rollback).
+DBX-12 keeps the DBX-09 runtime and dependency set. Startup migrates
+`0002_recording_metadata` to `0003_neither_score` in place.
 
 For [RC2](release-notes-v1.0.0-rc.2.md), verify the source revision,
 bundle and inner checksums. The verified RC1 runtime and wheelhouse can be
