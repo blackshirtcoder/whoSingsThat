@@ -1,12 +1,12 @@
-"""Code lists and single-cell edits for Catalog Songs."""
+"""Code lists and transactional edits for Catalog Songs."""
 
 from datetime import date
 from functools import cache
 from typing import Literal, Self
 
 import pycountry
-from pydantic import BaseModel, ConfigDict, model_validator
-from sqlalchemy import Engine, update
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy import Engine, bindparam, update
 
 from who_sings_that.database.models import TrackRow
 
@@ -22,11 +22,10 @@ def metadata_codes() -> dict[str, dict[str, str]]:
     return {"sung_language": languages, "artist_country": countries}
 
 
-class MetadataEdit(BaseModel):
+class MetadataValue(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     field: Literal["release_year", "sung_language", "artist_country"]
-    previous: str | int | None
     value: str | int | None
 
     @model_validator(mode="after")
@@ -53,14 +52,50 @@ class MetadataEdit(BaseModel):
         return self
 
 
-def save_metadata(engine: Engine, track_id: int, edit: MetadataEdit) -> bool:
-    """Only replace the value the editor actually saw."""
+class MetadataEdit(MetadataValue):
+    previous: str | int | None
+
+
+class MetadataTarget(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    track_id: int = Field(gt=0, le=2**63 - 1)
+    previous: str | int | None
+
+
+class BulkMetadataEdit(MetadataValue):
+    targets: list[MetadataTarget] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_targets(self) -> Self:
+        if len({target.track_id for target in self.targets}) != len(self.targets):
+            raise ValueError("Duplicate recording")
+        expected = int if self.field == "release_year" else str
+        for target in self.targets:
+            previous = target.previous
+            if previous is not None and not isinstance(previous, expected):
+                raise ValueError("Incorrect previous value type")
+            if isinstance(previous, int) and not 1000 <= previous <= 9999:
+                raise ValueError("Invalid previous year")
+        return self
+
+
+def save_metadata(engine: Engine, edit: MetadataValue, targets: list[MetadataTarget]) -> bool:
+    """Compare each displayed value, including NULL, in one atomic SQLite write."""
     tracks = TrackRow.__table__
     column = tracks.c[edit.field]
+    statement = (
+        update(tracks)
+        .where(tracks.c.track_id == bindparam("recording_id"),
+               column.is_not_distinct_from(bindparam("previous")))
+        .values({column: edit.value})
+    )
     with engine.begin() as connection:
-        result = connection.execute(
-            update(tracks)
-            .where(tracks.c.track_id == track_id, column == edit.previous)
-            .values({column: edit.value})
-        )
-        return result.rowcount == 1
+        result = connection.execute(statement, [
+            {"recording_id": target.track_id, "previous": target.previous}
+            for target in targets
+        ])
+        if result.rowcount != len(targets):
+            connection.rollback()
+            return False
+        return True

@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from itertools import batched
 from sqlite3 import SQLITE_CONSTRAINT_UNIQUE
 from typing import Final
-from unicodedata import category, normalize
+from unicodedata import normalize
 from uuid import uuid4
 
 from sqlalchemy import Engine, Select, delete, func, select
@@ -17,7 +17,7 @@ from .catalog import StoredTrack, _stored_track_from_row
 from .models import PlaylistInclusionRow, PlaylistRow, PlaylistTrackRow, TrackRow
 
 MAX_PLAYLIST_NAME_LENGTH: Final = 32
-_ALLOWED_PLAYLIST_NAME_PUNCTUATION: Final = frozenset(" -_'.")
+_FORBIDDEN_FILENAME_CHARACTERS: Final = frozenset(r'<>:"/\|?*')
 
 
 class InvalidPlaylistNameError(ValueError):
@@ -73,7 +73,9 @@ def normalize_playlist_name(name: str) -> str:
     if not isinstance(name, str):
         raise TypeError("name must be a string")
 
-    normalized = " ".join(normalize("NFKC", name).split())
+    # Reject controls before whitespace folding can hide tabs and newlines.
+    compatible = normalize("NFKC", name)
+    normalized = " ".join(compatible.split())
     if not normalized:
         raise InvalidPlaylistNameError("name must not be empty")
     if len(normalized) > MAX_PLAYLIST_NAME_LENGTH:
@@ -84,9 +86,8 @@ def normalize_playlist_name(name: str) -> str:
     invalid_character = next(
         (
             character
-            for character in normalized
-            if category(character)[0] not in {"L", "N"}
-            and character not in _ALLOWED_PLAYLIST_NAME_PUNCTUATION
+            for character in compatible
+            if not character.isprintable() or character in _FORBIDDEN_FILENAME_CHARACTERS
         ),
         None,
     )

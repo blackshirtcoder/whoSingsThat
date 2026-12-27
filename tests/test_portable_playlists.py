@@ -681,3 +681,21 @@ async def test_import_preserves_active_game_snapshot_and_deck(app):
             ]
             == []
         )
+
+
+@pytest.mark.parametrize("name", ["CON", "LPT¹.txt", "...", "Charlie's (A&B), [Été]! #2."])
+def test_portable_filename_and_name_round_trip(client, tracks, name):
+    from urllib.parse import unquote
+
+    original = create(client, name, tracks=[tracks[0]])
+    display = original["playlist"]["name"]
+    download = client.post(SELECTED, json={"playlist_ids": [existing_id(original)]})
+    filename = unquote(download.headers["content-disposition"].split("UTF-8''")[1])
+    assert filename == f"WST-{display.rstrip(' .') or 'Playlist'}.json"
+    assert download.json()["playlists"][0]["name"] == display
+    options = {"conflicts": {display.casefold(): conflict(original, "rename", "Copy [1] & (2)")}}
+    reviewed = review(client, download.content, **options)
+    assert reviewed["can_import"]
+    read(execute(client, download.content, reviewed, **options))
+    restored = all_playlists(client)["Copy [1] & (2)"]
+    assert read(client.get(f"{PLAYLISTS}/{restored['playlist_id']}"))["direct_track_ids"] == [tracks[0]]

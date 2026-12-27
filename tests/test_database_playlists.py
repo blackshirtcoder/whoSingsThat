@@ -211,7 +211,8 @@ def test_playlist_created_at_round_trips_as_utc_text(
         ("李雷 2", "李雷 2"),
         ("DJ's-Hits_2.0", "DJ's-Hits_2.0"),
         ("Ｒｏｃｋ", "Rock"),
-        ("Road\t\nTrip", "Road Trip"),
+        ("Road　Trip", "Road Trip"),
+        ("DJ’s [Hits] (A&B), #1! 🙂", "DJ’s [Hits] (A&B), #1! 🙂"),
     ],
 )
 def test_playlist_name_display_normalization(entered: str, displayed: str) -> None:
@@ -229,7 +230,7 @@ def test_playlist_name_key_is_unicode_normalized_and_case_folded() -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["", "   ", "Bad!", "Bad/Name", "Bad🙂", "a" * 33],
+    ["", "   ", *(f"Bad{c}Name" for c in '<>:"/\\|?*／\x00\t\n\x7f\x85\u200b'), "a" * 33],
 )
 def test_invalid_playlist_names_are_rejected(
     migrated_database: tuple[Path, Engine], name: str

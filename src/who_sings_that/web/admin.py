@@ -99,7 +99,13 @@ from .admin_catalog_problems import (
     problem_details,
     problem_summary,
 )
-from .admin_metadata import MetadataEdit, metadata_codes, save_metadata
+from .admin_metadata import (
+    BulkMetadataEdit,
+    MetadataEdit,
+    MetadataTarget,
+    metadata_codes,
+    save_metadata,
+)
 from .admin_models import (
     CatalogResponse,
     CatalogTrackResponse,
@@ -465,13 +471,24 @@ async def edit_metadata(
     request: Request, track_id: Annotated[int, Path(gt=0, le=2**63 - 1)], body: MetadataEdit
 ) -> MetadataEdit | JSONResponse:
     saved = await request.app.state.maintenance_controller.run_catalog_mutation(
-        partial(save_metadata, request.app.state.database_engine, track_id, body)
+    target = MetadataTarget(track_id=track_id, previous=body.previous)
+    return await _save_metadata(request, body, [target])
+
+
+@router.patch("/catalog/metadata", response_model=dict[str, int], responses=_CONFLICT)
+async def edit_bulk_metadata(request: Request, body: BulkMetadataEdit) -> dict[str, int] | JSONResponse:
+    return await _save_metadata(request, body, body.targets)
+
+
+async def _save_metadata(request: Request, body: MetadataEdit | BulkMetadataEdit,
+                         targets: list[MetadataTarget]):
+        partial(save_metadata, request.app.state.database_engine, body, targets)
     )
     if not saved:
         return _error_response(409, ErrorDetail(
-            code="stale_metadata", message="This recording changed. Refresh the table before editing."
+            code="stale_metadata", message="A recording changed. No edits saved. Refresh the table before editing."
         ))
-    return body
+    return {"count": len(targets)} if isinstance(body, BulkMetadataEdit) else body
 
 
 @router.get("/catalog")

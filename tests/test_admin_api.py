@@ -590,3 +590,76 @@ def test_inline_catalog_metadata(client, tracks):
     assert all(cleared[k] is None for k in values)
     assert cleared["metadata_status"] == "complete" and not cleared["problems"]
     assert (cleared["artist"], cleared["title"]) == ("Artist", "Title")
+
+
+def test_bulk_metadata_is_atomic_and_field_specific(client, tracks):
+    good, problem = tracks
+    create(client, "Charlie's Mix (1)", tracks=[good])
+    path = f"{ADMIN}/catalog"
+
+    def snapshot():
+        return [read(client.get(f"{path}/{key}/details")) for key in tracks]
+
+    def change(field, value, previous=(None, None), ids=tracks):
+        return client.patch(f"{path}/metadata", json={
+            "field": field, "value": value,
+            "targets": [{"track_id": key, "previous": old}
+                        for key, old in zip(ids, previous, strict=True)],
+        })
+
+    before = snapshot()
+    for field, value in [("artist", "x"), ("title", "x"), ("release_year", 9999),
+                         ("sung_language", "eng,eng"), ("artist_country", "ZZ")]:
+        error(change(field, value), 422, "invalid_request")
+    error(change("release_year", 1980, (), ()), 422, "invalid_request")
+    error(change("release_year", 1980, ids=(good, good)), 422, "invalid_request")
+    error(change("release_year", 1980, ids=(good, 999)), 409, "stale_metadata")
+    error(change("release_year", 1980, (None, 1970)), 409, "stale_metadata")
+    assert snapshot() == before
+    for field, value in [("release_year", 1980), ("artist_country", "CA"),
+                         ("sung_language", "eng,deu")]:
+        assert read(change(field, value)) == {"count": 2}
+        for details in before:
+            details["track"][field] = value
+        assert snapshot() == before
+    read(change("sung_language", "zxx", ("eng,deu",), (problem,)))
+    read(change("sung_language", "fra", ("eng,deu", "zxx")))
+    read(change("sung_language", None, ("fra", "fra")))
+    for details in before:
+        details["track"]["sung_language"] = None
+    assert snapshot() == before
+
+
+def test_bulk_metadata_crosses_collection_boundaries(client):
+    collections = ("Rock", "Country", "BigBand & Jazz (mine)", "Ragtime")
+    imported = import_tracks(client.app.state.database_engine, [
+        TrackMetadata(
+            relative_path=Path(collection, f"Artist - Tune {index}.mp3"),
+            artist="Artist", title=f"Tune {index}", duration_seconds=120, file_size_bytes=100,
+            metadata_source=MetadataSource.FILENAME, metadata_status=MetadataStatus.COMPLETE,
+            media_status=MediaStatus.VALID,
+        )
+        for index, collection in enumerate(collections)
+    ])
+    path = f"{ADMIN}/catalog"
+    before = read(client.get(path))
+    assert read(client.patch(f"{path}/metadata", json={
+        "field": "sung_language", "value": "eng",
+        "targets": [{"track_id": track.track_id, "previous": None} for track in imported],
+    })) == {"count": 4}
+    for track in before["tracks"]:
+        track["sung_language"] = "eng"
+    assert read(client.get(path)) == before
+
+
+def test_playlist_punctuation_on_rename_and_copy(client, tracks):
+    original = create(client, "Original", tracks=tracks)
+    path = f"{PLAYLISTS}/{playlist_id(original)}"
+    name = "Charlie's (Rock & Roll), [1]!"
+    renamed = read(save(client, path, original, f"  {name}  ", tracks=tracks))
+    assert renamed["playlist"]["name"] == name
+    error(client.post(PLAYLISTS, json=payload(name.upper())), 409, "duplicate_playlist_name")
+    copy = create(client, name + " #2", tracks=tracks)
+    assert copy["direct_track_ids"] == renamed["direct_track_ids"]
+    error(save(client, path, renamed, "Bad|name"), 422, "invalid_playlist_name")
+    assert read(client.get(path)) == renamed

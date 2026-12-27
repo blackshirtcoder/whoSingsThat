@@ -307,7 +307,10 @@ def export_playlists(engine: Engine, requested: list[str] | None) -> PlaylistExp
     if requested is None:
         filename = "WST-All-Playlists.json"
     elif len(roots) == 1:
-        filename = f"WST-{rows[next(iter(roots))].name}.json"
+        # WST- protects Windows device names (including CON.txt and LPT1).
+        # Keep the exact display name in the document, even for dot-only names.
+        stem = rows[next(iter(roots))].name.rstrip(" .") or "Playlist"
+        filename = f"WST-{stem}.json"
     else:
         filename = "WST-Selected-Playlists.json"
     content = json.dumps(
