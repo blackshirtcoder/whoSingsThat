@@ -90,8 +90,9 @@ A separate private verification copy runs with query_only after opening
 a writable file so SQLite evaluates CHECK constraints. Verification
 compares the exact schema and revision pair, integrity, foreign keys,
 row counts and M02 logical hashes of every table including sequences.
-The DBX-09 verifier recognizes both the original production baseline and
-`0002_recording_metadata`. Keep this reader for old and new generations.
+The DBX-12 verifier recognizes the original production baseline,
+`0002_recording_metadata` and `0003_neither_score`. Keep this reader
+for old and new generations.
 A release label alone does not determine the database revision.
 Canonical JSON uses sorted keys, compact separators, unescaped Unicode
 and no NaN. Each table contributes its ordered columns and rows sorted
@@ -136,8 +137,8 @@ sudo /usr/local/sbin/wst-backup capture
 sudo /usr/local/sbin/wst-backup replicate --kind deployment
 ```
 
-DBX-09 retains format 1 and adds 1.0.0rc2+dbx.9 to the release pins.
-The reader checks RC1, RC2, the notification build and DBX-09 against
+DBX-12 retains format 1 and adds 1.0.0rc2+dbx.12 to the release pins.
+The reader checks RC1, RC2, the notification build, DBX-09 and DBX-12 against
 their own pinned artifacts. Keep it when rolling back the application.
 Review pins for every retained release before any
 later upgrade. Never relabel prior snapshots.
@@ -248,6 +249,11 @@ case "$(cat SOURCE-REVISION)" in
     archive_sha=a6b10f1bf50c6abda6c51f9126246ba3c1616d4ed0134ebdf0cf20ec9eb42291
     inner_sha=30dc4e76966236b819a40f20e34bc0c7648243f2e0807fdb023b28b97eeff6b7
     ;;
+  "base 504b336cf58416a600ce8a3003f8bd61c40b9416 + reviewed working tree, build input manifest SHA256 226e8ff232b7f939fc67212ea401b04ee7e6dc7b6c791d5d0e2bad7e27bac9f4")
+    version=1.0.0rc2+dbx.12
+    archive_sha=8ad49f3d4b732538c0a83ee6cba9901addccfcfa6e9bf2aedb3bf3ac26851758
+    inner_sha=b93799f79417ce0ef233f3ac373815e1853799b40770a88b539bfa1247e9efca
+    ;;
   f55c77d43b4abe4f692338e9885965030023e7c5)
     version=1.0.0rc2
     archive_sha=e6120684be2646e35d3d1110d018da9d5fd44f6169925fbf9d948ff17bae0853
@@ -274,9 +280,8 @@ venv/bin/python -IB -c 'import sys, importlib.metadata as m; print(sys.version, 
 ```
 
 5. Expect CPython 3.14.10, WST matching the selected release and 59 applicable dependency
-   pins for DBX-09 (58 for earlier builds). Compare each recovered host file with the manifest.
-   For a
-   replacement host rebuild the venv at its final path. Recreate the
+   pins for DBX-12 and DBX-09 (58 for earlier builds). Compare each recovered
+   host file with the manifest. For a replacement host rebuild the venv at its final path. Recreate the
    non-login wst account and M03 ownership and confinement. Use the
    recovered wxclock units and configuration, ignoring SSD templates.
    Review device UUIDs, interface, addresses and firewall before enabling
@@ -323,7 +328,7 @@ Escalate discrepancies to Charlie. Keep recovery copies until acceptance.
 The 1.0.0rc2+notify.1 helper verifies the original RC1 and RC2 packages
 and the wxclock notification build. Format 1, schema, backup schedules,
 storage and retention stay unchanged.
-Use the newer DBX-09 reader for all four identities.
+Use the DBX-12 reader for all retained identities.
 For the notification build, SOURCE-REVISION identifies the
 base commit and the SHA-256 of the build input manifest in the offline
 bundle. It was built before a release commit. Verify the pinned bundle
@@ -352,6 +357,34 @@ Recovery of a populated database needs no new scan. Recreate
 For a rollback after migration, stop WST, preserve the upgraded database
 with all companions, and pair the previous venv at its original path with
 a verified pre-upgrade database (wst:wst 0600). Never run the old build
-against revision 0002. Retain the DBX-09 backup reader for restored
+against revision 0002. Retain the current backup reader for restored
 packages. Recheck runtime version, discovery, maintenance and counts.
 Follow the approval requirements above for a production restore.
+
+## DBX-12 scoring migration and rollback
+
+The DBX-12 reader recognizes `0003_neither_score` and both prior production
+schemas. Keep it installed even on application rollback. The DBX-09 reader
+cannot verify schema 0003. Deployment membership and format are unchanged.
+Use the pinned offline working-tree build `1.0.0rc2+dbx.12` from
+`/root/wst-dbx12-20261227/release` for this deployment. Check the inner
+manifest, source revision and outer hashes against the DBX-12 reader.
+Recreate the venv at its final path using the retained private runtime.
+Do not capture the new deployment into rotation until Charlie accepts it.
+The prior environment is `/opt/wst/venv.pre-dbx12` and the stopped recovery
+point is `/var/backups/wst/pre-dbx12-20261227/wst.sqlite3`.
+
+Before cutover, check for idle gameplay and maintenance, stop WST
+and verify a fresh stopped database backup. Preserve the prior environment.
+Upgrade the live database in place with the new application. Never copy a
+Steve database or fixture to wxclock. Startup adds the fixed Neither setting
+and snapshot column. Existing snapshots get zero. Missing snapshots stay
+unavailable. No catalog rebuild, reconciliation or media sync is needed.
+Verify schema, integrity, foreign keys, existing metadata including manual
+edits, playlists, game history and other settings against the backup. Verify
+a new backup with the updated reader.
+
+For rollback, stop WST and preserve the upgraded database with all sidecars.
+Pair the prior application with the verified pre-upgrade database following
+the restore procedure above. Never start DBX-09 against revision 0003.
+Keep the newer reader to handle both backup generations.
