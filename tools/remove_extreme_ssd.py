@@ -15,7 +15,6 @@ SYS_BLOCK = Path("/sys/dev/block")
 MOUNTINFO = Path("/proc/self/mountinfo")
 MOUNT = r"mnt-extreme\x2dssd.mount"
 AUTOMOUNT = r"mnt-extreme\x2dssd.automount"
-SERVICE = "wst.service"
 STATE = Path("/run/wst-extreme-ssd-removal")
 PENDING = STATE / "usb-device"
 MASK = Path("/run/systemd/system") / MOUNT
@@ -119,15 +118,6 @@ def real_mount(device=None, usb=None):
     return bool(real)
 
 
-def require_stopped():
-    state = unit(SERVICE, "ActiveState", "MainPID", "Result")
-    if state["MainPID"] != "0" or state["ActiveState"] not in ("inactive", "failed"):
-        systemctl("stop", SERVICE)
-        state = unit(SERVICE, "ActiveState", "MainPID", "Result")
-        if state != {"ActiveState": "inactive", "MainPID": "0", "Result": "success"}:
-            raise RemovalError(f"WST did not stop cleanly: {state}.")
-
-
 def prepare():
     device, usb = volume()
     real_mount(device, usb)
@@ -139,7 +129,6 @@ def prepare():
             "The SSD mount already has an administrator override or is unavailable."
         )
 
-    require_stopped()
     if not present(PENDING):
         PENDING.symlink_to(usb)
     # Block new mount jobs without stopping the autofs unit. In systemd 249,
@@ -167,8 +156,6 @@ def prepare():
         raise RemovalError("The exFAT filesystem is still mounted.")
     if volume() != (device, usb):
         raise RemovalError("The USB connection changed during removal.")
-    if unit(SERVICE, "MainPID")["MainPID"] != "0":
-        raise RemovalError("WST is still running.")
     if unit(MOUNT, "LoadState", "Job") != {"LoadState": "masked", "Job": ""}:
         raise RemovalError("The mount block changed during removal.")
     return "The SSD is unmounted and automatic mounting is suspended. You can now disconnect it."
@@ -195,7 +182,7 @@ def rearm():
     if unit(AUTOMOUNT, "ActiveState")["ActiveState"] != "active":
         raise RemovalError("The automount unit did not become active.")
     PENDING.unlink()
-    return "Automatic mounting is ready for the next connection. Start WST separately when needed."
+    return "Automatic mounting is ready for the next connection."
 
 
 def status():
@@ -204,12 +191,7 @@ def status():
     automount = unit(AUTOMOUNT, "ActiveState")["ActiveState"]
     if unit(MOUNT, "LoadState")["LoadState"] == "masked":
         automount = f"suspended (mount blocked; trigger {automount})"
-    wst = unit(SERVICE, "ActiveState")["ActiveState"]
-    return (
-        f"Mount at {POINT}: {mount_state}.\n"
-        f"Automatic mounting: {automount}.\n"
-        f"WST: {wst}."
-    )
+    return f"Mount at {POINT}: {mount_state}.\nAutomatic mounting: {automount}."
 
 
 def describe_status():
@@ -274,7 +256,7 @@ def graphical():
     else:
         if not dialog(
             "question",
-            "Running WST will be stopped. Close photography applications, file managers, "
+            "Close photography applications, file managers, "
             "sync tools and shells using the SSD. Keep the drive connected until the "
             "launcher confirms it is safe to unplug.",
             "Prepare to disconnect",

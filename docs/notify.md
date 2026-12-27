@@ -1,8 +1,7 @@
 # Who Sings That? access notifications
 
 **Deployed and physically checked on wxclock, December 22, 2026.**
-See the [acceptance report](notify-acceptance.md). Steve remains the
-independent [RC2 travel installation](wst-p03.md). The notify repository
+See the [acceptance report](notify-acceptance.md). The notify repository
 owns policy, the CLI and delivery.
 
 ## Behavior and configuration
@@ -49,8 +48,7 @@ may already have been accepted. Check the WST journal for sender warnings
 and notify health, recent events and queue before diagnosing silence.
 
 With no executable at startup the sender stays off until WST restarts.
-Steve needs no notify installation, group change or connection to wxclock
-for [manual travel operation](development.md#operate-the-service).
+Travel uses the same [wxclock installation](wst-dbx05.md) over Tailscale.
 
 ## Development verification
 

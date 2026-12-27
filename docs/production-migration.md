@@ -1,9 +1,8 @@
 # WST production migration from Steve to wxclock
 
 **Complete December 21, 2026.** Charlie accepted production on wxclock.
-Steve is stopped with automatic startup disabled and remains available
-for [manual travel use](development.md#operate-the-service). The two
-databases are independent. Do not synchronize or merge them.
+[DBX-05](wst-dbx05.md) subsequently retired Steve’s travel installation.
+Keep its archive independent of wxclock.
 
 Charlie accepted M01 and M02 on December 21, 2026. M02 documents the
 approved architecture and implementation sequence. The [M03 record](wxclock-m03.md)

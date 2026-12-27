@@ -2,8 +2,8 @@
 
 **Accepted December 21, 2026 (Pacific).** Charlie accepted the P02
 development evaluation and the RC2 wxclock smoke test. Production remains
-[wxclock](wxclock-m08.md#production-access). Steve remains the independent
-manual travel installation. The RC1 migration record describes the earlier
+[wxclock](wxclock-m08.md#production-access). Steve’s then-independent travel installation
+was retired in [DBX-05](wst-dbx05.md). The RC1 migration record describes the earlier
 cutover. No OTT, music publication or network changes were made for RC2.
 
 ## Release identity

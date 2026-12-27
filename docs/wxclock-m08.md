@@ -1,6 +1,6 @@
 # WST-M08 — Production cutover and operating record
 
-**Accepted December 21, 2026. Wxclock is primary. Steve is travel only.**
+**Accepted December 21, 2026. Wxclock became primary. Steve was travel only.**
 For the subsequent RC2 update see [WST-P03](wst-p03.md).
 Times are Pacific. Charlie accepted M07 at checkpoint
 `b4b65c6fafde71ab02aeb5e95470f3b65958137e` and authorized the migration.
@@ -198,11 +198,7 @@ Steve's source checksum and logical audit still matched its pre-stop
 record. The installed application, configuration, exFAT SSD, music,
 sync utility and its private configuration remain in place.
 
-For [travel operation on Steve](development.md#operate-the-service),
-attach the original SSD, check its UUID and run
-`sudo systemctl start wst.service`. Use <http://steve.local:8000/>.
-Finish the game and any maintenance before `sudo systemctl stop wst.service`.
-Confirm inactive before removing the SSD. Manual startup was verified
+[DBX-05](wst-dbx05.md) supersedes the former travel procedure. Manual startup was verified
 through systemd configuration, executable and storage checks. Steve
 remained stopped throughout. Its unit verification succeeded with an
 unrelated warning about RestartMode in snapd.service. No change was made

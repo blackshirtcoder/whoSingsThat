@@ -24,8 +24,6 @@ def ssd(tmp_path, monkeypatch):
     table.write_text(placeholder + exfat)
     machine = SimpleNamespace(
         calls=[],
-        service="active",
-        result="success",
         automount="active",
         job="",
         table=table,
@@ -51,11 +49,6 @@ def ssd(tmp_path, monkeypatch):
 
     def unit(name, *properties):
         values = {
-            remove.SERVICE: {
-                "ActiveState": machine.service,
-                "MainPID": "42" if machine.service == "active" else "0",
-                "Result": machine.result,
-            },
             remove.MOUNT: {
                 "LoadState": "masked" if mask.is_symlink() else "loaded",
                 "Job": machine.job,
@@ -66,9 +59,7 @@ def ssd(tmp_path, monkeypatch):
 
     def systemctl(*args):
         machine.calls.append(args)
-        if args == ("stop", remove.SERVICE):
-            machine.service = "inactive" if machine.result == "success" else "failed"
-        elif args == ("mask", "--runtime", remove.MOUNT):
+        if args == ("mask", "--runtime", remove.MOUNT):
             mask.symlink_to("/dev/null")
         elif args == ("unmask", "--runtime", remove.MOUNT):
             mask.unlink()
@@ -88,7 +79,6 @@ def ssd(tmp_path, monkeypatch):
             "--",
             remove.POINT,
         )
-        assert machine.service == "inactive"
         assert mask.is_symlink()
         if machine.busy:
             raise remove.RemovalError("target is busy")
@@ -105,7 +95,6 @@ def ssd(tmp_path, monkeypatch):
 def test_clean_removal_and_rearm(ssd):
     assert "now disconnect" in remove.prepare()
     assert ssd.calls == [
-        ("stop", remove.SERVICE),
         ("mask", "--runtime", remove.MOUNT),
         ("/usr/bin/umount", "--no-canonicalize", "--internal-only", "--", remove.POINT),
     ]
@@ -122,7 +111,6 @@ def test_clean_removal_and_rearm(ssd):
     ]
     assert not ssd.pending.is_symlink()
     assert not ssd.mask.is_symlink()
-    assert ssd.service == "inactive"
 
 
 def test_busy_drive_keeps_mount_blocked_and_can_retry(ssd):
@@ -136,15 +124,6 @@ def test_busy_drive_keeps_mount_blocked_and_can_retry(ssd):
     assert "now disconnect" in remove.prepare()
 
 
-def test_unsuccessful_wst_stop_prevents_mask_and_unmount(ssd):
-    ssd.result = "timeout"
-    with pytest.raises(remove.RemovalError, match="WST did not stop cleanly"):
-        remove.prepare()
-    assert ssd.calls == [("stop", remove.SERVICE)]
-    assert ssd.exfat in ssd.table.read_text()
-    assert not ssd.mask.is_symlink()
-
-
 def test_successful_umount_command_without_kernel_confirmation_fails(ssd):
     ssd.unmount_leaves_exfat = True
     with pytest.raises(remove.RemovalError, match="still mounted"):
@@ -155,7 +134,7 @@ def test_pending_mount_job_prevents_unmount(ssd):
     ssd.job = "42"
     with pytest.raises(remove.RemovalError, match="pending job"):
         remove.prepare()
-    assert ssd.calls == [("stop", remove.SERVICE), ("mask", "--runtime", remove.MOUNT)]
+    assert ssd.calls == [("mask", "--runtime", remove.MOUNT)]
 
 
 @pytest.mark.parametrize(

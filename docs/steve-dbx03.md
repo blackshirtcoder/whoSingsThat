@@ -3,7 +3,7 @@
 **DBX-03 complete.** Charlie accepted the automated catalog and playlist
 checks and confirmed that [every listening check](#physical-listening-acceptance-on-steve)
 passed. The [approved cleanup](#catalog-cleanup) preserved all game history.
-Steve is back in travel mode, stopped with automatic startup disabled.
+Steve returned to travel mode at this checkpoint. [DBX-05](wst-dbx05.md) later retired it.
 Wxclock was untouched.
 
 | Final acceptance check | Verified result |
