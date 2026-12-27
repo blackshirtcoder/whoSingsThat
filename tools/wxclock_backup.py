@@ -35,6 +35,10 @@ CONFIG = Path("/etc/wst/backup.json")
 RELEASE = "1.0.0rc2+notify.1"
 REVISION = "0001_wst_production_baseline"
 SCHEMA = "12bccf8170f8c573400218490d8a446e51875544f1d5b87969bcc46d888c76e2"
+SCHEMAS = {
+    SCHEMA: REVISION,
+    "705d11f46e5d72073134cfa702aa17e5dbc15cf9168dfefa8dd57ad7bf037a08": "0002_recording_metadata",
+}
 ARTIFACTS = {
     "1.0.0rc2+notify.1": {
         "whosingsthat-1.0.0rc2+notify.1-linux-x86_64-offline.tar.gz": "af67c5027062f78087617f1294866584b854b745f522cca01dd4178692e42c42",
@@ -234,10 +238,11 @@ def inventory(path):
         schema = db.execute(
             "SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name"
         ).fetchall()
-        require(sha(encode(schema)) == SCHEMA, "production schema mismatch")
+        digest = sha(encode(schema))
+        require(digest in SCHEMAS, "production schema mismatch")
         require(
             db.execute("SELECT version_num FROM alembic_version").fetchall()
-            == [(REVISION,)],
+            == [(SCHEMAS[digest],)],
             "wrong revision",
         )
         require(
@@ -257,8 +262,8 @@ def inventory(path):
                     sorted(cursor, key=encode),
                 ]
         return {
-            "revision": REVISION,
-            "schema": SCHEMA,
+            "revision": SCHEMAS[digest],
+            "schema": digest,
             "logical": sha(encode(tables)),
             "counts": {name: len(t[1]) for name, t in tables.items()},
             "digests": {name: sha(encode({name: t})) for name, t in tables.items()},

@@ -90,6 +90,9 @@ def test_alembic_head_creates_versioned_catalog_schema(
         "duration_seconds",
         "file_size_bytes",
         "fingerprint",
+        "release_year",
+        "sung_language",
+        "artist_country",
         "metadata_source",
         "metadata_status",
         "media_status",
@@ -104,7 +107,11 @@ def test_alembic_head_creates_versioned_catalog_schema(
         if column["name"] == "track_id"
     )
     assert isinstance(track_id_column["type"], Integer)
-    fingerprint_column = database_inspector.get_columns("tracks")[-1]
+    columns = {c["name"]: c for c in database_inspector.get_columns("tracks")}
+    for name in ("release_year", "sung_language", "artist_country"):
+        assert columns[name]["nullable"] and TrackRow.__table__.c[name].nullable
+        assert str(columns[name]["type"]) == str(TrackRow.__table__.c[name].type)
+    fingerprint_column = columns["fingerprint"]
     mapped_fingerprint = TrackRow.__table__.c.fingerprint
     assert fingerprint_column["name"] == mapped_fingerprint.name == "fingerprint"
     assert fingerprint_column["nullable"] is mapped_fingerprint.nullable is True
@@ -130,7 +137,7 @@ def test_alembic_head_creates_versioned_catalog_schema(
     )} == {"uq_tracks_relative_path"}
     with engine.connect() as connection:
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-            "0001_wst_production_baseline"
+            "0002_recording_metadata"
         )
         create_statement = connection.scalar(
             text("SELECT sql FROM sqlite_master WHERE name = 'tracks'")

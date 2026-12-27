@@ -208,6 +208,7 @@ def test_status_snapshot_retention_and_trusted_lan_http(client_and_worker):
             "healthy": 1,
             "unhealthy": 1,
             "fraction": 0.5,
+            "metadata": None,
         },
     }
     error(client.post(START), 409, "maintenance_active")

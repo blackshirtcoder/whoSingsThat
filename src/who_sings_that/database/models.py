@@ -90,6 +90,9 @@ class TrackRow(Base):
     relative_path: Mapped[str] = mapped_column(Text, nullable=False)
     artist: Mapped[str | None] = mapped_column(Text)
     title: Mapped[str | None] = mapped_column(Text)
+    release_year: Mapped[int | None] = mapped_column(Integer)
+    sung_language: Mapped[str | None] = mapped_column(Text)
+    artist_country: Mapped[str | None] = mapped_column(Text)
     duration_seconds: Mapped[float | None] = mapped_column(Float)
     file_size_bytes: Mapped[int | None] = mapped_column(BigInteger)
     fingerprint: Mapped[str | None] = mapped_column(

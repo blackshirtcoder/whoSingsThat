@@ -19,6 +19,7 @@ from .reconciliation_discovery import (
 )
 from .reconciliation_plan import ReconciliationSummary
 from .reconciliation_update import apply_rebuild_plan, apply_reconciliation_plan
+from .recording_metadata import MetadataStats, populate_metadata
 
 
 class ReconciliationCancelled(Exception):
@@ -29,6 +30,7 @@ class ReconciliationPhase(Enum):
     DISCOVERY = "discovery"
     ANALYSIS = "analysis"
     DATABASE_UPDATE = "database_update"
+    METADATA = "metadata"
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,8 +56,18 @@ class DatabaseUpdateProgress:
     fraction: ClassVar[None] = None
 
 
+@dataclass(frozen=True, slots=True)
+class MetadataProgress:
+    stats: MetadataStats
+    phase: ClassVar[ReconciliationPhase] = ReconciliationPhase.METADATA
+
+    @property
+    def fraction(self) -> float:
+        return self.stats.processed / self.stats.total
+
+
 type ReconciliationProgress = (
-    DiscoveryProgress | AnalysisProgress | DatabaseUpdateProgress
+    DiscoveryProgress | AnalysisProgress | DatabaseUpdateProgress | MetadataProgress
 )
 
 
@@ -63,6 +75,7 @@ type ReconciliationProgress = (
 class ReconciliationResult:
     summary: ReconciliationSummary
     elapsed_seconds: float
+    metadata: MetadataStats | None = None
 
 
 def reconcile_catalog(
@@ -82,7 +95,8 @@ def reconcile_catalog(
     A controller can check for a pending request and close cancellation
     atomically in that callback. No further cancellation checks occur.
 
-    Operational exceptions propagate with their details, including
+    After ordinary reconciliation commits, optional metadata runs separately.
+    Filesystem and catalog exceptions propagate with their details, including
     StaleReconciliationPlanError. There is no automatic retry. The result
     carries the committed summary and monotonic elapsed time in seconds.
     """
@@ -136,4 +150,9 @@ def reconcile_catalog(
         if rebuild_fingerprint is None
         else apply_rebuild_plan(engine, plan, rebuild_fingerprint)
     )
-    return ReconciliationResult(summary, monotonic() - started)
+    metadata = None
+    if rebuild_fingerprint is None:
+        metadata = populate_metadata(
+            engine, None if on_progress is None else lambda stats: on_progress(MetadataProgress(stats))
+        )
+    return ReconciliationResult(summary, monotonic() - started, metadata)

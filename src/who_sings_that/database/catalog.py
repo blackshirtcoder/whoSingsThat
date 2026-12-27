@@ -81,6 +81,9 @@ class StoredTrack:
     media_status: MediaStatus
     problems: tuple[CatalogProblem, ...]
     fingerprint: str | None = None
+    release_year: int | None = None
+    sung_language: str | None = None
+    artist_country: str | None = None
 
     @property
     def is_catalog_eligible(self) -> bool:
@@ -240,6 +243,9 @@ def _stored_track_from_row(row: TrackRow) -> StoredTrack:
         duration_seconds=row.duration_seconds,
         file_size_bytes=row.file_size_bytes,
         fingerprint=row.fingerprint,
+        release_year=row.release_year,
+        sung_language=row.sung_language,
+        artist_country=row.artist_country,
         metadata_source=MetadataSource(row.metadata_source),
         metadata_status=MetadataStatus(row.metadata_status),
         media_status=MediaStatus(row.media_status),

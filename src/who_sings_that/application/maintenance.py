@@ -18,6 +18,7 @@ from who_sings_that.catalog.rebuild_state import read_rebuild_confirmation
 from who_sings_that.catalog.reconciliation import (
     AnalysisProgress,
     DiscoveryProgress,
+    MetadataProgress,
     ReconciliationCancelled,
     ReconciliationPhase,
     ReconciliationProgress,
@@ -32,6 +33,7 @@ from who_sings_that.catalog.reconciliation_discovery import (
     RecordingPathError,
 )
 from who_sings_that.catalog.reconciliation_update import StaleReconciliationPlanError
+from who_sings_that.catalog.recording_metadata import MetadataStats
 from who_sings_that.domain import GameState
 
 type MaintenanceType = Literal["reconcile", "rebuild"]
@@ -90,6 +92,7 @@ class MaintenanceProgress:
     healthy: int = 0
     unhealthy: int = 0
     fraction: float | None = None
+    metadata: MetadataStats | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -390,7 +393,8 @@ class MaintenanceOperationController:
                     if isinstance(update, AnalysisProgress)
                     else None,
                     relative_directory=None,
-                    fraction=None,
+                    fraction=update.fraction,
+                    metadata=update.stats if isinstance(update, MetadataProgress) else None,
                 )
             self._snapshot = replace(current, progress=progress)
 

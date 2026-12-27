@@ -14,7 +14,7 @@ from alembic.util import CommandError
 from sqlalchemy.exc import SQLAlchemyError
 
 from .engine import create_sqlite_engine
-from .migration import migrate, migration_config, read_revision, verify_baseline_schema
+from .migration import migrate, migration_config, read_revision, verify_schema
 
 _SQLITE_SIDECARS = ("-journal", "-wal", "-shm")
 
@@ -38,7 +38,7 @@ def _verify_database(path: Path, scripts: ScriptDirectory, head: str) -> None:
         if database.execute("PRAGMA foreign_key_check").fetchone() is not None:
             raise RuntimeError("SQLite foreign-key check failed.")
 
-        verify_baseline_schema(database, scripts)
+        verify_schema(database, scripts)
         if database.execute(
             "SELECT * FROM playback_preferences ORDER BY kind"
         ).fetchall() != [("factory", "30", "30", "10", None), ("remembered", "30", "30", "10", None)]:

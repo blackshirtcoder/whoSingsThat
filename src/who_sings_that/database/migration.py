@@ -15,6 +15,7 @@ from sqlalchemy import Engine
 
 from .engine import create_sqlite_engine
 
+METADATA_REVISION = "0002_recording_metadata"
 BASELINE_REVISION = "0001_wst_production_baseline"
 
 
@@ -57,22 +58,34 @@ def read_revision(database: sqlite3.Connection) -> str:
     return rows[0][0]
 
 
-def verify_baseline_schema(database: sqlite3.Connection, scripts: ScriptDirectory) -> None:
+def verify_schema(database: sqlite3.Connection, scripts: ScriptDirectory) -> None:
     baseline = scripts.get_revision(BASELINE_REVISION).module
+    expected = {statement.strip() for statement in baseline.SCHEMA}
+    if read_revision(database) == METADATA_REVISION:
+        # Let SQLite reproduce its exact CREATE TABLE rewrite for ADD COLUMN.
+        tracks = next(sql for sql in expected if sql.startswith("CREATE TABLE tracks "))
+        with closing(sqlite3.connect(":memory:")) as reference:
+            reference.execute(tracks)
+            for sql in scripts.get_revision(METADATA_REVISION).module.ALTERATIONS:
+                reference.execute(sql)
+            expected.remove(tracks)
+            expected.add(reference.execute(
+                "SELECT sql FROM sqlite_schema WHERE name = 'tracks'"
+            ).fetchone()[0])
     definitions = {
         sql
         for (sql,) in database.execute("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL")
     }
-    if not all(statement.strip() in definitions for statement in baseline.SCHEMA):
-        raise DatabaseCompatibilityError("The production baseline schema is incomplete or altered.")
+    if not expected <= definitions:
+        raise DatabaseCompatibilityError("The production schema is incomplete or altered.")
 
 
 def _inspect_database(path: Path, scripts: ScriptDirectory) -> str:
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as database:
         database.execute("BEGIN")
         revision = read_revision(database)
-        if revision == BASELINE_REVISION:
-            verify_baseline_schema(database, scripts)
+        if revision in (BASELINE_REVISION, METADATA_REVISION):
+            verify_schema(database, scripts)
         return revision
 
 

@@ -70,7 +70,7 @@ def stored(observation, track_id=WIDE_ID):
         **{
             field.name: getattr(observation, field.name)
             for field in fields(StoredTrack)
-            if field.name not in {"track_id", "created_at"}
+            if hasattr(observation, field.name)
         },
     )
 
