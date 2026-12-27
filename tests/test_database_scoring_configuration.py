@@ -47,7 +47,7 @@ def test_factory_playback_restore_lobby_snapshot_and_restart(tmp_path: Path) -> 
             WHERE kind = 'remembered'
         """))
     path = "/api/admin/playback-scoring"
-    expected = ScoringConfiguration(11, 17, 43, Decimal("2.25001"))
+    expected = ScoringConfiguration(11, 17, 43, Decimal("2.25001"), -7)
     try:
         with TestClient(create_app(settings)) as client, client.websocket_connect("/ws") as host:
             send(host, "establish_identity", projection="game_discovery")
@@ -60,6 +60,7 @@ def test_factory_playback_restore_lobby_snapshot_and_restart(tmp_path: Path) -> 
                 "artist_base_score": "11",
                 "title_base_score": "17",
                 "both_base_score": "43",
+                "neither_base_score": "-7",
                 "maximum_score_multiplier": "2.25001",
             }
             committed = client.put(path, json={"fingerprint": original["fingerprint"], "values": new})
@@ -93,7 +94,7 @@ def test_factory_playback_restore_lobby_snapshot_and_restart(tmp_path: Path) -> 
             send(host, "establish_identity", projection="game_discovery")
             _, lobby = send(host, "create_game", projection="state_snapshot", display_name="Next")
             assert lobby["settings"] == factory
-            assert lobby["scoring"]["base_points"] == {"artist": 11, "title": 17, "both": 43, "neither": 0}
+            assert lobby["scoring"]["base_points"] == {"artist": 11, "title": 17, "both": 43, "neither": -7}
             assert lobby["scoring"]["maximum_multiplier"] == 2.25001
     finally:
         database.dispose()
@@ -101,6 +102,7 @@ def test_factory_playback_restore_lobby_snapshot_and_restart(tmp_path: Path) -> 
 
 @pytest.mark.parametrize(("change", "error"), [
     ("DELETE FROM scoring_configuration", "Missing scoring_configuration"),
+    ("UPDATE scoring_configuration SET neither_base_score = '5'", "neither_base_score"),
     ("UPDATE scoring_configuration SET artist_base_score = '-1'", "artist_base_score"),
     ("UPDATE scoring_configuration SET title_base_score = '1.5'", "title_base_score"),
     ("UPDATE scoring_configuration SET both_base_score = '2147483648'", "both_base_score"),
@@ -138,7 +140,7 @@ def test_invalid_scoring_configuration_rejects_game_creation(tmp_path: Path, cha
         state = client.get("/api/admin/playback-scoring").json()
         assert state["field_errors"]
         state["values"].update(artist_base_score="0", title_base_score="7",
-                               both_base_score="23", maximum_score_multiplier="1.0")
+                               neither_base_score="0", both_base_score="23", maximum_score_multiplier="1.0")
         response = client.put("/api/admin/playback-scoring", json={
             "values": state["values"], "fingerprint": state["fingerprint"],
         })

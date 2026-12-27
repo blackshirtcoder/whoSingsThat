@@ -1269,6 +1269,46 @@ class GameEngine:
     ) -> RoundTermination:
         """Apply transition F using an application-trusted receipt timestamp."""
 
+        game, active_round, token, receipt = self._validate_buzz_opportunity(
+            game_session_id, round_id, requesting_browser_token, received_at_monotonic
+        )
+        termination = RoundTermination(
+            reason=RoundTerminationReason.BUZZ,
+            winning_browser_token=token,
+            buzz_elapsed_seconds=(receipt - active_round.playback_started_monotonic),
+        )
+        game.round_termination = termination
+        self._transition_to(GameState.AWAITING_REVEAL)
+        return termination
+
+    def surrender(
+        self,
+        game_session_id: UUID,
+        round_id: UUID,
+        requesting_browser_token: str,
+        received_at_monotonic: float,
+    ) -> RoundTermination | None:
+        """Forfeit one buzz opportunity without changing audio or scoring."""
+        game, _, token, _ = self._validate_buzz_opportunity(
+            game_session_id, round_id, requesting_browser_token, received_at_monotonic
+        )
+        game.surrendered_browser_tokens |= {token}
+        return self._expire_if_all_surrendered(game)
+
+    def _expire_if_all_surrendered(self, game: GameSession) -> RoundTermination | None:
+        if self._state is GameState.PLAYING:
+            surrendered, eligible = game.surrender_counts()
+            if eligible and surrendered == eligible:
+                return self._expire_playback(game)
+        return None
+
+    def _validate_buzz_opportunity(
+        self,
+        game_session_id: UUID,
+        round_id: UUID,
+        requesting_browser_token: str,
+        received_at_monotonic: float,
+    ) -> tuple[GameSession, ActiveRound, str, float]:
         self._reject_if_songmaster_recovery_active("buzzing")
 
         game, active_round = self._current_playing_round_for_event(
@@ -1294,6 +1334,9 @@ class GameEngine:
                 "the requesting member is not eligible for this round"
             )
 
+        if token in game.surrendered_browser_tokens:
+            raise BuzzNotAllowedError("this member has already given up")
+
         receipt = self._validated_monotonic_timestamp(
             received_at_monotonic,
             error_type=BuzzNotAllowedError,
@@ -1304,14 +1347,7 @@ class GameEngine:
         if receipt >= active_round.playback_deadline_monotonic:
             raise BuzzNotAllowedError("buzz was received at or after the deadline")
 
-        termination = RoundTermination(
-            reason=RoundTerminationReason.BUZZ,
-            winning_browser_token=token,
-            buzz_elapsed_seconds=(receipt - active_round.playback_started_monotonic),
-        )
-        game.round_termination = termination
-        self._transition_to(GameState.AWAITING_REVEAL)
-        return termination
+        return game, active_round, token, receipt
 
     def playback_timed_out(
         self,
@@ -1339,6 +1375,10 @@ class GameEngine:
                 "playback timeout arrived before the authoritative deadline"
             )
 
+        return self._expire_playback(game)
+
+    def _expire_playback(self, game: GameSession) -> RoundTermination:
+        """Transition G for deadline expiry or unanimous surrender."""
         termination = RoundTermination(
             reason=RoundTerminationReason.PLAYBACK_TIMEOUT,
         )
@@ -1592,10 +1632,6 @@ class GameEngine:
             + new_points
             - completed.awarded_points
         )
-        if adjusted_score < 0:
-            raise DomainInvariantError(
-                "replacement scoring cannot make a cumulative score negative"
-            )
         replacement = CompletedRound(
             active_round=completed.active_round,
             termination=completed.termination,
@@ -2372,6 +2408,7 @@ class GameEngine:
         member.browser_audio_usable = False
         self._retire_preparation_target(game, token)
         self._void_round_for_playback_client_loss(token)
+        self._expire_if_all_surrendered(game)
         try:
             self._validate_state_invariants(self._state)
         except Exception:
@@ -2786,6 +2823,7 @@ class GameEngine:
         game.displayed_deck_position = game.active_round.original_deck_position
         game.displayed_artist = None
         game.displayed_title = None
+        game.surrendered_browser_tokens = frozenset()
         game.buzzing_enabled = True
 
     def _enter_awaiting_reveal(self) -> None:
@@ -2976,16 +3014,16 @@ class GameEngine:
                 winner = termination.winning_browser_token
                 elapsed = termination.buzz_elapsed_seconds
                 choice = completed.scoring_choice
-                multiplier = (
-                    None
-                    if elapsed is None or choice is None
-                    else exact_speed_multiplier(
+                multiplier = None
+                if choice is ScoringChoice.NEITHER:
+                    multiplier = Decimal(1)
+                elif elapsed is not None and choice is not None:
+                    multiplier = exact_speed_multiplier(
                         active.playback_duration_seconds,
                         active.speed_bonus_plateau_percent / 100,
                         elapsed,
                         game.scoring_configuration,
                     )
-                )
                 deck_entries.append(
                     HistoricalDeckEntry(
                         **common,
@@ -3348,10 +3386,9 @@ class GameEngine:
             if (
                 isinstance(member.committed_score, bool)
                 or not isinstance(member.committed_score, int)
-                or member.committed_score < 0
             ):
                 raise DomainInvariantError(
-                    "game member committed score must be a non-negative integer"
+                    "game member committed score must be an integer"
                 )
         for browser_identity, member_token in game.active_membership_by_browser.items():
             member = game.members.get(member_token)
@@ -3603,10 +3640,9 @@ class GameEngine:
         if (
             isinstance(completed.awarded_points, bool)
             or not isinstance(completed.awarded_points, int)
-            or completed.awarded_points < 0
         ):
             raise DomainInvariantError(
-                "completed-round points must be a non-negative integer"
+                "completed-round points must be an integer"
             )
         termination = completed.termination
         if not isinstance(termination, RoundTermination):
@@ -3655,10 +3691,6 @@ class GameEngine:
             if completed.awarded_points != expected_points:
                 raise DomainInvariantError(
                     "completed buzz points must match its original scoring inputs"
-                )
-            if game.members[winner].committed_score < completed.awarded_points:
-                raise DomainInvariantError(
-                    "the winner's cumulative score must include the current award"
                 )
         else:
             raise DomainInvariantError(
@@ -4027,7 +4059,9 @@ class GameEngine:
         game = self._active_game
         if game is None:
             raise DomainInvariantError("PLAYING requires an active game")
-        self._validate_actual_round_facts(game, state_name="PLAYING")
+        active = self._validate_actual_round_facts(game, state_name="PLAYING")
+        if not game.surrendered_browser_tokens <= active.buzz_eligible_browser_tokens:
+            raise DomainInvariantError("only eligible players may surrender")
         if game.round_termination is not None:
             raise DomainInvariantError("PLAYING cannot have round termination facts")
         if game.buzzing_enabled is not True:

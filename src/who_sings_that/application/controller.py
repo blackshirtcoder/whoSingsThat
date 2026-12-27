@@ -49,6 +49,7 @@ from who_sings_that.domain import (
     PreparationEventResult,
     PreparationOutcome,
     ResolvedPlaylist,
+    RoundTerminationReason,
     SongmasterRecovery,
     SongmasterRecoveryStatus,
     SongmasterTransferNotAllowedError,
@@ -108,6 +109,7 @@ from .messages import (
     SetGameSettingsRequest,
     SongmasterReconnectGraceExpiredEvent,
     StartGameRequest,
+    SurrenderRequest,
     SystemEvent,
     TransferSongmasterByPublicIdRequest,
     TransferSongmasterRequest,
@@ -184,10 +186,10 @@ class SystemEventRejection:
 
 
 @dataclass(frozen=True, slots=True)
-class _TrustedBuzzSubmission:
+class _TrustedRoundSubmission:
     """Application-owned metadata attached at authoritative request ingress."""
 
-    request: BuzzRequest
+    request: BuzzRequest | SurrenderRequest
     received_at_monotonic: float
 
 
@@ -203,7 +205,7 @@ class _TrustedConnectionSubmission:
 class _QueuedMessage:
     message: (
         AuthoritativeMessage
-        | _TrustedBuzzSubmission
+        | _TrustedRoundSubmission
         | _TrustedConnectionSubmission
     )
     response: asyncio.Future[Any] | None
@@ -623,12 +625,10 @@ class GameController:
 
         response = asyncio.get_running_loop().create_future()
         response.add_done_callback(_observe_response_exception)
-        queued_request: ClientRequest | _TrustedBuzzSubmission = request
-        if isinstance(request, BuzzRequest):
-            # This is the current trusted ingress boundary. Future WebSocket
-            # integration must perform this capture promptly when the message
-            # reaches authoritative server code, before any queue wait.
-            queued_request = _TrustedBuzzSubmission(
+        queued_request: ClientRequest | _TrustedRoundSubmission = request
+        if isinstance(request, (BuzzRequest, SurrenderRequest)):
+            # Both actions use the same receipt boundary before any queue wait.
+            queued_request = _TrustedRoundSubmission(
                 request=request,
                 received_at_monotonic=self._game_engine.monotonic_time(),
             )
@@ -727,7 +727,7 @@ class GameController:
         self,
         message: (
             AuthoritativeMessage
-            | _TrustedBuzzSubmission
+            | _TrustedRoundSubmission
             | _TrustedConnectionSubmission
         ),
     ) -> object:
@@ -744,20 +744,26 @@ class GameController:
             )
             return self._dispatch(message.request)
 
-        if isinstance(message, _TrustedBuzzSubmission):
+        if isinstance(message, _TrustedRoundSubmission):
             request = message.request
             self._require_current_connection(
                 request.game_session_id,
                 request.requesting_browser_token,
                 request.source_connection_id,
             )
-            result = self._game_engine.accept_buzz(
+            action = (
+                self._game_engine.surrender
+                if isinstance(request, SurrenderRequest)
+                else self._game_engine.accept_buzz
+            )
+            result = action(
                 request.game_session_id,
                 request.round_id,
                 request.requesting_browser_token,
                 message.received_at_monotonic,
             )
-            self._retire_playback_timeout()
+            if result is not None:
+                self._retire_playback_timeout()
             return result
 
         if isinstance(message, _TrustedConnectionSubmission):
@@ -1100,7 +1106,7 @@ class GameController:
             raise DomainInvariantError(
                 "validated current connection could not be retired"
             )
-        if was_playing and self._game_engine.state is GameState.ROUND_COMPLETE:
+        if was_playing and self._game_engine.state is not GameState.PLAYING:
             self._retire_playback_timeout()
         if recovery is not None:
             self._retire_preparation_timeout()
@@ -1147,7 +1153,7 @@ class GameController:
             message,
             (
                 CurrentConnectionRequest,
-                _TrustedBuzzSubmission,
+                _TrustedRoundSubmission,
                 _TrustedConnectionSubmission,
             ),
         ):
@@ -1358,7 +1364,9 @@ class GameController:
     def _audio_stop_reason(message: object, game: object) -> AudioStopReason:
         if isinstance(message, BuzzRequest):
             return AudioStopReason.ACCEPTED_BUZZ
-        if isinstance(message, PlaybackTimeoutEvent):
+        termination = getattr(game, "round_termination", None)
+        if termination is not None and termination.reason is RoundTerminationReason.PLAYBACK_TIMEOUT:
+            # Deadline, final surrender and disconnect all use transition G.
             return AudioStopReason.PLAYBACK_TIMEOUT
         if isinstance(message, EndGameRequest):
             return AudioStopReason.GAME_TERMINATION

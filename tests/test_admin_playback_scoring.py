@@ -18,6 +18,7 @@ DEFAULTS = {
     "artist_base_score": "20",
     "title_base_score": "20",
     "both_base_score": "60",
+    "neither_base_score": "0",
     "maximum_score_multiplier": "3",
 }
 CUSTOM = {
@@ -27,6 +28,7 @@ CUSTOM = {
     "artist_base_score": "0",
     "title_base_score": "31",
     "both_base_score": "0",
+    "neither_base_score": "-11",
     "maximum_score_multiplier": "1.125000000000000001",
 }
 
@@ -50,6 +52,9 @@ def save(admin_client, original, values):
     ("artist_base_score", "2147483648", "a whole number from 0 to 2,147,483,647"),
     ("title_base_score", "1.25", "a whole number, zero or more"),
     ("both_base_score", "1e2", "a whole number, zero or more"),
+    ("neither_base_score", "-2147483648", "to 0"),
+    ("neither_base_score", "1", "to 0"),
+    ("neither_base_score", "-1.5", "negative integer"),
     ("maximum_score_multiplier", "Infinity", "a number of at least 1"),
     ("maximum_score_multiplier", "0.999999999", "a number from 1 to 2,147,483,647"),
     ("maximum_score_multiplier", "1.0000000000000000001", "18 digits after the decimal point"),
@@ -70,6 +75,7 @@ def test_boundary_values_and_stale_save(admin_client):
     boundary = CUSTOM | {
         "playback_duration_seconds": "1",
         "speed_bonus_plateau_percent": "100",
+        "neither_base_score": "-2147483647",
         "artist_base_score": "2147483647",
         "title_base_score": "0",
         "both_base_score": "1",

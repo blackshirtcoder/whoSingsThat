@@ -88,8 +88,8 @@ def test_archived_projection_including_actual_game_members_and_corrections(archi
         (1, "Maya Ortiz", winner_score), (1, "Théo Martin", winner_score),
         (3, "Nora Ellis", 0), (3, "Sam Rivera", 0), (3, "Lila Brooks", 0),
     ]
-    scoring = ("artist_base_score", "title_base_score", "both_base_score", "maximum_score_multiplier")
-    assert tuple(detail[key] for key in scoring) == (20, 20, 60, "3.0")
+    scoring = ("artist_base_score", "title_base_score", "both_base_score", "maximum_score_multiplier", "neither_base_score")
+    assert tuple(detail[key] for key in scoring) == (20, 20, 60, "3.0", 0)
     old = read(client.get(f"{HISTORY}/{legacy.game_session_id}"))
     assert all(old[key] is None for key in scoring)
     assert "playback_duration_seconds" not in detail

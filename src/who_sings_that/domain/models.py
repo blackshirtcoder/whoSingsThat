@@ -549,10 +549,21 @@ class GameSession:
     pending_audio_preparation: PendingAudioPreparation | None = None
     audio_preparation_responses: AudioPreparationResponseState | None = None
     buzzing_enabled: bool = False
+    surrendered_browser_tokens: frozenset[str] = frozenset()
     displayed_deck_position: int | None = None
     displayed_artist: str | None = None
     displayed_title: str | None = None
     completed_game_history: CompletedGameHistory | None = None
+
+    def surrender_counts(self) -> tuple[int, int]:
+        """Connected surrenders and total connected contestants in the frozen set."""
+        if self.active_round is None:
+            return 0, 0
+        connected = {
+            token for token in self.active_round.buzz_eligible_browser_tokens
+            if self.members[token].connected
+        }
+        return len(connected & self.surrendered_browser_tokens), len(connected)
 
     @property
     def songmaster(self) -> GameMember:

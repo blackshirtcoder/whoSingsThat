@@ -13,7 +13,7 @@ from .models import ScoringConfigurationRow
 
 BASE_SCORE_FIELDS = ("artist_base_score", "title_base_score", "both_base_score")
 MULTIPLIER_FIELD = "maximum_score_multiplier"
-SCORING_FIELDS = (*BASE_SCORE_FIELDS, MULTIPLIER_FIELD)
+SCORING_FIELDS = (*BASE_SCORE_FIELDS, MULTIPLIER_FIELD, "neither_base_score")
 
 
 class ScoringConfigurationError(RuntimeError):
@@ -34,7 +34,14 @@ def parse_scoring_configuration(values: dict[str, str]) -> ScoringConfiguration:
     maximum = values[MULTIPLIER_FIELD]
     if not isinstance(maximum, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", maximum):
         raise InvalidScoringValue(MULTIPLIER_FIELD, "must be a number of at least 1, such as 1 or 2.5.")
-    return ScoringConfiguration(*bases, Decimal(maximum))
+    neither = values["neither_base_score"]
+    if not isinstance(neither, str) or not re.fullmatch(r"-?[0-9]+", neither):
+        raise InvalidScoringValue("neither_base_score", "must be zero or a negative integer.")
+    digits = neither.removeprefix("-").lstrip("0") or "0"
+    if len(digits) > 10:
+        raise InvalidScoringValue("neither_base_score", "is outside the supported point range.")
+    points = -int(digits) if neither.startswith("-") else int(digits)
+    return ScoringConfiguration(*bases, Decimal(maximum), neither_base_score=points)
 
 
 def load_scoring_configuration(engine: Engine) -> ScoringConfiguration:

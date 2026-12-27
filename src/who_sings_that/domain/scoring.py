@@ -38,8 +38,13 @@ class ScoringConfiguration:
     title_base_score: int = 20
     both_base_score: int = 60
     maximum_score_multiplier: Decimal = Decimal("3.0")
+    neither_base_score: int = 0
 
     def __post_init__(self) -> None:
+        if type(self.neither_base_score) is not int or not -MAX_ROUND_POINTS <= self.neither_base_score <= 0:
+            raise InvalidScoringValue(
+                "neither_base_score", f"must be an integer from -{MAX_ROUND_POINTS:,} to 0"
+            )
         bases = []
         for name in ("artist_base_score", "title_base_score", "both_base_score"):
             value = getattr(self, name)
@@ -80,7 +85,7 @@ class ScoringConfiguration:
             case ScoringChoice.BOTH:
                 return self.both_base_score
             case ScoringChoice.NEITHER:
-                return 0
+                return self.neither_base_score
         raise TypeError("choice must be a ScoringChoice")
 
 
@@ -162,12 +167,14 @@ def calculate_points(
     elapsed_time: float | Decimal,
     configuration: ScoringConfiguration = DEFAULT_SCORING_CONFIGURATION,
 ) -> int:
-    """Return awarded points, truncated after applying the speed multiplier."""
+    """Return fixed Neither points or truncate the speed-adjusted award."""
 
     base = configuration.base_score(choice)
     duration_decimal, plateau_decimal, elapsed_decimal = _validated_inputs(
         duration, plateau_fraction, elapsed_time
     )
+    if choice is ScoringChoice.NEITHER:
+        return base
     maximum = Fraction(configuration.maximum_score_multiplier)
     duration_exact = Fraction(duration_decimal)
     plateau_end = Fraction(plateau_decimal) * duration_exact

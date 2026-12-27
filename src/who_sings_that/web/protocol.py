@@ -122,6 +122,7 @@ PAYLOAD_MODELS: Final[dict[str, type[ProtocolModel]]] = {
     "audio_preparation_failed": PreparationPayload,
     "acknowledge_audio_preparation_failure": PreparationPayload,
     "buzz": RoundPayload,
+    "surrender": RoundPayload,
     "reveal": RoundPayload,
     "select_score": ScoringPayload,
     "accept_score": ScoringPayload,

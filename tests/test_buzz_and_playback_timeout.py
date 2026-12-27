@@ -56,7 +56,7 @@ def resolved_playlist() -> ResolvedPlaylist:
             playlist_created_at=PLAYLIST_CREATED_AT,
             playlist_song_count=1,
         ),
-        tracks=(TrackReference(10, 180),),
+        tracks=(TrackReference(10, 180, artist="Test Artist", title="Test Song"),),
     )
 
 
@@ -357,3 +357,35 @@ def test_playing_and_awaiting_reveal_timing_outcome_invariants() -> None:
     )
     with pytest.raises(DomainInvariantError, match="cannot contain"):
         engine.validate_invariants()
+
+
+def test_solo_surrender_reuses_timeout_and_reveal():
+    engine, game, _, _ = playing_game(include_player=False)
+    result = engine.surrender(GAME_ID, ROUND_ID, "songmaster-token", 102)
+    assert result == RoundTermination(RoundTerminationReason.PLAYBACK_TIMEOUT)
+    assert engine.state is GameState.AWAITING_REVEAL
+    assert game.deck_pointer == 0
+    engine.reveal_answer(GAME_ID, ROUND_ID, "songmaster-token")
+    assert engine.state is GameState.ROUND_COMPLETE
+    assert game.deck_pointer == 1
+    assert game.last_completed_round.awarded_points == game.songmaster.committed_score == 0
+
+
+def test_surrender_membership_and_round_scope():
+    engine, game, _, _ = playing_game()
+    engine.join_game("late", "Late")
+    assert game.surrender_counts() == (0, 2)
+    with pytest.raises(BuzzNotAllowedError):
+        engine.surrender(GAME_ID, ROUND_ID, "late", 102)
+    with pytest.raises(BuzzNotAllowedError):
+        engine.surrender(GAME_ID, uuid4(), "player-token", 102)
+    engine.surrender(GAME_ID, ROUND_ID, "player-token", 103)
+    engine.disconnect_member("player-token")
+    assert game.surrender_counts() == (0, 1)
+    engine.record_connection_established("player-token", connection_changed=True)
+    assert game.surrender_counts() == (1, 2)
+    with pytest.raises(BuzzNotAllowedError):
+        engine.surrender(GAME_ID, ROUND_ID, "player-token", 104)
+    with pytest.raises(BuzzNotAllowedError):
+        buzz(engine, received_at=105)
+    assert engine.surrender(GAME_ID, ROUND_ID, "songmaster-token", 106).winning_browser_token is None

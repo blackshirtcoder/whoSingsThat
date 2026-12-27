@@ -1762,7 +1762,7 @@ async def test_audio_diagnostic_assets_and_safe_playlist_metadata_are_served(
     assert page.status_code == 200
     assert 'src="/static/audio-test.js?v=6"' in page.text
     assert './audio-player.js?v=32' in diagnostic.text
-    assert './socket-client.js?v=33' in diagnostic.text
+    assert './socket-client.js?v=34' in diagnostic.text
     assert "Enable Local Audio" in page.text
     assert "no-store" in page.headers["cache-control"]
     assert player.status_code == 200
@@ -2560,8 +2560,9 @@ async def test_pre_reveal_payloads_are_secret_and_provisional_score_replaces(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("surrender", [False, True])
 async def test_mid_round_join_and_reconnect_have_recipient_specific_eligibility(
-    running_server: RunningServer,
+    running_server: RunningServer, surrender: bool,
 ) -> None:
     (
         songmaster,
@@ -2578,7 +2579,10 @@ async def test_mid_round_join_and_reconnect_have_recipient_specific_eligibility(
         original_public_id = contestant_initial["payload"]["recipient"][
             "public_participant_id"
         ]
-        await _start_playing_round(running_server, songmaster)
+        round_id, _ = await _start_playing_round(running_server, songmaster)
+        payload = {"round_id": round_id}
+        if surrender:
+            assert (await _command(contestant, "surrender", payload))["ok"]
         await _identity(third)
         assert (
             await _command(
@@ -2589,6 +2593,10 @@ async def test_mid_round_join_and_reconnect_have_recipient_specific_eligibility(
         )["ok"]
         late_snapshot = await _next_state_after(third, state="playing")
         assert late_snapshot["payload"]["recipient"]["eligible_to_buzz"] is False
+        counts = late_snapshot["payload"]["current_round"]
+        assert counts["eligible_connected_count"] == 2
+        assert counts["surrendered_count"] == int(surrender)
+        assert not (await _command(third, "surrender", payload))["ok"]
         late_elapsed = late_snapshot["payload"]["playback_elapsed_seconds"]
         duration = late_snapshot["payload"]["scoring"]["duration_seconds"]
         assert 0 <= late_elapsed < duration
@@ -2612,7 +2620,11 @@ async def test_mid_round_join_and_reconnect_have_recipient_specific_eligibility(
             )
         )["ok"]
         resumed = await _next_state_after(replacement, state="playing")
-        assert resumed["payload"]["recipient"]["eligible_to_buzz"] is True
+        assert resumed["payload"]["recipient"]["eligible_to_buzz"] is not surrender
+        assert resumed["payload"]["recipient"]["surrendered"] is surrender
+        if surrender:
+            assert not (await _command(replacement, "buzz", payload))["ok"]
+            assert not (await _command(replacement, "surrender", payload))["ok"]
         elapsed = resumed["payload"]["playback_elapsed_seconds"]
         assert late_elapsed < elapsed < duration
         active_round = controller.game_engine.active_game.active_round

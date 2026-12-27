@@ -15,6 +15,7 @@ from sqlalchemy import Engine
 
 from .engine import create_sqlite_engine
 
+NEITHER_REVISION = "0003_neither_score"
 METADATA_REVISION = "0002_recording_metadata"
 BASELINE_REVISION = "0001_wst_production_baseline"
 
@@ -60,18 +61,22 @@ def read_revision(database: sqlite3.Connection) -> str:
 
 def verify_schema(database: sqlite3.Connection, scripts: ScriptDirectory) -> None:
     baseline = scripts.get_revision(BASELINE_REVISION).module
-    expected = {statement.strip() for statement in baseline.SCHEMA}
-    if read_revision(database) == METADATA_REVISION:
-        # Let SQLite reproduce its exact CREATE TABLE rewrite for ADD COLUMN.
-        tracks = next(sql for sql in expected if sql.startswith("CREATE TABLE tracks "))
-        with closing(sqlite3.connect(":memory:")) as reference:
-            reference.execute(tracks)
-            for sql in scripts.get_revision(METADATA_REVISION).module.ALTERATIONS:
+    revision = read_revision(database)
+    # Reproduce SQLite's exact CREATE TABLE rewrites for each ADD COLUMN.
+    with closing(sqlite3.connect(":memory:")) as reference:
+        for statement in baseline.SCHEMA:
+            reference.execute(statement)
+        steps = {
+            BASELINE_REVISION: (),
+            METADATA_REVISION: (METADATA_REVISION,),
+            NEITHER_REVISION: (METADATA_REVISION, NEITHER_REVISION),
+        }
+        for step in steps[revision]:
+            for sql in scripts.get_revision(step).module.ALTERATIONS:
                 reference.execute(sql)
-            expected.remove(tracks)
-            expected.add(reference.execute(
-                "SELECT sql FROM sqlite_schema WHERE name = 'tracks'"
-            ).fetchone()[0])
+        expected = {
+            sql for (sql,) in reference.execute("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL")
+        }
     definitions = {
         sql
         for (sql,) in database.execute("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL")
@@ -84,7 +89,7 @@ def _inspect_database(path: Path, scripts: ScriptDirectory) -> str:
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as database:
         database.execute("BEGIN")
         revision = read_revision(database)
-        if revision in (BASELINE_REVISION, METADATA_REVISION):
+        if revision in (BASELINE_REVISION, METADATA_REVISION, NEITHER_REVISION):
             verify_schema(database, scripts)
         return revision
 

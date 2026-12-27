@@ -53,6 +53,7 @@ def _validate(values: dict[str, str]) -> dict[str, str]:
         label = {
             "artist_base_score": "Artist base points",
             "title_base_score": "Title base points",
+            "neither_base_score": "Neither points",
             "both_base_score": "Both base points",
             "maximum_score_multiplier": "Maximum speed multiplier",
         }[error.field]

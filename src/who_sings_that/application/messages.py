@@ -204,6 +204,16 @@ class BuzzRequest(ClientRequest):
 
 
 @dataclass(frozen=True, slots=True)
+class SurrenderRequest(ClientRequest):
+    """Give up this member's buzz opportunity for one actual round."""
+
+    game_session_id: UUID
+    round_id: UUID
+    requesting_browser_token: str
+    source_connection_id: str
+
+
+@dataclass(frozen=True, slots=True)
 class RevealRequest(ClientRequest):
     """Request transition H or I for the current actual round."""
 
@@ -349,6 +359,7 @@ __all__ = [
     "SetGameSettingsRequest",
     "SongmasterReconnectGraceExpiredEvent",
     "StartGameRequest",
+    "SurrenderRequest",
     "SystemEvent",
     "TransferSongmasterByPublicIdRequest",
     "TransferSongmasterRequest",

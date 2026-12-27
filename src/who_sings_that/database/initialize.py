@@ -44,7 +44,7 @@ def _verify_database(path: Path, scripts: ScriptDirectory, head: str) -> None:
         ).fetchall() != [("factory", "30", "30", "10", None), ("remembered", "30", "30", "10", None)]:
             raise RuntimeError("Expected factory and remembered playback defaults.")
         if database.execute("SELECT * FROM scoring_configuration").fetchall() != [
-            (1, "20", "20", "60", "3")
+            (1, "20", "20", "60", "3", "0")
         ]:
             raise RuntimeError("Expected factory scoring configuration.")
         if database.execute("SELECT * FROM catalog_maintenance_state").fetchall() != [(1, None)]:

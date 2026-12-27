@@ -25,6 +25,7 @@ from who_sings_that.application import (
     RevealRequest,
     SelectProvisionalScoreRequest,
     StaleGameSessionError,
+    SurrenderRequest,
 )
 from who_sings_that.application.start_game import is_track_available
 from who_sings_that.catalog import (
@@ -45,6 +46,7 @@ from who_sings_that.database.playback_scoring import (
 )
 from who_sings_that.database.scoring_configuration import load_scoring_configuration
 from who_sings_that.domain import (
+    BuzzNotAllowedError,
     GameEngine,
     GameFinalizationResult,
     GameSettings,
@@ -126,13 +128,14 @@ def resolved_playlist(*tracks: TrackReference) -> ResolvedPlaylist:
     )
 
 
-def scoring_engine(*tracks: TrackReference, elapsed: float = 8):
+def scoring_engine(*tracks: TrackReference, elapsed: float = 8, neither: int = 0):
     monotonic_clock = MutableMonotonicClock()
     engine = GameEngine(
         GameSettings(
             playback_duration_seconds=30,
             speed_bonus_plateau_percent=Decimal(10),
         ),
+        scoring_configuration=ScoringConfiguration(neither_base_score=neither),
         clock=AdvancingClock(),
         monotonic_clock=monotonic_clock,
         game_id_factory=lambda: GAME_ID,
@@ -588,10 +591,11 @@ async def test_fifo_finalization_before_correction_rejects_correction(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("first_choice, neither", [(ScoringChoice.BOTH, 0), (ScoringChoice.NEITHER, -100)])
 async def test_two_successive_rounds_keep_cumulative_scoring_isolated(
-    controller_storage: tuple[Engine, Path],
+    controller_storage: tuple[Engine, Path], first_choice, neither,
 ) -> None:
-    engine, game, monotonic_clock, first_round = scoring_engine()
+    engine, game, monotonic_clock, first_round = scoring_engine(neither=neither)
     controller = make_controller(controller_storage, engine)
     await controller.start()
     first = await controller.submit_request(
@@ -607,7 +611,7 @@ async def test_two_successive_rounds_keep_cumulative_scoring_isolated(
             GAME_ID,
             first_round.round_id,
             "songmaster-token",
-            ScoringChoice.BOTH,
+            first_choice,
         )
     )
 
@@ -626,6 +630,11 @@ async def test_two_successive_rounds_keep_cumulative_scoring_isolated(
     await controller._queue.join()
     assert game.active_round is not None
     second_round = game.active_round
+    with pytest.raises(BuzzNotAllowedError):
+        await controller.submit_request(
+            SurrenderRequest(GAME_ID, first_round.round_id, "winner-token", "winner-connection")
+        )
+    assert game.surrender_counts() == (0, 2)
     monotonic_clock.value = second_round.playback_started_monotonic + 15
     await controller.submit_request(
         BuzzRequest(
@@ -656,10 +665,10 @@ async def test_two_successive_rounds_keep_cumulative_scoring_isolated(
     )
 
     assert first.awarded_points == calculate_points(
-        ScoringChoice.BOTH, 30, Decimal(".1"), 8
+        first_choice, 30, Decimal(".1"), 8, game.scoring_configuration
     )
-    assert second.awarded_points == 0
-    assert game.members["winner-token"].committed_score == first.awarded_points
+    assert second.awarded_points == neither
+    assert game.members["winner-token"].committed_score == first.awarded_points + neither
     assert game.last_completed_round is second
     assert game.scoring_correction_round_id == second_round.round_id
     await controller.stop()
@@ -748,5 +757,34 @@ async def test_exact_boundary_award_agrees_in_projection_commit_and_history(
         assert entry.awarded_points == 80 and entry.buzz_elapsed_seconds == Decimal("25.5")
         assert entry.scoring_multiplier is not None
         assert archived.scoring_configuration == game.scoring_configuration
+    finally:
+        await controller.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("elapsed", [0, 8, 29.99])
+async def test_fixed_neither_negative_totals_correction_and_history(controller_storage, elapsed):
+    engine, game, _, active = scoring_engine(TRACKS[0], elapsed=elapsed, neither=-17)
+    controller = make_controller(controller_storage, engine)
+    await controller.start()
+    try:
+        args = (GAME_ID, active.round_id, "songmaster-token")
+        await controller.submit_request(SelectProvisionalScoreRequest(*args, ScoringChoice.NEITHER))
+        assert controller.latest_projection.public.round_status["provisional_points"] == -17
+        await controller.submit_request(AcceptScoreRequest(*args, ScoringChoice.NEITHER))
+        assert game.members["winner-token"].committed_score == -17
+        for choice in (ScoringChoice.BOTH, ScoringChoice.NEITHER, ScoringChoice.NEITHER):
+            await controller.submit_request(CorrectScoreRequest(*args, choice))
+            assert game.members["winner-token"].committed_score == (
+                -17 if choice is ScoringChoice.NEITHER else calculate_points(choice, 30, Decimal(".1"), elapsed)
+            )
+        await controller.submit_request(FinishGameRequest(GAME_ID, "songmaster-token"))
+        assert [(row.rank, row.score) for row in game.final_standings] == [(1, 0), (2, -17)]
+        saved = get_completed_game_history(controller_storage[0], GAME_ID)
+        assert saved.scoring_configuration.neither_base_score == -17
+        entry, = saved.deck_entries
+        assert entry.base_score == entry.awarded_points == -17
+        assert entry.scoring_multiplier == 1
+        assert min(p.final_score for p in saved.participants) == -17
     finally:
         await controller.stop()

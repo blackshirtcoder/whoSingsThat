@@ -58,12 +58,14 @@ class RecipientProjection:
     browser_audio_usable: bool
     can_act: bool
     available_songmaster_operations: tuple[str, ...]
+    surrendered: bool = False
 
     def to_payload(self) -> dict[str, Any]:
         return {
             "public_participant_id": str(self.public_participant_id),
             "is_songmaster": self.is_songmaster,
             "eligible_to_buzz": self.eligible_to_buzz,
+            "surrendered": self.surrendered,
             "has_authoritative_connection": self.has_authoritative_connection,
             "has_control_privileges": self.has_control_privileges,
             "audio_enabled": self.audio_enabled,
@@ -349,6 +351,9 @@ def build_authoritative_projection(
         point_drops = scoring_point_drops(duration, plateau_fraction, game.scoring_configuration)
         if active_playback is not None:
             round_status["point_drops"] = point_drops
+            surrendered_count, eligible_count = game.surrender_counts()
+            round_status["surrendered_count"] = surrendered_count
+            round_status["eligible_connected_count"] = eligible_count
     standings = tuple(
         {
             "rank": item.rank,
@@ -404,8 +409,10 @@ def build_authoritative_projection(
             continue
         is_songmaster = token == game.songmaster_browser_token
         suspended = game.songmaster_recovery is not None
+        surrendered = state is GameState.PLAYING and token in game.surrendered_browser_tokens
         eligible = bool(
-            state is GameState.PLAYING
+            not surrendered
+            and state is GameState.PLAYING
             and game.buzzing_enabled
             and game.active_round is not None
             and token in game.active_round.buzz_eligible_browser_tokens
@@ -425,6 +432,7 @@ def build_authoritative_projection(
                     public_participant_id=member.public_participant_id,
                     is_songmaster=is_songmaster,
                     eligible_to_buzz=eligible,
+                    surrendered=surrendered,
                     has_authoritative_connection=True,
                     has_control_privileges=(
                         is_songmaster and member.connected and not suspended

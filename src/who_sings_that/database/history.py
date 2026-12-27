@@ -106,6 +106,7 @@ def save_completed_game_history(
                     artist_base_score=None if scoring is None else scoring.artist_base_score,
                     title_base_score=None if scoring is None else scoring.title_base_score,
                     both_base_score=None if scoring is None else scoring.both_base_score,
+                    neither_base_score=None if scoring is None else scoring.neither_base_score,
                     maximum_score_multiplier=(
                         None if scoring is None else str(scoring.maximum_score_multiplier)
                     ),
@@ -246,6 +247,7 @@ def get_completed_game_history(
                     root.title_base_score,
                     root.both_base_score,
                     Decimal(root.maximum_score_multiplier),
+                    neither_base_score=root.neither_base_score or 0,
                 )
             ),
             participants=tuple(
@@ -380,6 +382,9 @@ def _history_hash(history: CompletedGameHistory) -> str:
     if history.scoring_configuration is None:
         # Preserve idempotency for archives written before scoring snapshots.
         del values["scoring_configuration"]
+    elif history.scoring_configuration.neither_base_score == 0:
+        # Older snapshots implicitly scored Neither as zero.
+        del values["scoring_configuration"]["neither_base_score"]
     payload = json.dumps(
         values,
         ensure_ascii=False,

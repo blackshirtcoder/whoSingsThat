@@ -14,10 +14,12 @@ from who_sings_that.application import (
     BuzzRequest,
     ControllerFailedError,
     GameController,
+    MemberDisconnectedEvent,
     PlayAudioCommand,
     PlaybackTimeoutEvent,
     PlaySongRequest,
     StopAudioCommand,
+    SurrenderRequest,
     SystemEvent,
 )
 from who_sings_that.database import create_sqlite_engine
@@ -804,4 +806,73 @@ async def test_fatal_failure_cleans_up_playback_timer(
 
     assert controller.playback_timeout_active is False
     with pytest.raises(ControllerFailedError):
+        await controller.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("first", [BuzzRequest, SurrenderRequest])
+async def test_same_player_buzz_surrender_fifo(controller_storage, first):
+    engine = playing_engine(MutableMonotonicClock(100))
+    controller = gated_controller(controller_storage, engine)
+    await controller.start()
+    try:
+        args = (GAME_ID, ROUND_ID, "player-token", "player-connection")
+        second = SurrenderRequest if first is BuzzRequest else BuzzRequest
+        accepted = asyncio.create_task(controller.submit_request(first(*args)))
+        await controller.tracking_queue.wait_for_put_count(1)
+        rejected = asyncio.create_task(controller.submit_request(second(*args)))
+        await controller.tracking_queue.wait_for_put_count(2)
+        controller.release_consumer.set()
+        await accepted
+        with pytest.raises(BuzzNotAllowedError):
+            await rejected
+        if first is SurrenderRequest:
+            assert engine.state is GameState.PLAYING
+            await controller.submit_request(
+                BuzzRequest(GAME_ID, ROUND_ID, "songmaster-token", "songmaster-connection")
+            )
+            assert engine.active_game.round_termination.winning_browser_token == "songmaster-token"
+        else:
+            assert engine.active_game.round_termination.winning_browser_token == "player-token"
+        assert engine.state is GameState.AWAITING_REVEAL
+    finally:
+        controller.release_consumer.set()
+        await controller.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("last", ["surrender", "disconnect", "deadline"])
+async def test_unanimity_and_deadline_share_one_stop(controller_storage, last):
+    controller, engine, clock, _, timer = await start_playback_through_controller(controller_storage)
+    controls = []
+    controller.add_audio_control_listener(controls.append)
+    try:
+        await controller.submit_request(
+            SurrenderRequest(GAME_ID, ROUND_ID, "songmaster-token", "songmaster-connection")
+        )
+        assert engine.state is GameState.PLAYING
+        assert controller.playback_timeout_active and not controls
+        status = controller.latest_projection.public.round_status
+        assert (status["surrendered_count"], status["eligible_connected_count"]) == (1, 2)
+        args = (GAME_ID, ROUND_ID, "player-token", "player-connection")
+        if last == "deadline":
+            clock.value = 130
+            with pytest.raises(BuzzNotAllowedError):
+                await controller.submit_request(SurrenderRequest(*args))
+            timer.release.set()
+            await controller.playback_timeout_processed.wait()
+        elif last == "disconnect":
+            controller.post_system_event(MemberDisconnectedEvent(GAME_ID, *args[2:]))
+            await controller._queue.join()
+        else:
+            await controller.submit_request(SurrenderRequest(*args))
+        assert engine.state is GameState.AWAITING_REVEAL
+        assert not controller.playback_timeout_active
+        assert engine.active_game.round_termination.reason is RoundTerminationReason.PLAYBACK_TIMEOUT
+        clock.value = 130
+        controller.post_system_event(PlaybackTimeoutEvent(GAME_ID, ROUND_ID))
+        await controller._queue.join()
+        assert [cmd.reason for cmd in controls] == [AudioStopReason.PLAYBACK_TIMEOUT]
+        assert controller.is_running
+    finally:
         await controller.stop()

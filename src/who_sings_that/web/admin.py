@@ -311,6 +311,7 @@ class PlaybackScoringValues(BaseModel):
     artist_base_score: str
     title_base_score: str
     both_base_score: str
+    neither_base_score: str
     maximum_score_multiplier: str
 
 
@@ -470,7 +471,6 @@ def catalog_metadata_options() -> dict[str, dict[str, str]]:
 async def edit_metadata(
     request: Request, track_id: Annotated[int, Path(gt=0, le=2**63 - 1)], body: MetadataEdit
 ) -> MetadataEdit | JSONResponse:
-    saved = await request.app.state.maintenance_controller.run_catalog_mutation(
     target = MetadataTarget(track_id=track_id, previous=body.previous)
     return await _save_metadata(request, body, [target])
 
@@ -482,6 +482,7 @@ async def edit_bulk_metadata(request: Request, body: BulkMetadataEdit) -> dict[s
 
 async def _save_metadata(request: Request, body: MetadataEdit | BulkMetadataEdit,
                          targets: list[MetadataTarget]):
+    saved = await request.app.state.maintenance_controller.run_catalog_mutation(
         partial(save_metadata, request.app.state.database_engine, body, targets)
     )
     if not saved:

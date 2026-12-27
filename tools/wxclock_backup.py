@@ -37,6 +37,7 @@ REVISION = "0001_wst_production_baseline"
 SCHEMA = "12bccf8170f8c573400218490d8a446e51875544f1d5b87969bcc46d888c76e2"
 SCHEMAS = {
     SCHEMA: REVISION,
+    "3a274f6e9de976ff5241f8475d4c5d7b3c084231e76a690c89852d519cd44f1c": "0003_neither_score",
     "705d11f46e5d72073134cfa702aa17e5dbc15cf9168dfefa8dd57ad7bf037a08": "0002_recording_metadata",
 }
 ARTIFACTS = {

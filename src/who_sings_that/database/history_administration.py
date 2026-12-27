@@ -58,6 +58,7 @@ class ArchivedGameDetails:
     artist_base_score: int | None
     title_base_score: int | None
     both_base_score: int | None
+    neither_base_score: int | None
     maximum_score_multiplier: Decimal | None
 
 
@@ -168,6 +169,7 @@ def read_archived_game_details(engine: Engine, game_id: UUID) -> ArchivedGameDet
             artist_base_score=game.artist_base_score,
             title_base_score=game.title_base_score,
             both_base_score=game.both_base_score,
+            neither_base_score=game.neither_base_score,
             maximum_score_multiplier=_decimal(game.maximum_score_multiplier),
         )
 

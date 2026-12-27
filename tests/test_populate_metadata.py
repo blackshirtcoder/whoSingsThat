@@ -14,6 +14,7 @@ from who_sings_that.database import create_sqlite_engine, list_tracks
 from who_sings_that.database.migration import (
     BASELINE_REVISION,
     METADATA_REVISION,
+    NEITHER_REVISION,
     migration_config,
     open_database,
 )
@@ -42,7 +43,7 @@ def test_existing_catalog_upgrade_and_backup(tmp_path):
     assert (track.track_id, track.artist, track.title) == (1, "A", "B")
     assert track.release_year is track.sung_language is track.artist_country is None
     assert track.is_catalog_eligible and not track.problems
-    assert wxclock_backup.inventory(path)["revision"] == METADATA_REVISION
+    assert wxclock_backup.inventory(path)["revision"] == NEITHER_REVISION
     with closing(sqlite3.connect(path, autocommit=True)) as db:
         db.execute("UPDATE alembic_version SET version_num = ?", (BASELINE_REVISION,))
     with pytest.raises(wxclock_backup.Refused, match="wrong revision"):
@@ -122,3 +123,34 @@ def lookupSong(conn, *, artist, title, collection, enableWikidata):
     assert not second.metadata.interrupted and second.summary.outstanding_problems == 0
     assert [t.release_year for t in list_tracks(engine)] == [1955, None]
     assert all(t.is_catalog_eligible for t in list_tracks(engine))
+
+
+def test_metadata_revision_upgrades_snapshot_defaults_without_rewriting_history(tmp_path):
+    path = tmp_path / "dbx09.db"
+    engine = create_sqlite_engine(path)
+    with engine.begin() as connection:
+        config = migration_config()
+        config.attributes["connection"] = connection
+        command.upgrade(config, METADATA_REVISION)
+        connection.exec_driver_sql("UPDATE scoring_configuration SET artist_base_score = '32'")
+        for index, multiplier in enumerate([None, "3.0"]):
+            connection.exec_driver_sql("""
+                INSERT INTO completed_games (
+                    game_id, created_at, ended_at, end_reason, playback_offset_seconds,
+                    playback_duration_seconds, speed_bonus_plateau_percent, history_hash,
+                    artist_base_score, title_base_score, both_base_score, maximum_score_multiplier
+                ) VALUES (?, '2026-12-01', '2026-12-02', 'songmaster_ended_game',
+                          30, 30, '10', ?, ?, ?, ?, ?)
+            """, (str(index) * 36, str(index) * 64, *([20, 20, 60] if multiplier else [None]*3), multiplier))
+    engine.dispose()
+    assert wxclock_backup.inventory(path)["revision"] == METADATA_REVISION
+    engine = open_database(path)
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql(
+            "SELECT artist_base_score, neither_base_score FROM scoring_configuration"
+        ).one() == ("32", "0")
+        assert connection.exec_driver_sql(
+            "SELECT history_hash, neither_base_score FROM completed_games ORDER BY game_id"
+        ).all() == [("0"*64, None), ("1"*64, 0)]
+    engine.dispose()
+    assert wxclock_backup.inventory(path)["revision"] == NEITHER_REVISION

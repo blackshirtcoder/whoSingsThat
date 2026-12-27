@@ -52,6 +52,7 @@ class ScoringConfigurationRow(Base):
     artist_base_score: Mapped[str] = mapped_column(Text)
     title_base_score: Mapped[str] = mapped_column(Text)
     both_base_score: Mapped[str] = mapped_column(Text)
+    neither_base_score: Mapped[str] = mapped_column(Text)
     maximum_score_multiplier: Mapped[str] = mapped_column(Text)
 
 
@@ -303,6 +304,7 @@ class CompletedGameRow(Base):
     artist_base_score: Mapped[int | None] = mapped_column(Integer)
     title_base_score: Mapped[int | None] = mapped_column(Integer)
     both_base_score: Mapped[int | None] = mapped_column(Integer)
+    neither_base_score: Mapped[int | None] = mapped_column(Integer)
     maximum_score_multiplier: Mapped[str | None] = mapped_column(Text)
     history_hash: Mapped[str] = mapped_column(String(64), nullable=False)
 

@@ -52,6 +52,7 @@ from who_sings_that.application import (
     StaleConnectionError,
     StartGameRequest,
     StopAudioCommand,
+    SurrenderRequest,
     TransferSongmasterByPublicIdRequest,
 )
 from who_sings_that.application.maintenance import CatalogMaintenanceActiveError
@@ -885,7 +886,7 @@ class WebSocketTransport:
             self._controller.post_system_event(request)
             return {"accepted": True, "queued": True}
 
-        if isinstance(request, BuzzRequest):
+        if isinstance(request, (BuzzRequest, SurrenderRequest)):
             synchronized = await self._controller.submit_projected_request(
                 request,
                 member_token,
@@ -1035,8 +1036,9 @@ def _build_member_request(
             payload.preparation_id,
             token,
         )
-    if operation == "buzz":
-        return BuzzRequest(
+    if operation in {"buzz", "surrender"}:
+        request_type = BuzzRequest if operation == "buzz" else SurrenderRequest
+        return request_type(
             game_id,
             payload.round_id,
             token,
