@@ -105,8 +105,14 @@ class TrackResponse(BaseModel):
     problems: tuple[CatalogProblemResponse, ...]
 
 
+class CatalogTrackResponse(TrackResponse):
+    release_year: int | None
+    sung_language: str | None
+    artist_country: str | None
+
+
 class CatalogResponse(BaseModel):
-    tracks: tuple[TrackResponse, ...]
+    tracks: tuple[CatalogTrackResponse, ...]
     direct_playlist_counts: dict[str, int]
 
 
@@ -120,7 +126,7 @@ class TrackPlaylistMembershipResponse(BaseModel):
 
 
 class SongDetailsResponse(BaseModel):
-    track: TrackResponse
+    track: CatalogTrackResponse
     fingerprint: str | None
     diagnostics: tuple[str, ...]
     playlists: tuple[TrackPlaylistMembershipResponse, ...]
@@ -251,6 +257,7 @@ class ErrorDetail(BaseModel):
             "catalog_problem_not_found",
             "catalog_mutation_ineligible",
             "catalog_confirmation_stale",
+            "stale_metadata",
             "catalog_resolution_stale",
             "media_unavailable",
             "unsupported_media_type",

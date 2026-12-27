@@ -99,8 +99,10 @@ from .admin_catalog_problems import (
     problem_details,
     problem_summary,
 )
+from .admin_metadata import MetadataEdit, metadata_codes, save_metadata
 from .admin_models import (
     CatalogResponse,
+    CatalogTrackResponse,
     ConfirmDeletionRequest,
     CreatePlaylistRequest,
     DeletionImpactResponse,
@@ -120,7 +122,6 @@ from .admin_models import (
     SavePlaylistRequest,
     SongDetailsResponse,
     TrackPlaylistMembershipResponse,
-    TrackResponse,
 )
 from .admin_mutations import ExecuteMutation, MutationConfirmation, Selection
 
@@ -454,6 +455,25 @@ async def catalog_mutation(request: Request, body: ExecuteMutation) -> MutationR
     ))
 
 
+@router.get("/catalog/metadata-options")
+def catalog_metadata_options() -> dict[str, dict[str, str]]:
+    return metadata_codes()
+
+
+@router.patch("/catalog/{track_id}/metadata", response_model=MetadataEdit, responses=_CONFLICT)
+async def edit_metadata(
+    request: Request, track_id: Annotated[int, Path(gt=0, le=2**63 - 1)], body: MetadataEdit
+) -> MetadataEdit | JSONResponse:
+    saved = await request.app.state.maintenance_controller.run_catalog_mutation(
+        partial(save_metadata, request.app.state.database_engine, track_id, body)
+    )
+    if not saved:
+        return _error_response(409, ErrorDetail(
+            code="stale_metadata", message="This recording changed. Refresh the table before editing."
+        ))
+    return body
+
+
 @router.get("/catalog")
 def catalog(request: Request) -> CatalogResponse:
     """Read stored catalog facts and direct membership counts in one snapshot."""
@@ -464,7 +484,7 @@ def catalog(request: Request) -> CatalogResponse:
             select(PlaylistTrackRow.track_id, func.count()).group_by(PlaylistTrackRow.track_id)
         )
         return CatalogResponse(
-            tracks=tuple(TrackResponse.model_validate(track) for track in tracks),
+            tracks=tuple(CatalogTrackResponse.model_validate(track) for track in tracks),
             direct_playlist_counts={str(track_id): count for track_id, count in counts},
         )
 
@@ -493,7 +513,7 @@ def song_details(
             ]
         )
         return SongDetailsResponse(
-            track=TrackResponse.model_validate(track),
+            track=CatalogTrackResponse.model_validate(track),
             fingerprint=format_recording_fingerprint(track.fingerprint)
             if track.fingerprint
             else None,

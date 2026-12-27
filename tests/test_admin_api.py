@@ -97,6 +97,7 @@ def test_catalog_listing_edit_state_and_save_as(client, tracks):
     assert [track["track_id"] for track in catalog] == [bad, good]
     assert datetime.fromisoformat(catalog[0]["created_at"]).utcoffset() == timedelta(0)
     assert catalog[0] == {
+        "release_year": None, "sung_language": None, "artist_country": None,
         "track_id": bad, "created_at": catalog[0]["created_at"],
         "relative_path": "other/Unknown.mp3", "artist": None, "title": None,
         "duration_seconds": None, "file_size_bytes": 0,
@@ -105,6 +106,7 @@ def test_catalog_listing_edit_state_and_save_as(client, tracks):
         "problems": [{"code": "invalid_mp3", "message": "Invalid MP3 fixture"}],
     }
     assert catalog[1] == {
+        "release_year": None, "sung_language": None, "artist_country": None,
         "track_id": good, "created_at": catalog[1]["created_at"],
         "relative_path": "rock/band/Artist - Title.mp3", "artist": "Artist", "title": "Title",
         "duration_seconds": 120.5, "file_size_bytes": 100,
@@ -552,3 +554,39 @@ def test_song_details_reads_stored_facts_and_reverse_composition(
     assert unavailable["diagnostics"] == ["Invalid MP3 fixture"]
     error(client.get(f"{path}/{2**63 - 1}/details"), 404, "track_not_found")
     read(client.get(f"{path}/0/details"), 422)
+
+
+def test_inline_catalog_metadata(client, tracks):
+    good, _ = tracks
+    path = f"{ADMIN}/catalog/{good}"
+    names = read(client.get(f"{ADMIN}/catalog/metadata-options"))
+    assert names["sung_language"]["zxx"] == "Instrumental"
+    assert names["artist_country"]["IE"] == "Ireland"
+
+    def edit(field, previous, value):
+        return client.patch(f"{path}/metadata", json={
+            "field": field, "previous": previous, "value": value,
+        })
+
+    for field, value in [
+        ("artist", "Changed"), ("title", "Changed"), ("release_year", 9999),
+        ("release_year", "1981"), ("release_year", True), ("artist_country", "ZZ"),
+        ("artist_country", "USA"), ("sung_language", "eng,eng"),
+        ("sung_language", "zxx,eng"), ("sung_language", "en"), ("sung_language", ""),
+    ]:
+        error(edit(field, None, value), 422, "invalid_request")
+    values = {"release_year": 1981, "sung_language": "eng,deu", "artist_country": "IE"}
+    for field, value in values.items():
+        assert read(edit(field, None, value))["value"] == value
+    error(edit("release_year", None, 1980), 409, "stale_metadata")
+    current = read(client.get(f"{path}/details"))["track"]
+    assert all(current[k] == v for k, v in values.items())
+    read(edit("sung_language", "eng,deu", "und"))
+    read(edit("sung_language", "und", "zxx"))
+    values["sung_language"] = "zxx"
+    for field, value in values.items():
+        read(edit(field, value, None))
+    cleared = read(client.get(f"{path}/details"))["track"]
+    assert all(cleared[k] is None for k in values)
+    assert cleared["metadata_status"] == "complete" and not cleared["problems"]
+    assert (cleared["artist"], cleared["title"]) == ("Artist", "Title")
