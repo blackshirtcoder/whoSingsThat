@@ -1,9 +1,9 @@
-# Manual music synchronization on Steve and wxclock
+# Manual music synchronization on wxclock
 
-Steve uses the shared tool and [passed DBX-03](steve-dbx03.md).
-[DBX-04](wxclock-dbx04.md) installed the shared tool on wxclock and
-retired the M04 publisher, condition and inventory. Both hosts now use
-the operator workflow below. If recovering an old deployment, **never
+[DBX-05](wst-dbx05.md) retired Steve’s installation and sync shortcuts.
+Leave its SSD collection in place. [DBX-04](wxclock-dbx04.md) installed
+the shared tool on wxclock and retired the M04 publisher, condition and
+inventory. If recovering an old deployment, **never
 apply direct sync while the M04 startup condition is installed.**
 The historical M04 procedure is available at commit `1b18d278`.
 
@@ -21,25 +21,17 @@ preservation. This reads equal-size files on both sides. It applies only
 to the current invocation. Review the comparison mode printed at startup.
 Choose the same comparison mode for preview, apply and the follow-up check.
 
-| Operation on Steve | Command |
-|---|---|
-| Normal preview | `~/sync-music ~/music-sync.json` |
-| Normal apply | `~/sync-music ~/music-sync.json --apply` |
-| Checksum preview | `~/sync-music ~/music-sync.json --checksum` |
-| Checksum apply | `~/sync-music ~/music-sync.json --checksum --apply` |
-
 An audit requires no apply. If correcting a same-size, same-time edit,
 repeat `--checksum` on the approved apply. A normal apply will skip that edit.
 
 ## Operator workflow
 
-Use Linux system Python 3.10+ and rsync on PATH. Both hosts read
+Use Linux system Python 3.10+ and rsync on PATH. Wxclock reads
 `//synology01/syn01` mounted at `/mnt/synology01`. The source is
-`/mnt/synology01/audio/Music`. Each host has its own JSON file.
+`/mnt/synology01/audio/Music`.
 
 | Host | Configuration in this repository | Destination | Run as |
 |---|---|---|---|
-| Steve | [music-sync.example.json](../tools/music-sync.example.json) | `/mnt/extreme-ssd/WST Music`, exFAT UUID `14FC-C1C5` | chubbard |
 | wxclock | [wxclock-music.json](../tools/wxclock-music.json) | `/srv/wst/music`, ext4 on `/` | root |
 
 Keep the source stable. Confirm the actual mounts, device UUIDs, available
@@ -48,7 +40,6 @@ each source selection. Use the commands below only after installation.
 
 | Host | Preview |
 |---|---|
-| Steve | `~/sync-music ~/music-sync.json` |
 | wxclock | `sudo /usr/local/sbin/sync-music /etc/wst/wxclock-music.json` |
 
 1. Review each folder's itemized changes and rsync statistics. Expect
@@ -56,7 +47,7 @@ each source selection. Use the commands below only after installation.
    23 unmatched Rock removals in DBX-01. Investigate unexpected deletions
    and missing or unusually small collections. An accessible empty source
    can delete everything in its selected destination.
-2. Append **`--apply`** to that host's preview command to write. Each run
+2. Append **`--apply`** to the preview command to write. Each run
    evaluates the current source. Check exit status zero and `APPLY complete`.
 3. Repeat the preview. Expect no outstanding transfers or deletions. Check
    representative recordings, including Country, for readability by WST
@@ -64,12 +55,19 @@ each source selection. Use the commands below only after installation.
    visibility without editing them. Catalog changes are a separate manual
    WST Administration operation. A copied track need not appear in WST yet.
 
+After a successful sync, use **Administration → Catalog Songs → Reconcile Catalog**
+to refresh the catalog and fill missing Rock and Country metadata. This
+[second phase](wst-dbx06.md) retries gaps even on unchanged recordings.
+Allow a maintenance window and wait for the results before playing.
+See [DBX-09](wst-dbx09.md) for observed HDD timing. Rebuild discards
+existing edits and does not run the lookup phase.
+
 [The utility](../tools/sync_music.py) uses rsync once per selected directory.
 It preserves modification times and mirrors
 regular files (including sidecars) and directories. It skips source symlinks
 and special files. M04 selected only MP3s. Renames appear as additions and
 deletions. `--delete-after` affects the selected tree only. Keep unrelated
-files outside it. To expand, add a relative path to `folders` on each host.
+files outside it. To expand, add a relative path to `folders` in the installed configuration.
 Removing an entry leaves the local copy unmanaged unless another selection
 covers it. Use portable, nonoverlapping names with distinct case-insensitive
 spellings. Check case-only renames carefully on exFAT.
@@ -77,8 +75,7 @@ spellings. Check case-only renames carefully on exFAT.
 Use absolute, normalized paths. The configuration pairs an exact CIFS
 mount and share with the source root. For the destination, a mount of
 `/` selects wxclock's internal ext4 volume and requires an existing
-root:wst 0750 music root. A separate mount selects Steve's exFAT volume
-with the music root directly underneath. Both check the UUID.
+root:wst 0750 music root. The legacy exFAT mode remains available for tests. Both modes check the UUID.
 Missing selections, symlink path components, wrong mounts, unexpected
 nested mounts and concurrent writers fail validation. The tool performs no
 scheduling, service control, database work or catalog discovery. A failure
@@ -87,18 +84,6 @@ source, space, mount or access problem, preview again and complete the apply.
 Avoid catalog maintenance on a partial collection. There is no automatic
 undo or retained generation. Restore accidentally lost source files on the
 NAS before retrying.
-
-## Install on Steve
-
-From the reviewed checkout, check `readlink -f ~/sync-music`. An existing
-link to this checkout picks up script edits immediately. If absent, create
-it with `ln -s "$PWD/tools/sync_music.py" "$HOME/sync-music"`. Compare the
-private `~/music-sync.json` with the Steve configuration above. Preserve
-the original privately and update the selections, or for a new file use
-`install -m 0600 tools/music-sync.example.json ~/music-sync.json`.
-Follow the operator workflow. Keep the [SSD mount and service](development.md#steves-ssd-mount-established-in-f1)
-and the independent travel database unchanged. The Steve group named
-`wst-music` is unrelated to the retired wxclock executable.
 
 ## Transition wxclock
 

@@ -4,7 +4,8 @@ Use a disposable checkout for clean installation and acceptance verification.
 Use the [local setup instructions](../README.md#run-locally) to run the game.
 Run the commands below from the checkout root on a POSIX system.
 
-Wxclock is primary. See the [RC2 installation and recovery record](wst-p03.md).
+Wxclock is the sole operational host. See [DBX-05](wst-dbx05.md) and the
+[RC2 installation and recovery record](wst-p03.md).
 Use the [M08 production record](wxclock-m08.md) for URLs,
 cutover evidence and host roles. See the
 [production migration plan and acceptance gates](production-migration.md)
@@ -19,8 +20,8 @@ system units, access boundary, verification and disposable test procedure.
 See the [shared music procedure](wxclock-music.md) for the wxclock
 transition and manual maintenance. For disposable application checks,
 redirect the database and music to private test storage.
-The SSD synchronization and unit installation procedures below remain
-specific to Steve. Never initialize over a migration database.
+Steve retains the SSD automount and [safe removal launcher](#safely-remove-extreme-ssd-launcher).
+Use the isolated startup below for development. Never initialize over a migration database.
 
 ## Toolchain and installation
 
@@ -62,6 +63,7 @@ locked environment. This example creates a disposable database and empty
 music directory.
 
 ```bash
+unset WST_HOST WST_PORT WST_PUBLIC_URL WST_MUSIC_VOLUME_UUID
 wst_test_data=$(mktemp -d "${TMPDIR:-/tmp}/wst-local.XXXXXX")
 mkdir "$wst_test_data/music"
 uv run --locked wst-init-db "$wst_test_data/catalog.sqlite3"
@@ -78,7 +80,9 @@ intended database name also prevents publication. Choose a fresh path in
 either case.
 
 Exit status 0 reports a verified database at revision
-`0001_wst_production_baseline` and includes the destination. Initialization
+`0002_recording_metadata` and includes the destination. See
+[DBX-06](wst-dbx06.md) for the optional post-commit lookup phase and
+disposable results. Initialization
 requires only the path. There are two playback rows with offset 30 seconds,
 duration 30 seconds, plateau 10 percent, and no selected playlist. The scoring
 seed is 20 points for artist, 20 for title, and 60 for both, with a maximum
@@ -212,10 +216,8 @@ was audible.
 
 Use the [shared sync runbook](wxclock-music.md) for installation, host
 configuration, preview, explicit apply and retry. Normal runs compare
-size and mtime. Add `--checksum` explicitly for a full audit. On Steve use
-the [exFAT configuration](../tools/music-sync.example.json). On wxclock
-use the [ext4 configuration](../tools/wxclock-music.json).
-[DBX-04](wxclock-dbx04.md) retired the M04 drop-in. Both use system Python and the same rsync progress and totals.
+size and mtime. Add `--checksum` explicitly for a full audit on wxclock.
+Leave Steve’s retained satellite alone.
 
 ### Steve's SSD mount established in F1
 
@@ -232,19 +234,9 @@ The mount gives `chubbard` (UID 1000)
 read/write access, `wst-music` read access and directory traversal, and
 other unprivileged accounts no access (files 0640, directories 0750).
 exFAT applies this ownership and these masks across the whole filesystem.
-`/mnt/extreme-ssd/WST Music` is the dedicated synchronization directory.
-Group members can also read unrelated SSD contents. The WST unit supplies
-`wst-music` as a supplementary service group. Keep the production database
-on internal storage.
-The systemd `nofail` option allows boot when the SSD is absent. The sync
-utility still requires both configured mounts to be present and verified.
-See the [Linux exFAT mount options](https://www.kernel.org/doc/html/latest/filesystems/exfat.html)
-and [Ubuntu 22.04 systemd mount documentation](https://manpages.ubuntu.com/manpages/jammy/man5/systemd.mount.5.html).
-
-On Steve, the owner runs `~/sync-music ~/music-sync.json` for a preview.
-The link points to the repository utility. The private configuration
-selects folders under `/mnt/synology01/audio/Music` and mirrors them into
-`/mnt/extreme-ssd/WST Music`. See the [F1 physical acceptance record](../PROJECT.md#physical-acceptance-on-steve).
+`/mnt/extreme-ssd/WST Music` holds the retained satellite.
+The group is retained for the shared filesystem. The SSD is also used by
+photography applications. DBX-05 retired the service and SSD sync shortcuts.
 
 Run the targeted verification from the checkout:
 
@@ -256,9 +248,9 @@ git diff --check
 
 ## Production service on Steve
 
-Steve is now the independent travel installation. The following unit
-and SSD instructions apply only to that host. For daily operation use
-[manual travel startup and shutdown](#operate-the-service).
+**Historical through DBX-04.** The following installation and F2b tests
+describe the retired system. Do not install the legacy unit for development.
+See [DBX-05](wst-dbx05.md) for the archive and current access.
 
 The [unit](../deploy/wst.service) runs the installed wheel as one Uvicorn
 process. The [environment template](../deploy/wst.conf) binds IPv4 port 8000
@@ -370,76 +362,8 @@ Normal startup uses Assignment E's compatibility and migration checks.
 
 ### Operate the service
 
-For travel, attach Steve's original SSD. Confirm that /mnt/extreme-ssd
-is the exFAT volume with UUID 14FC-C1C5 and the music directory exists.
-Use the retained database and the system unit. Keep startup disabled.
-Games and edits made here stay on Steve. Never sync, merge or copy the
-two databases back and forth. Use a trusted network for Administration.
-
-```bash
-findmnt -T '/mnt/extreme-ssd/WST Music' -o TARGET,FSTYPE,UUID
-test -d '/mnt/extreme-ssd/WST Music'
-sudo systemctl start wst.service
-curl --fail --retry 10 --retry-connrefused -o /dev/null http://steve.local:8000/openapi.json
-systemctl show wst.service -p ActiveState -p UnitFileState
-```
-
-Use `sudo systemctl status wst.service` and
-`sudo journalctl -u wst.service -b -n 100` for diagnostics. Finish play
-and maintenance, then stop WST and verify inactive before ejecting the SSD.
-
-```bash
-sudo systemctl stop wst.service
-systemctl show wst.service -p ActiveState -p UnitFileState
-```
-
-Use `sudoedit /etc/wst/wst.conf` for host configuration. This is a systemd
-environment file. Quote values with spaces as in the template. Restart with
-`sudo systemctl restart wst.service` to apply edits. For unit file changes,
-reload systemd before restarting. Keep the configured UUID and mount
-dependencies consistent with the F1 mount. The guarded music root must be
-absolute. Development launches without `WST_MUSIC_VOLUME_UUID` may use
-ordinary fixture directories.
-
-Crash and startup failures can be retried after five seconds, with at most
-three starts within 60 seconds. Use `sudo systemctl reset-failed wst.service`
-after correcting an error that hit the start limit. Uvicorn sends its logs and
-the server's error output to journald. An orderly stop sends SIGTERM and
-allows the lifespan to cancel or drain maintenance according to its existing
-cancellation boundary. After 120 seconds systemd can send SIGKILL. A task in
-uninterruptible kernel I/O may remain until the kernel operation returns.
-Wait for the old process to exit before attempting another start or touching
-database files. A restarted process begins with idle maintenance and a new
-game lifecycle. SQLite recovers an interrupted write transaction.
-
-The unit is bound to both the F1 mount and the SSD UUID device. Removal of
-either causes a stop. The application also checks the volume at startup,
-before Discovery and before entering Database Update. A missing UUID link,
-wrong device, changed directory or mount, or directory I/O failure at a
-check aborts maintenance before writes. A healthy empty inventory still has
-its usual meaning. Once Database Update begins, it can finish applying the
-verified plan without accessing music storage. The checks guard against
-mount loss and path fallback. They cannot diagnose every device fault.
-A media request already in progress can fail on loss.
-[Ubuntu 22.04 systemd unit dependencies](https://manpages.ubuntu.com/manpages/jammy/man5/systemd.unit.5.html)
-
-For planned removal, close applications using the SSD, let owner
-synchronization finish, and use the clean unmount procedure below. The
-existing `nofail` entry allows the host to boot if the SSD is absent. A
-WST start requested without the SSD can fail after the 10-second device
-wait. Once the SSD is attached, use the following to mount it explicitly
-and start WST. With on-demand mounting armed, ordinary directory access
-can perform the mount first. A replug alone does not start WST.
-
-```bash
-sudo systemctl start 'mnt-extreme\x2dssd.mount'
-findmnt --mountpoint /mnt/extreme-ssd -t exfat -o TARGET,SOURCE,UUID,FSTYPE,OPTIONS
-if systemctl is-failed --quiet wst.service; then
-    sudo systemctl reset-failed wst.service
-fi
-sudo systemctl start wst.service
-sudo systemctl status wst.service
-```
+Travel now uses [wxclock over Tailscale](http://100.126.165.88:8000/).
+Steve has no installed WST unit.
 
 ### On-demand SSD mounting on Steve
 
@@ -453,7 +377,7 @@ timeout is configured. [systemd 249 automount options](https://www.freedesktop.o
 UUID=14FC-C1C5 /mnt/extreme-ssd exfat rw,nofail,x-systemd.automount,x-systemd.device-timeout=10s,uid=1000,gid=998,fmask=0137,dmask=0027,iocharset=utf8,nosuid,nodev,noexec 0 0
 ```
 
-WST depends on the actual `.mount` and the UUID device. Systemd excludes
+The former WST unit depended on the actual `.mount` and the UUID device. Systemd excludes
 autofs entries when tracking real mounts. The application compares the
 opened music directory's device with the UUID block device. The sync
 utility verifies the opened mount's exFAT type and UUID device before
@@ -498,6 +422,9 @@ If a background application already triggered exFAT, close it and repeat
 the clean unmount check before testing first access.
 
 #### Verify on-demand access, absence, and recovery
+
+These historical F2b checks used the former service. For current SSD use,
+follow the [launcher instructions](#safely-remove-extreme-ssd-launcher).
 
 1. As the owner, run `ls -A -- /mnt/extreme-ssd` without sudo and open a
    known RAW file in the usual application. Verify the actual exFAT UUID
@@ -565,10 +492,10 @@ Open **Safely Remove Extreme SSD** from the MATE applications menu, or add
 a **Custom Application Launcher** to the panel with the same name and
 command `/usr/local/libexec/wst-remove-extreme-ssd`. Close photo apps,
 file managers and shells using the SSD, and finish any synchronization
-or maintenance. Confirm that WST can stop, then authenticate. Wait for
+or maintenance. Authenticate when prompted. Wait for
 the launcher to say the drive can be disconnected.
 
-The helper stops running WST using systemd. It then temporarily masks the
+The helper works independently of WST. It temporarily masks the
 real mount unit in `/run` to block new mount requests while leaving the
 autofs machinery intact. It performs an ordinary exFAT unmount and
 checks the kernel mount table. Stopping the automount unit itself on
@@ -580,8 +507,7 @@ unit separate from the clean data-volume unmount.
 Disconnect the SSD after the success dialog, then choose **Rearm
 automount** and authenticate again. The helper checks that both the
 original physical USB device and the UUID link are absent. Rearming
-allows ordinary access after the next connection. Start WST separately
-if needed.
+allows ordinary access after the next connection.
 
 Cancelling the first confirmation or authentication leaves the existing
 state alone. Choosing **Leave suspended** after preparation keeps the
@@ -594,40 +520,20 @@ disconnect it and reopen the launcher to rearm. Any runtime mask and
 pending marker clear on reboot. Keep the SSD connected during a failed
 or interrupted removal until a clean unmount has been verified.
 
-#### Owner acceptance with the disposable database
-
-1. Verify the installed executable and parent directory are root-owned
-   and that the executable is not writable by the owner. Open the
-   launcher and cancel the first confirmation. Confirm WST and the
-   two mount layers are still active.
-2. With WST idle on the disposable database, hold a shell's working
-   directory on the SSD in a second terminal. Start the launcher and
-   authenticate. Verify the busy error, exFAT still mounted, WST stopped,
-   and automatic mounting suspended. Keep the drive connected. Move
-   the second terminal away from the SSD and retry from the launcher.
-3. Verify the launcher reports safe disconnection only after exFAT has
-   disappeared and the real mount unit is masked. Try **Rearm automount**
-   with the drive still connected. Authenticate and confirm rearming is
-   refused. Reopen the launcher while still connected if needed to bring
-   back the safe-disconnection prompt.
-4. Unplug only after the clean unmount and success confirmation.
-   Choose **Rearm automount** and authenticate. Confirm the automount
-   is active and waiting, then reconnect the drive and open the path
-   in Caja without sudo. Confirm UUID `14FC-C1C5` is mounted as exFAT.
-   Start WST separately, verify the same disposable catalog, and leave
-   the service disabled at boot.
-
-Inspect mount and WST state without triggering a new directory lookup:
+Check the mount and automount without triggering a directory lookup.
 
 ```bash
-findmnt --kernel --nocanonicalize --mountpoint /mnt/extreme-ssd \
-    -o TARGET,SOURCE,FSTYPE
-systemctl show 'mnt-extreme\x2dssd.mount' -p LoadState -p ActiveState
+findmnt --kernel --nocanonicalize --mountpoint /mnt/extreme-ssd -o TARGET,SOURCE,FSTYPE
 systemctl show 'mnt-extreme\x2dssd.automount' -p ActiveState -p SubState
-systemctl show wst.service -p ActiveState -p MainPID -p UnitFileState
 ```
 
 ### Update or roll back the application
+
+Historical Steve release and acceptance procedures follow.
+
+For the current wxclock release see [DBX-09](wst-dbx09.md) and the
+[recovery instructions](wxclock-recovery.md#dbx-09-metadata-upgrade-and-rollback).
+DBX-09 adds the locked pycountry wheel and migrates the production baseline.
 
 For [RC2](release-notes-v1.0.0-rc.2.md), verify the source revision,
 bundle and inner checksums. The verified RC1 runtime and wheelhouse can be
@@ -635,7 +541,7 @@ reused after matching the locked export. Keep the installed Python runtime
 and build a fresh venv. Preserve the prior environment. On wxclock check
 game discovery and maintenance for idle state, preserve the existing units
 and configuration and follow the [deployment capture procedure](wxclock-recovery.md#deployment-acceptance).
-Keep Steve stopped and disabled after manual verification.
+Do not reinstall Steve for routine verification.
 
 Prepare the new release bundle first. Schedule downtime and stop WST. Keep
 a verified SQLite backup of the stopped database before first start with

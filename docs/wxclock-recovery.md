@@ -11,7 +11,7 @@ The application runtime remains separate. Install the utility at `/usr/local/sbi
 ## Production scope
 
 Wxclock uses /var/lib/wst/wst.sqlite3 and /srv/wst/music.
-Only the wxclock database belongs in these rotations. Steve's travel
+Only the wxclock database belongs in these rotations. Steve's archived
 database and the rehearsal copies are independent. Never use them as
 automatic recovery sources. Use disposable data for tests.
 Keep an independently trusted copy of the utility, these instructions,
@@ -88,8 +88,11 @@ SQLite opens it with mode=ro. The online copy has a 120-second progress
 deadline, a one-second busy timeout and an outer ten-minute service limit.
 A separate private verification copy runs with query_only after opening
 a writable file so SQLite evaluates CHECK constraints. Verification
-compares the exact shared RC1/RC2 schema and revision, integrity, foreign keys,
+compares the exact schema and revision pair, integrity, foreign keys,
 row counts and M02 logical hashes of every table including sequences.
+The DBX-09 verifier recognizes both the original production baseline and
+`0002_recording_metadata`. Keep this reader for old and new generations.
+A release label alone does not determine the database revision.
 Canonical JSON uses sorted keys, compact separators, unescaped Unicode
 and no NaN. Each table contributes its ordered columns and rows sorted
 by their JSON encoding. SHA-256 also covers the entire closed payload.
@@ -133,12 +136,10 @@ sudo /usr/local/sbin/wst-backup capture
 sudo /usr/local/sbin/wst-backup replicate --kind deployment
 ```
 
-P03 retains format 1. The RC2 helper accepts both RC1 and RC2 manifests,
-checks each deployment against its own pinned artifact set and writes RC2
-for new captures. Existing daily backups retain their original release
-label. Keep the dual-release helper for reading both generations, even
-when rolling back the application. Preserve the old helper with RC1 for
-a matching rollback. Review pins for every retained release before any
+DBX-09 retains format 1 and adds 1.0.0rc2+dbx.9 to the release pins.
+The reader checks RC1, RC2, the notification build and DBX-09 against
+their own pinned artifacts. Keep it when rolling back the application.
+Review pins for every retained release before any
 later upgrade. Never relabel prior snapshots.
 
 The archive includes the original CPython, locked wheels and WST wheel
@@ -237,6 +238,16 @@ mkdir recovery
 cd recovery
 tar -xf "$archive" --no-same-owner
 case "$(cat SOURCE-REVISION)" in
+  "base 88c38e6203702d5e4e5eccce7068ef241658ae0b + reviewed working tree, build input manifest SHA256 012b46f96e904cdf514685f83b0223007187f5d50001e44db58c7ca8064fd8dc")
+    version=1.0.0rc2+notify.1
+    archive_sha=af67c5027062f78087617f1294866584b854b745f522cca01dd4178692e42c42
+    inner_sha=209c35d62e6dbbf748ea0a4aa36d84183b5f5140895433dcaafb9395d1327f4e
+    ;;
+  "base 42a9b26616cbcd5b666edaa9899e01025613a1a2 + reviewed working tree, build input manifest SHA256 5c1d99a860568fb450d589bac54818ad275dd6346a742f538df76b312b6d6366")
+    version=1.0.0rc2+dbx.9
+    archive_sha=a6b10f1bf50c6abda6c51f9126246ba3c1616d4ed0134ebdf0cf20ec9eb42291
+    inner_sha=30dc4e76966236b819a40f20e34bc0c7648243f2e0807fdb023b28b97eeff6b7
+    ;;
   f55c77d43b4abe4f692338e9885965030023e7c5)
     version=1.0.0rc2
     archive_sha=e6120684be2646e35d3d1110d018da9d5fd44f6169925fbf9d948ff17bae0853
@@ -262,8 +273,9 @@ venv/bin/python -I -m pip check
 venv/bin/python -IB -c 'import sys, importlib.metadata as m; print(sys.version, m.version("whosingsthat"))'
 ```
 
-5. Expect CPython 3.14.10, WST matching the selected release and 58 applicable dependency
-   pins. Compare each recovered host file with the manifest. For a
+5. Expect CPython 3.14.10, WST matching the selected release and 59 applicable dependency
+   pins for DBX-09 (58 for earlier builds). Compare each recovered host file with the manifest.
+   For a
    replacement host rebuild the venv at its final path. Recreate the
    non-login wst account and M03 ownership and confinement. Use the
    recovered wxclock units and configuration, ignoring SSD templates.
@@ -310,8 +322,9 @@ Escalate discrepancies to Charlie. Keep recovery copies until acceptance.
 
 The 1.0.0rc2+notify.1 helper verifies the original RC1 and RC2 packages
 and the wxclock notification build. Format 1, schema, backup schedules,
-storage and retention stay unchanged. Keep this helper for all three
-identities. For the notification build, SOURCE-REVISION identifies the
+storage and retention stay unchanged.
+Use the newer DBX-09 reader for all four identities.
+For the notification build, SOURCE-REVISION identifies the
 base commit and the SHA-256 of the build input manifest in the offline
 bundle. It was built before a release commit. Verify the pinned bundle
 and its SHA256SUMS before use. Use the original private Python runtime
@@ -321,4 +334,24 @@ Restore the wst account before validating notify policy. On wxclock the
 additional notify-publish group and the matching notify access registry
 and policy are recovered separately per notify's recovery guide. Recheck
 the running WST process groups after restart. Missing notify does not
-prevent restoration or gameplay. Leave steve independent.
+prevent restoration or gameplay. Keep Steve’s archive separate.
+The standalone MusicBrainz provider is outside WST recovery.
+
+## DBX-09 metadata upgrade and rollback
+
+Check game discovery and maintenance for idle before stopping WST.
+Take a verified stopped SQLite backup and retain the prior environment.
+Install the new reader and this guide alongside the fresh offline venv.
+Keep the existing wxclock units, timers, configuration and private runtime.
+The DBX-09 bundle omits Steve's templates. Startup migrates the baseline
+in place. Verify the revision and integrity before Reconcile Catalog.
+Allow the metadata phase to finish unattended. It can take hours.
+Recovery of a populated database needs no new scan. Recreate
+`/opt/musicMetadata` separately per DBX-05 for future lookups.
+
+For a rollback after migration, stop WST, preserve the upgraded database
+with all companions, and pair the previous venv at its original path with
+a verified pre-upgrade database (wst:wst 0600). Never run the old build
+against revision 0002. Retain the DBX-09 backup reader for restored
+packages. Recheck runtime version, discovery, maintenance and counts.
+Follow the approval requirements above for a production restore.

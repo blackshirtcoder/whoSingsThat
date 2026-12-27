@@ -178,9 +178,26 @@ during closeout.
 
 The deployment archive excludes music and the live database. The December
 25 scheduled database copy predates expansion. Retain `final.sqlite3` and
-verify the first expanded daily snapshot at the next natural cycle.
+see the first expanded daily snapshot verification below.
 The December 25 UTC capture and replication passed at 09:45 and 09:50.
-The December 26 cycle and notify v1.1.0 acceptance remain independent.
+Notify v1.1.0 acceptance remains independent.
 When comparing against December 24 commissioning hashes, account for
 the accepted DBX-04 helper, recovery guide and music layout changes.
-Backup timer files and the application runtime are unchanged.
+Backup timer files and the application runtime were unchanged at DBX-04.
+
+## Scheduled backup acceptance
+
+Closed December 26, 2026. The second natural cycle passed independently
+of manual replication. In the wxclock systemd journal (UTC), capture
+started at 09:45:00 and finished at 09:45:01. Replication started at
+09:50:00, published the daily package at 09:50:03, verified deployment
+`20261226T045617490398Z` at 09:50:10 and finished at 09:50:11.
+Both queues were empty. The four subsequent four-hour retries succeeded.
+
+The December 26 package SHA-256 was
+`51334c37690a7a182730f6a32fcb9775d3724bdfb144473d24ff93a20a521b94`.
+Local and NAS restores verified the same 3,125,248-byte payload with
+SHA-256 `c6614ea193f0a564b2ce4158bb790a81d76313ef77cb891e1d1f35b8634f990d`.
+Inventory confirmed 5,660 tracks, zero problems and the production
+baseline. This snapshot preceded the [DBX-09 migration](wst-dbx09.md).
+The first daily snapshot with metadata will follow the normal schedule.

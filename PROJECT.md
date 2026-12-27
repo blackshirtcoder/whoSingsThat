@@ -1,5 +1,45 @@
 # Who Sings That? — PROJECT.md
 
+**WST-DBX-09 accepted — [Integrated acceptance on wxclock](docs/wst-dbx09.md), December 26, 2026.**
+Wxclock is active and enabled on `1.0.0rc2+dbx.9`, schema
+`0002_recording_metadata`. Reconcile Catalog took 53 min 29.7 s,
+including about 50 min 22 s for the installed provider. Of 4,578 Rock
+and Country recordings, 3,901 received all three values, 666 received
+some and 11 received none. No lookup errors or skips. All 5,660 tracks
+remain catalog-eligible with zero problems. Both playlists, five games
+and history were preserved. Automated production and isolated gameplay
+checks passed. Charlie confirmed all physical checks and formally accepted
+DBX-05 through DBX-09. [Deployment `20261227T021350907208Z`](docs/wst-dbx09.md#accepted-deployment-backup)
+verified locally and on the NAS. The [scheduled backup check](docs/wxclock-dbx04.md#scheduled-backup-acceptance)
+also passed. Backup schedules are unchanged.
+
+**WST-DBX-08 accepted — [Playlist editor metadata filters](docs/wst-dbx08.md), December 26, 2026.**
+Charlie approved the functionality, readability and overall appearance.
+Release year, Sung language and Artist country are now always visible in
+Source Songs. Clear Filters resets all seven filters. Charlie formally accepted
+the revised layout. DBX-09 deployed it to wxclock.
+
+**WST-DBX-07 accepted — [Catalog metadata administration](docs/wst-dbx07.md), December 26, 2026.**
+Catalog Songs now supports inline and keyboard editing, collection and
+missing-field filters, and human-readable language and country names.
+Charlie formally accepted the catalog layout, editing workflow, keyboard
+navigation and sorting. No production changes.
+
+**WST-DBX-06 accepted — [Recording metadata in Reconcile Catalog](docs/wst-dbx06.md), December 26, 2026.**
+Repository and disposable verification only. The new Alembic head adds
+nullable release year, sung language and artist country. After the catalog
+commit, Reconcile Catalog fills Rock and Country gaps. On a current copy,
+3,901 of 4,578 recordings received all three values and 677 remain
+incomplete. All 5,660 tracks remained eligible. Wxclock's 40-song rotating
+disk sample took 105.8 seconds. See DBX-09 above for the full run.
+
+**WST-DBX-05 accepted — [Installation consolidation and metadata provider](docs/wst-dbx05.md), December 26, 2026.**
+Wxclock is the only operational WST host, including travel via Tailscale.
+Steve retains both development checkouts, the archived installation and SSD media.
+The local MusicBrainz provider is separate from the game and its backups.
+No catalog integration or schema change was made. Earlier host roles below
+are historical. Notification acceptance remains separate.
+
 **WST-DBX-04 accepted — [wxclock production expansion](docs/wxclock-dbx04.md), December 25, 2026.**
 Wxclock is active and enabled on the shared four-collection sync layout.
 Automated production checks passed with 5,660 healthy tracks, zero Catalog
@@ -8,8 +48,7 @@ Problems and 955 eligible WST Carol and Jamie memberships. All four games,
 Charlie confirmed all four listening checks, seeking and switching, and
 formally accepted DBX-04. Deployment `20261226T045617490398Z` was verified
 on wxclock and the NAS. [Closeout evidence](docs/wxclock-dbx04.md#accepted-deployment-backup)
-includes both retained generations. Notification and natural backup-cycle
-acceptance remain separate.
+includes both generations retained at that time.
 
 **WST-DBX-03 — [Steve trial complete](docs/steve-dbx03.md), December 25, 2026.**
 Charlie accepted the automated checks and confirmed every
@@ -19,7 +58,7 @@ passed. After a successful disposable rehearsal, Steve's installed WST
 The final catalog has 5,660 healthy tracks and zero problems. All 955
 WST Carol and Jamie members are eligible. The original game, 961-entry
 deck and 79 rounds are unchanged. SQLite integrity and foreign-key checks
-passed. Steve is stopped with automatic startup disabled. DBX-03 left
+passed. At DBX-03 closeout Steve was stopped with automatic startup disabled. DBX-03 left
 wxclock unchanged.
 
 **Music sync comparison.** Normal preview and apply use rsync size and
@@ -51,14 +90,13 @@ installed after 1,445 tests passed. Capture at 09:45 UTC and replicate at
 09:50 UTC with four-hour retries. Pre-change deployment was unchanged.
 The new deployment replicated, leaving two verified deployments and four
 database days per tier with zero pending. The December 25 natural 09:45/09:50 UTC
-cycle passed. Verify the second natural cycle on December 26, including
-the expanded database and current deployment. Manual DBX-04 replication
-does not count toward that check. Earlier schedules describe previous
+cycle passed. The December 26 scheduled cycle captured the expanded
+database and verified the then-current deployment. Both natural cycles
+passed independently of manual replication. Schedule acceptance is closed. Earlier schedules describe previous
 installations.
 
 **December 22, 2026 — [WST notifications deployed on wxclock](docs/notify-acceptance.md).**
-Wxclock is primary. Steve remains stopped and available for manual travel
-use. See the [P03 release record](docs/wst-p03.md), [RC2 release notes](docs/release-notes-v1.0.0-rc.2.md),
+At notification deployment Steve still supported manual travel use. See the [P03 release record](docs/wst-p03.md), [RC2 release notes](docs/release-notes-v1.0.0-rc.2.md),
 [M08 access record](docs/wxclock-m08.md#production-access), [music runbook](docs/wxclock-music.md)
 and [recovery runbook](docs/wxclock-recovery.md). The feature freeze continues.
 
@@ -12190,7 +12228,7 @@ members and the 79-round archive. Charlie verified the playlist, history
 and QR landing page and explicitly accepted production. WST and both
 backup timers start automatically on wxclock. Local and NAS restores
 passed. No release increment was made. Steve's automatic startup was
-disabled only after acceptance. See [travel operation](docs/development.md#operate-the-service).
+disabled only after acceptance. See [subsequent retirement](docs/wst-dbx05.md).
 Keep the databases independent. No synchronization or merging is authorized.
 
 ## WST-P02 — Database-only playlist preparation

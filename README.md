@@ -4,15 +4,19 @@ Who Sings That? (WST) is a music-identification party game for a trusted local
 network. The server manages gameplay, music playback coordination, playlists,
 scoring, and completed-game history. Players join in their browsers.
 
-Wxclock runs [**1.0.0rc2+notify.1**](docs/notify-acceptance.md).
-Steve retains [**v1.0.0-rc.2**](docs/wst-p03.md). The [candidate release notes](docs/release-notes-v1.0.0-rc.2.md)
-cover installation, database compatibility, and rollback. Find the approved
+Wxclock alone runs [**1.0.0rc2+dbx.9**](docs/wst-dbx09.md).
+Use [wxclock over Tailscale](http://100.126.165.88:8000/) when traveling.
+[DBX-05](docs/wst-dbx05.md) covers Steve’s retirement, isolated development
+and the standalone MusicBrainz lookup on wxclock.
+
+Use the [recovery guide](docs/wxclock-recovery.md#dbx-09-metadata-upgrade-and-rollback)
+for the current migration and rollback. The [RC2 release notes](docs/release-notes-v1.0.0-rc.2.md)
+describe the earlier baseline. Find the approved
 roadmap and acceptance records in [PROJECT.md](PROJECT.md#68-approved-v100-development-roadmap).
 The published [v0.3.0 release notes](docs/release-notes-v0.3.0.md) remain
 available for that release.
 
 [Access notifications](docs/notify.md) are enabled on wxclock.
-Steve runs independently without notify.
 
 ## Run locally
 
@@ -55,12 +59,19 @@ release. See the
 [initializer and recovery guide](docs/development.md#database-initialization).
 
 1. Open `http://127.0.0.1:8000/admin`. In **Catalog Songs**, choose
-   **Reconcile Catalog** to scan the configured music root and add healthy songs. **Rebuild Catalog** is a
+   **Reconcile Catalog** to scan the configured music root and add healthy songs.
+   In this checkout, the same operation then [fills missing Rock and Country
+   metadata](docs/wst-dbx06.md) when the local provider is available.
+   To [edit recording metadata](docs/wst-dbx07.md), click a Year, Language or
+   Country cell or press F2 on a row. Use File columns for path and size.
+   **Rebuild Catalog** is a
    destructive alternative that replaces catalog records and problems and
    deletes saved playlists. It leaves the physical music files intact.
 2. In **Playlists**, create and save a playlist containing at least one
    playable song, or use **Import Playlists** to import a portable playlist and
-   resolve any issues against the populated catalog.
+   resolve any issues against the populated catalog. In **Source → Songs**,
+   [filter by release year or range, sung language and artist country](docs/wst-dbx08.md).
+   **Clear Filters** resets all Source song filters.
 3. Open `http://127.0.0.1:8000/`, choose **Connect to Game**, enter a name,
    and choose **Create Game**. Other players can connect and choose **Join Game**
    from their browsers. As Songmaster, select the playlist in **Controls**,
