@@ -1,10 +1,10 @@
-import { compareNames, comparePlaylistNames } from "./presentation-order.js?v=33";
-import { AudioCommandRouter } from "./audio-protocol.js?v=33";
-import { BrowserAudioPlayer } from "./audio-player.js?v=33";
-import { MusicOutputWorkflow } from "./music-output.js?v=33";
-import { NotificationSoundManager } from "./notification-sounds.js?v=33";
-import { drawScoringGraph, LiveScoring } from "./scoring-graph.js?v=33";
-import { CommandError, WstSocketClient } from "./socket-client.js?v=33";
+import { compareNames, comparePlaylistNames } from "./presentation-order.js?v=34";
+import { AudioCommandRouter } from "./audio-protocol.js?v=34";
+import { BrowserAudioPlayer } from "./audio-player.js?v=34";
+import { MusicOutputWorkflow } from "./music-output.js?v=34";
+import { NotificationSoundManager } from "./notification-sounds.js?v=34";
+import { drawScoringGraph, LiveScoring } from "./scoring-graph.js?v=34";
+import { CommandError, WstSocketClient } from "./socket-client.js?v=34";
 
 const ACTION_SOUNDS = Object.freeze({
   connect: "connected",
@@ -307,7 +307,7 @@ export function buildGameplayModel(state) {
     round_complete: "Waiting for the Songmaster.",
     audio_preparing: preparationFailed ? "Waiting for the Songmaster." : "Getting music output ready.",
     playing: recipient?.has_authoritative_connection !== true ? "Waiting for a current connection."
-      : (buzzRoundId ? "" : "You’re ineligible to buzz this round."),
+      : (buzzRoundId || recipient.surrendered ? "" : "You’re ineligible to buzz this round."),
     awaiting_reveal: buzzTime
       || (round?.termination_reason === "playback_timeout" ? "Nobody buzzed before time expired." : "Playback has stopped."),
     scoring: buzzTime,
@@ -435,7 +435,7 @@ export class ProductionApp {
     this.playlistDiscovery = null;
     this.controlsOpen = false;
     this.pendingCommand = null;
-    this.pendingBuzz = null;
+    this.pendingRoundAction = null;
     this.pendingScoreSelection = null;
     this.eligibilityWarning = null;
     this.pendingConfirmation = null;
@@ -473,7 +473,7 @@ export class ProductionApp {
       onProtocolIssue: (message) => this.showError(message),
       onConnectionLost: () => {
         this.liveScoring.receive({ active: false });
-        this.pendingBuzz = null;
+        this.pendingRoundAction = null;
         this.pendingScoreSelection = null;
         this.closeSettings();
         this.dismissEligibilityWarning();
@@ -605,7 +605,8 @@ export class ProductionApp {
       event.preventDefault();
       void this.correctScore();
     });
-    this.elements.buzz.addEventListener("click", () => { void this.buzzIn(); });
+    this.elements.surrender.addEventListener("click", () => { void this.submitRoundAction("surrender"); });
+    this.elements.buzz.addEventListener("click", () => { void this.submitRoundAction("buzz"); });
     this.elements.revealAnswer.addEventListener("click", () => { void this.revealAnswer(); });
     this.elements.scoringControls.addEventListener("change", (event) => {
       void this.selectScore(event.target.value);
@@ -640,9 +641,10 @@ export class ProductionApp {
     const membershipChanged = state.game_session_id !== this.projection?.game_session_id
       || state.recipient?.public_participant_id !== this.projection?.recipient?.public_participant_id;
     if (state.active === false || state.state !== "playing" || membershipChanged
+      || state.recipient?.surrendered
       || state.current_round?.round_id !== this.projection?.current_round?.round_id
       || state.recipient?.has_authoritative_connection !== true) {
-      this.pendingBuzz = null;
+      this.pendingRoundAction = null;
     }
     if (this.pendingScoreSelection) {
       const { scoringRoundId, scoringChoice } = buildGameplayModel(state);
@@ -878,11 +880,24 @@ export class ProductionApp {
       playSong.textContent = gameplay.canFinish ? "Finish Game" : "Play Song";
       acknowledgePreparationFailure.hidden = !gameplay.failedPreparationId;
       acknowledgePreparationFailure.disabled = !gameplay.failedPreparationId || this.pendingCommand !== null;
-      buzz.disabled = !gameplay.buzzRoundId || !this.socket.connected || this.pendingBuzz !== null;
+      buzz.disabled = !gameplay.buzzRoundId || !this.socket.connected || this.pendingRoundAction !== null;
       buzz.hidden = gameplay.isScoring;
-      this.liveScoring.render(!buzz.disabled, this.pendingBuzz !== null
-        || this.projection.state === "awaiting_reveal");
-      const status = gameplay.buzzRoundId && this.pendingBuzz ? "Sending buzz…" : gameplay.status;
+      const { surrenderRow, surrender, surrenderCount } = this.elements;
+      const round = this.projection.current_round;
+      const playing = this.projection.state === "playing";
+      const surrendered = playing && this.projection.recipient?.surrendered === true;
+      surrenderRow.hidden = !playing || !round?.eligible_connected_count;
+      surrender.hidden = !gameplay.buzzRoundId && !surrendered;
+      surrender.disabled = buzz.disabled;
+      surrender.textContent = surrendered ? "You gave up" : "I Give Up!";
+      const count = surrenderRow.hidden ? "" : `${round.surrendered_count} of ${round.eligible_connected_count} gave up`;
+      if (surrenderCount.textContent !== count) surrenderCount.textContent = count;
+      const sendingBuzz = this.pendingRoundAction?.operation === "buzz";
+      this.liveScoring.render(
+        !buzz.disabled || surrendered || this.pendingRoundAction?.operation === "surrender",
+        sendingBuzz || this.projection.state === "awaiting_reveal",
+      );
+      const status = gameplay.buzzRoundId && sendingBuzz ? "Sending buzz…" : gameplay.status;
       if (buzzWinner.textContent !== gameplay.buzzWinner) buzzWinner.textContent = gameplay.buzzWinner;
       if (roundDetail.textContent !== status) roundDetail.textContent = status;
       this.elements.displayedSong.hidden = !gameplay.songPosition;
@@ -1494,21 +1509,21 @@ export class ProductionApp {
     }
   }
 
-  async buzzIn() {
-    if (!this.socket.connected || !this.projection || this.elements.lobbyView.hidden || this.pendingBuzz) return;
+  async submitRoundAction(operation) {
+    if (!this.socket.connected || !this.projection || this.elements.lobbyView.hidden || this.pendingRoundAction) return;
     const roundId = buildGameplayModel(this.projection).buzzRoundId;
     if (!roundId) return;
-    const submission = {};
-    this.pendingBuzz = submission;
+    const submission = { operation };
+    this.pendingRoundAction = submission;
     this.clearMessages();
     this.render();
     try {
       // The authenticated socket is already bound to the game and member.
-      await this.socket.sendCommand("buzz", { round_id: roundId });
-      // Keep the buzzer disabled until the authoritative state leaves this round.
+      await this.socket.sendCommand(operation, { round_id: roundId });
+      // Keep both actions disabled until the authoritative state reflects the result.
     } catch (error) {
-      if (this.pendingBuzz !== submission) return;
-      this.pendingBuzz = null;
+      if (this.pendingRoundAction !== submission) return;
+      this.pendingRoundAction = null;
       if (error instanceof CommandError && error.code === "buzz_not_allowed") {
         this.liveScoring.lockOut();
       }
@@ -1776,7 +1791,7 @@ export function participantElement(documentImpl, participant) {
     `${participant.committedScore} pts`);
   if (participant.provisionalScore != null) {
     score.append(textElement(documentImpl, "span", "participant-provisional",
-      `+${participant.provisionalScore} provisional`));
+      `${participant.provisionalScore < 0 ? "" : "+"}${participant.provisionalScore} provisional`));
   }
   item.append(copy, score);
   return item;
@@ -1839,6 +1854,7 @@ function collectElements(documentImpl) {
     editSettings: get("edit-settings"), settingOffset: get("setting-offset"), settingDuration: get("setting-duration"), settingPlateau: get("setting-plateau"),
     gameplayPanel: get("gameplay-panel"), displayedSong: get("displayed-song"), songPosition: get("song-position"), songAnswer: get("song-answer"),
     buzzWinner: get("buzz-winner"), roundDetail: get("round-detail"), buzz: get("buzz"),
+    surrenderRow: get("surrender-row"), surrender: get("surrender"), surrenderCount: get("surrender-count"),
     liveScoring: get("live-scoring"),
     revealAnswer: get("reveal-answer"), scoringControls: get("scoring-controls"),
     provisionalScore: get("provisional-score"), pendingScore: get("pending-score"), acceptScore: get("accept-score"),

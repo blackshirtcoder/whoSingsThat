@@ -1,15 +1,15 @@
-import { compareNames } from "./presentation-order.js?v=52";
-import { sortPlaylists } from "./admin-playlist-order.js?v=52";
-import { DraftResolution, PlaylistDraft } from "./admin-draft.js?v=52";
-import { installSourcePlaylists, sourceCycleMessage, sourceItemCount } from "./admin-source-playlists.js?v=52";
-import { prepareSongSearch, songDirectories, sortSongs } from "./admin-song-query.js?v=52";
-import { installMetadataFilters, readCodes } from "./admin-metadata.js?v=52";
-import { installSongTable, trackCells } from "./admin-song-table.js?v=52";
-import { showMessage } from "./admin-messages.js?v=52";
+import { compareNames } from "./presentation-order.js?v=56";
+import { sortPlaylists } from "./admin-playlist-order.js?v=56";
+import { DraftResolution, PlaylistDraft } from "./admin-draft.js?v=56";
+import { installSourcePlaylists, sourceCycleMessage, sourceItemCount } from "./admin-source-playlists.js?v=56";
+import { prepareSongSearch, songDirectories, sortSongs } from "./admin-song-query.js?v=56";
+import { installMetadataFilters, readCodes } from "./admin-metadata.js?v=56";
+import { installSongTable, trackCells } from "./admin-song-table.js?v=56";
+import { showMessage } from "./admin-messages.js?v=56";
 import {
   bindRowSelection, byId, cell, childId, compositionRequest, playlistPath, readCompositionResolution,
   readPlaylists, requireResponse, showAdminModal, validCatalogTrack, validateEditState,
-} from "./admin-ui.js?v=52";
+} from "./admin-ui.js?v=56";
 
 const format = new Intl.NumberFormat();
 
@@ -184,7 +184,7 @@ export function installPlaylistEditor(onReturn, resolvedViewer) {
   let catalogStale = false;
   let writesAllowed = true;
 
-  const metadata = installMetadataFilters(() => {
+  const metadata = installMetadataFilters("source", () => {
     source.clearFeedback();
     source.render();
   });

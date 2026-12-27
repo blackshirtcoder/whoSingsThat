@@ -1,10 +1,10 @@
-import { installMetadataEditor, metadataFields, metadataNames, paintMetadata, readCodes } from "./admin-metadata.js?v=52";
-import { showMessage } from "./admin-messages.js?v=52";
-import { bindPreviewAction } from "./admin-preview.js?v=52";
-import { matchesResolvedStatus, resolvedSongStatus } from "./admin-resolved.js?v=52";
-import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=52";
-import { installSongTable, songLength, trackCells } from "./admin-song-table.js?v=52";
-import { byId, cell, compositionRequest, requireResponse, showAdminModal, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=52";
+import { installMetadataEditor, installMetadataFilters, metadataFields, metadataNames, paintMetadata, readCodes } from "./admin-metadata.js?v=56";
+import { showMessage } from "./admin-messages.js?v=56";
+import { bindPreviewAction } from "./admin-preview.js?v=56";
+import { matchesResolvedStatus, resolvedSongStatus } from "./admin-resolved.js?v=56";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=56";
+import { installSongTable, songLength, trackCells } from "./admin-song-table.js?v=56";
+import { byId, cell, compositionRequest, requireResponse, showAdminModal, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=56";
 
 const number = new Intl.NumberFormat();
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -163,6 +163,7 @@ export function installCatalog(mutations, openDetails) {
   let resetViewport = false;
 
   function updateActions() {
+    byId("catalog-bulk").disabled = loading || stale || !mutations.allowed || !table.matching.length;
     details.disabled = loading || table.selected.size !== 1;
     deleteSongs.disabled = loading || stale || !table.selected.size || !mutations.allowed;
     replaceSong.disabled = deleteSongs.disabled || table.selected.size !== 1
@@ -173,6 +174,7 @@ export function installCatalog(mutations, openDetails) {
     if (!details.disabled) void openDetails(table.selected.values().next().value);
   }
 
+  const metadata = installMetadataFilters("catalog", () => table.render());
   const table = installSongTable("catalog", (row, id, track) => {
     trackCells(row, id, track, { showCatalogNotes: false });
     cell(row, fileSize(track), { numeric: true });
@@ -184,7 +186,7 @@ export function installCatalog(mutations, openDetails) {
     status.dataset.severity = track.status.hasMediaProblem ? "error"
       : track.status.rank === 0 ? "success" : "warning";
   }, updateActions, openSelected, {
-    filters: [collection, missing],
+    filters: [collection, missing], metadata,
     statusMatches: (track, category) => {
       if (collection.value && !track.relative_path.startsWith(collection.value + "/")) return false;
       if (missing.value === "any" ? metadataFields.every((key) => track[key] != null)
@@ -226,6 +228,7 @@ export function installCatalog(mutations, openDetails) {
       const collections = directories.filter((path) => path !== "." && !path.includes("/"));
       collection.replaceChildren(new Option("All collections", ""), ...collections.map((path) => new Option(path, path)));
       if (collections.includes(previous)) collection.value = previous;
+      metadata.open(records.values(), codes);
       table.replaceCatalog(records, prepareSongSearch(records.values()), directories);
       content.hidden = false;
       if (resetViewport && !workspace.hidden) {

@@ -60,6 +60,8 @@ def verify(browser: Browser, url: str, screenshots: Path):
         expect(offset).to_have_value("30")
         expect(duration).to_have_value("30")
         expect(multiplier).to_have_value("3")
+        neither = dialog.get_by_label("Neither points", exact=True)
+        expect(neither).to_have_value("0")
         expect(save).to_be_disabled()
         page.screenshot(path=screenshots / "01-initial-dialog.png")
 
@@ -98,6 +100,7 @@ def verify(browser: Browser, url: str, screenshots: Path):
         open_settings(page)
         offset.fill("9")
         duration.fill("0")
+        neither.fill("2")
         multiplier.fill("NaN")
         save.click()
         expect(dialog.get_by_role("status")).to_have_text("ERROR: Correct the highlighted settings and try again.")
@@ -126,6 +129,10 @@ def verify(browser: Browser, url: str, screenshots: Path):
         other_offset.fill("12")
         duration.fill("24")
         multiplier.fill("2.125")
+        save.click()
+        expect(neither).to_have_attribute("aria-invalid", "true")
+        expect(neither).to_be_focused()
+        neither.fill("-12")
         page.route("**/api/admin/playback-scoring", lambda route: route.fulfill(
             status=500, json={"detail": {"message": "The administrative operation failed."}},
         ), times=1)
@@ -166,6 +173,7 @@ def verify(browser: Browser, url: str, screenshots: Path):
         expect(other_opener).to_be_focused()
         open_settings(other)
         expect(other_offset).to_have_value("9")
+        expect(other_dialog.get_by_label("Neither points")).to_have_value("-12")
         expect(other_dialog.get_by_label("Maximum speed multiplier")).to_have_value("2.125")
         dismissal = other_dialog.get_by_role("button", name="Cancel", exact=True)
         expect(dismissal).to_be_in_viewport()

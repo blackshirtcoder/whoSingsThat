@@ -253,6 +253,168 @@ def check_section_bars(dialog, titles):
         expect(heading).to_have_css("color", "rgb(245, 245, 250)")
 
 
+def check_bulk_metadata(page, database, rows):
+    collection = locator(page, "catalog-collection")
+    missing = locator(page, "catalog-missing")
+    action = locator(page, "catalog-bulk")
+    dialog = locator(page, "bulk-dialog")
+    value = locator(page, "bulk-value")
+    apply = locator(page, "bulk-apply")
+    collection.select_option("Bulk")
+    missing.select_option("sung_language")
+    count(page, "4,100", 0)
+    rows.nth(1).get_by_role("rowheader").click()
+    rows.nth(4).get_by_role("rowheader").click(modifiers=["Shift"])
+    rows.nth(2).get_by_role("rowheader").click(modifiers=["Control"])
+    count(page, "4,100", 3)
+    chosen = {int(rows.nth(i).get_attribute("data-member-id")) for i in (1, 3, 4)}
+    action.click()
+    expect(locator(page, "bulk-selected")).to_be_checked()
+    expect(locator(page, "bulk-summary")).to_contain_text("3 recordings")
+    expect(apply).to_be_disabled()
+    value.fill("eng, English")
+    apply.click()
+    expect(locator(page, "bulk-error")).to_contain_text("once")
+    value.fill("English, German")
+    apply.click()
+    count(page, "4,097", 0)
+    with connect(database) as db:
+        assert {row[0] for row in db.execute(
+            "SELECT track_id FROM tracks WHERE sung_language='eng,deu'"
+        )} == chosen
+    action.click()
+    expect(locator(page, "bulk-selected")).to_be_disabled()
+    expect(locator(page, "bulk-matching")).to_be_checked()
+    expect(locator(page, "bulk-summary")).to_contain_text("4,097 recordings")
+    value.fill("Instrumental")
+    apply.click()
+    count(page, "0", 0)
+    expect(action).to_be_disabled()
+    with connect(database) as db:
+        assert dict(db.execute(
+            "SELECT sung_language, count(*) FROM tracks GROUP BY sung_language"
+        )) == {None: 3, "eng,deu": 3, "zxx": 4097}
+    missing.select_option("")
+    rows.first.get_by_role("rowheader").click()
+    action.click()
+    locator(page, "bulk-matching").check()
+    locator(page, "bulk-field").select_option("sung_language")
+    expect(locator(page, "bulk-summary")).to_contain_text("replacing 4,100")
+    value.fill("French")
+    apply.click()
+    expect(dialog).not_to_be_visible()
+    with connect(database) as db:
+        assert db.execute("SELECT count(*) FROM tracks WHERE sung_language='fra'").fetchone() == (4100,)
+    expect(rows.first).to_contain_text("French")
+    action.click()
+    locator(page, "bulk-matching").check()
+    locator(page, "bulk-field").select_option("sung_language")
+    locator(page, "bulk-clear").check()
+    apply.click()
+    expect(dialog).not_to_be_visible()
+    with connect(database) as db:
+        assert not db.execute("SELECT 1 FROM tracks WHERE sung_language IS NOT NULL").fetchone()
+    collection.select_option("Rock")
+    count(page, "2", 0)
+
+
+def check_filter_layout(page: Page):
+    fields = ("artist", "title", "collection", "directory", "status-filter",
+              "missing", "year", "language", "country")
+    for width, columns in [(390, 2), (900, 3), (1050, 5), (1440, 5)]:
+        page.set_viewport_size({"width": width, "height": 800})
+        boxes = [locator(page, f"catalog-{field}").bounding_box() for field in fields]
+        for index, box in enumerate(boxes):
+            assert abs(box["width"] - boxes[0]["width"]) < 1
+            assert abs(box["x"] - boxes[index % columns]["x"]) < 1
+            assert abs(box["y"] - boxes[index - index % columns]["y"]) < 1
+            if index >= columns:
+                above = boxes[index - columns]
+                assert box["y"] >= above["y"] + above["height"]
+            if index % columns:
+                left = boxes[index - 1]
+                assert box["x"] >= left["x"] + left["width"]
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.set_viewport_size({"width": 1280, "height": 800})
+
+
+def check_catalog_metadata_filters(page, database, rows):
+    year = locator(page, "catalog-year")
+    start = locator(page, "catalog-year-from")
+    end = locator(page, "catalog-year-to")
+    language = locator(page, "catalog-language")
+    country = locator(page, "catalog-country")
+    missing = locator(page, "catalog-missing")
+    collection = locator(page, "catalog-collection")
+    action = locator(page, "catalog-bulk")
+    collection.select_option("Bulk")
+    check_filter_layout(page)
+    year.select_option("1980")
+    count(page, "1", 0)
+    expect(rows.first).to_contain_text("Track 0")
+    year.select_option("range")
+    count(page, "—", 0)
+    expect(action).to_be_disabled()
+    start.fill("1989")
+    end.fill("1980")
+    count(page, "—", 0)
+    expect(action).to_be_disabled()
+    start.fill("1980")
+    end.fill("1989")
+    count(page, "3", 0)
+    status = locator(page, "catalog-status-filter").bounding_box()
+    assert abs(start.bounding_box()["x"] - status["x"]) < 1
+    assert abs(end.bounding_box()["y"] - country.bounding_box()["y"]) < 1
+    assert abs(end.bounding_box()["x"] + end.bounding_box()["width"]
+               - status["x"] - status["width"]) < 1
+    rows.first.get_by_role("rowheader").click()
+    page.keyboard.press("Control+a")
+    country.select_option(label="Germany")
+    count(page, "2", 2)
+    language.select_option("missing")
+    missing.select_option("sung_language")
+    locator(page, "catalog-artist").fill("Catalog")
+    locator(page, "catalog-title").fill("Track")
+    locator(page, "catalog-status-filter").select_option("available")
+    count(page, "2", 2)
+    rows.first.get_by_role("rowheader").click()
+    count(page, "2", 1)
+    action.click()
+    locator(page, "bulk-matching").check()
+    expect(locator(page, "bulk-summary")).to_contain_text("2 recordings")
+    locator(page, "bulk-value").fill("English, German")
+    locator(page, "bulk-apply").click()
+    count(page, "0", 0)
+    expect(action).to_be_disabled()
+    with connect(database) as db:
+        assert db.execute(
+            "SELECT title FROM tracks WHERE sung_language='eng,deu' ORDER BY title"
+        ).fetchall() == [("Track 0",), ("Track 1",)]
+    missing.select_option("")
+    language.select_option(label="Multilingual")
+    count(page, "2", 0)
+    language.select_option(label="English")
+    count(page, "2", 0)
+    locator(page, "catalog-directory").select_option("Bulk/Batch 1")
+    count(page, "1", 0)
+    locator(page, "catalog-directory").select_option("Bulk")
+    language.select_option(label="German")
+    count(page, "2", 0)
+    action.click()
+    locator(page, "bulk-field").select_option("sung_language")
+    locator(page, "bulk-clear").check()
+    locator(page, "bulk-apply").click()
+    count(page, "0", 0)
+    expect(language).to_have_value("deu")
+    locator(page, "clear-catalog-filters").click()
+    count(page, "4,103", 0)
+    for field in (year, start, end, language, country, missing, collection):
+        expect(field).to_have_value("")
+    expect(locator(page, "catalog-year-range")).to_be_hidden()
+    expect(language.locator('option[value="deu"]')).to_have_count(0)
+    collection.select_option("Rock")
+
+
 def test_catalog(page: Page, url: str, database: Path, ids):
     catalog_requests = []
     page.on(
@@ -278,9 +440,9 @@ def test_catalog(page: Page, url: str, database: Path, ids):
     expect(table.get_by_role("columnheader")).to_have_text(
         ["Artist", "Title", "Length", "Year", "Language", "Country", "Status"]
     )
-    collection = locator(page, "catalog-collection")
     missing = locator(page, "catalog-missing")
-    collection.select_option("Rock")
+    check_bulk_metadata(page, database, rows)
+    check_catalog_metadata_filters(page, database, rows)
     missing.select_option("any")
     count(page, "2", 0)
     editor = table.locator("input")
@@ -880,6 +1042,12 @@ def main():
                 finally:
                     engine.dispose()
                 with connect(database) as connection:
+                    connection.executemany(
+                        "UPDATE tracks SET release_year=?, artist_country=? WHERE title=?",
+                        [(1980, "DE", "Track 0"), (1989, "DE", "Track 1"),
+                         (1990, "DE", "Track 2"), (1984, "GB", "Track 3"),
+                         (1979, "DE", "Track 4")],
+                    )
                     connection.execute(
                         "UPDATE tracks SET file_size_bytes = ?, metadata_status = ? WHERE relative_path = ?",
                         (

@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#142B59">
     <title>Who Sings That?</title>
     <link rel="icon" href="/favicon.ico" type="image/vnd.microsoft.icon">
-    <link rel="stylesheet" href="/static/production.css?v=33">
+    <link rel="stylesheet" href="/static/production.css?v=34">
   </head>
   <body>
     <main class="app-shell">
@@ -81,6 +81,10 @@
           </div>
           <div class="round-action">
             <p id="round-status" role="status"><strong id="buzz-winner"></strong><span id="round-detail"></span></p>
+            <div id="surrender-row" hidden>
+              <button id="surrender" class="primary-button danger compact-button" type="button" aria-describedby="surrender-count">I Give Up!</button>
+              <span id="surrender-count" role="status"></span>
+            </div>
             <button id="play-song" class="primary-button compact-button" type="button" hidden>Play Song</button>
             <button id="acknowledge-preparation-failure" class="primary-button compact-button" type="button" aria-describedby="lobby-title" hidden>Skip This Song</button>
           </div>
@@ -330,7 +334,7 @@
         </svg>
       </section>
       <p class="guide-formula">Score = Base × Multiplier</p>
-      <p class="guide-note">The final award drops any fractional points.</p>
+      <p class="guide-note">Artist, Title and Both drop fractional points. Neither awards the fixed amount shown above, regardless of speed.</p>
       <form method="dialog">
         <button class="primary-button" type="submit" autofocus>Close</button>
       </form>
@@ -346,6 +350,6 @@
 
     <audio id="mystery-audio" preload="auto" hidden></audio>
     <audio id="output-check-audio" preload="auto" hidden></audio>
-    <script type="module" src="/static/production.js?v=33"></script>
+    <script type="module" src="/static/production.js?v=34"></script>
   </body>
 </html>

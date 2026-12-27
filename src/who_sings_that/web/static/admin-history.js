@@ -1,9 +1,9 @@
-import { compareOptionalText } from "./presentation-order.js?v=52";
-import { adminRequest } from "./admin-api.js?v=52";
-import { fact } from "./admin-catalog.js?v=52";
-import { showMessage } from "./admin-messages.js?v=52";
-import { compileSongExpression, naturalSongOrder, normalizeSongSearchText } from "./admin-song-query.js?v=52";
-import { bindRowSelection, byId, cell, requireResponse, showAdminModal, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=52";
+import { compareOptionalText } from "./presentation-order.js?v=56";
+import { adminRequest } from "./admin-api.js?v=56";
+import { fact } from "./admin-catalog.js?v=56";
+import { showMessage } from "./admin-messages.js?v=56";
+import { compileSongExpression, naturalSongOrder, normalizeSongSearchText } from "./admin-song-query.js?v=56";
+import { bindRowSelection, byId, cell, requireResponse, showAdminModal, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=56";
 
 const historyPath = "/game-history";
 const number = new Intl.NumberFormat();
@@ -224,6 +224,7 @@ function renderGameDetails(game) {
     ["Artist base points", formatNumber(game.artist_base_score)],
     ["Title base points", formatNumber(game.title_base_score)],
     ["Both base points", formatNumber(game.both_base_score)],
+    ["Neither points", formatNumber(game.neither_base_score)],
     ["Maximum speed multiplier", game.maximum_score_multiplier == null ? unavailable : `${game.maximum_score_multiplier}×`],
   ]);
 }

@@ -620,8 +620,9 @@ body:has(#catalog-workspace:not([hidden])) > main,
 #catalog-songs tbody { user-select: none; }
 #catalog-content:not(.file-view) #catalog-songs tr > :is(:nth-child(4), :nth-child(5), :nth-child(6)),
 .file-view #catalog-songs tr > :is(:nth-child(7), :nth-child(8), :nth-child(9)),
-.file-view #catalog-edit-bar { display: none; }
-#catalog-files { min-height: 1.85rem; padding: .15rem .45rem; }
+.file-view #catalog-edit-bar > :first-child,
+.file-view #catalog-edit-bar:has(#catalog-save:empty) { display: none; }
+#catalog-files, #catalog-bulk { min-height: 1.85rem; padding: .15rem .45rem; }
 #catalog-edit-bar {
   display: flex; flex-wrap: wrap; gap: .3rem 1rem; justify-content: space-between;
   padding: .15rem 0 .45rem; color: var(--muted); font-size: .87rem;
@@ -653,11 +654,14 @@ body:has(#catalog-workspace:not([hidden])) > main,
   body:has(#catalog-workspace:not([hidden])) { height: 100dvh; }
   #catalog-songs { max-height: none; }
 }
+@media (max-width: 849px) {
+  #catalog-content:not(:has(#catalog-search-help[open])) #catalog-songs { min-height: 14rem; }
+}
 @media (min-width: 850px) {
   #catalog-content .song-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (min-width: 1050px) {
-  #catalog-content .song-filters { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  #catalog-content .song-filters { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 
 .catalog-dialog[open] { display: flex; flex-direction: column; }
@@ -928,6 +932,7 @@ body:has(#problems-workspace:not([hidden])) > main,
   gap: .6rem .9rem;
   margin-top: .65rem;
 }
+#setting-neither-help { align-self: center; margin: 0; }
 .settings-grid input { font-variant-numeric: tabular-nums; }
 .settings-grid [aria-invalid="true"] { border-color: #b52935; }
 .settings-field-error { font-size: .9rem; color: #94252e; }
@@ -996,11 +1001,13 @@ body:has(#game-history-workspace:not([hidden])) > main,
 #game-history-dialog table :is(th, td) { padding-block: .35rem; }
 #game-history-dialog table .number { width: 1%; white-space: nowrap; }
 
-#source-metadata-fields {
+.metadata-fields {
+  display: grid;
+  gap: .35rem .65rem;
   grid-column: 1 / -1;
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
-#source-year-range {
+.year-range {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1008,10 +1015,33 @@ body:has(#game-history-workspace:not([hidden])) > main,
   grid-column: 1 / -1;
   font-size: .9rem;
 }
-#source-year-range input { width: 5rem; }
-#source-year-note { color: var(--muted); }
-#source-year-range:has([aria-invalid="true"]) #source-year-note { color: #952632; }
+.year-range input { width: 5rem; }
+.year-range [role="status"] { color: var(--muted); }
+.year-range:has([aria-invalid="true"]) [role="status"] { color: #952632; }
+/* Use the catalog grid for both rows, leaving its last cell for year bounds. */
+#catalog-metadata-fields { display: contents; }
+@media (min-width: 1050px) {
+  #catalog-year-range {
+    display: grid;
+    grid-column: 5;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 .4rem;
+  }
+  #catalog-year-range label { grid-row: 1; }
+  #catalog-year-range input { width: 100%; min-width: 0; }
+  #catalog-year-note { grid-column: 1 / -1; }
+  #catalog-year-range:not(:has([aria-invalid="true"])) #catalog-year-note { display: none; }
+}
 @media (min-width: 701px) and (min-height: 580px) {
   #source-songs-view { overflow-y: auto; }
   #source-songs-view:not(:has(#source-search-help[open])) #source-songs { min-height: 8rem; }
 }
+
+#bulk-form .dialog-body { display: grid; gap: .45rem; }
+#bulk-form fieldset { margin: 0; border: 1px solid var(--border); border-radius: .35rem; }
+#bulk-form label { display: block; }
+#bulk-form label[for], #bulk-form legend { font-weight: 600; }
+#bulk-form input:is([type="radio"], [type="checkbox"]) { width: auto; }
+#bulk-field, #bulk-value { width: 100%; padding: .45rem; font: inherit; color: inherit; }
+#bulk-summary { margin-top: .35rem; padding: .65rem; background: var(--raised); border-radius: .35rem; }
+#bulk-error:empty { display: none; }

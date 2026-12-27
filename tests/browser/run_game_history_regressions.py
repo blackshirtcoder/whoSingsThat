@@ -294,7 +294,7 @@ def verify(page, browser, url):
     assert len(requests) == 3  # Round Information is already in the selected game's archive response.
 
     old = open_game(page, "Radio Mix 10")
-    expect(old.locator("#game-history-scoring dd")).to_have_text(["Unavailable"] * 4)
+    expect(old.locator("#game-history-scoring dd")).to_have_text(["Unavailable"] * 5)
     button(old, "Close").click()
     rows(page).filter(has_text="Not started").dblclick()
     expect(game.locator("#game-history-info")).to_contain_text("No playlist recorded")

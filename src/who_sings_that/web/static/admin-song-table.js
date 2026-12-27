@@ -1,10 +1,10 @@
-import { showMessage } from "./admin-messages.js?v=52";
-import { bindPreviewAction } from "./admin-preview.js?v=52";
+import { showMessage } from "./admin-messages.js?v=56";
+import { bindPreviewAction } from "./admin-preview.js?v=56";
 import {
   compileSongExpression, matchingSongs, songDirectoryFilter, songInheritance, songMembershipFilter,
   SongSelection, sortSongs,
-} from "./admin-song-query.js?v=52";
-import { bindMultiSelection, bindRowSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=52";
+} from "./admin-song-query.js?v=56";
+import { bindMultiSelection, bindRowSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=56";
 
 const unrestricted = compileSongExpression("");
 const format = new Intl.NumberFormat();
@@ -338,6 +338,7 @@ export function installSongTable(panel, renderCells, updateActions, openRow, {
     setDirectTracks,
     render,
     refreshOrder() {
+      metadata?.open(records);
       sortRecords();
       render();
     },
@@ -345,6 +346,7 @@ export function installSongTable(panel, renderCells, updateActions, openRow, {
       if (rows.has(id)) focusRow(rows.get(id));
       else focusSort();
     },
+    rowFor(id) { return rows.get(id); },
     get matching() { return selection.ids; },
     get selected() { return selection.selected; },
     contains(id) { return selection.contains(id); },

@@ -309,6 +309,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .speaker-actions { margin-top: .7rem; }
 .gameplay-panel { display: grid; gap: .8rem; }
 .round-action { display: grid; align-items: center; min-height: 2.75rem; }
+#surrender-row { display: flex; align-items: center; gap: .85rem; }
+#surrender { flex: none; min-height: 2.75rem; }
+#surrender-count { color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; }
 .round-action p { margin: 0; color: var(--muted); font-size: .875rem; }
 #buzz-winner:not(:empty) { display: block; color: var(--text); overflow-wrap: anywhere; }
 #no-audio-target { width: min(calc(100% - 2rem), 32rem); color: var(--text); }

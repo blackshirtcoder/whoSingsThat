@@ -1,22 +1,22 @@
-import { comparePlaylistNames } from "./presentation-order.js?v=52";
-import { adminRequest } from "./admin-api.js?v=52";
-import { installCatalogProblems } from "./admin-catalog-problems.js?v=52";
-import { installCatalog, installDetails } from "./admin-catalog.js?v=52";
-import { installGameHistory } from "./admin-history.js?v=52";
-import { installPlaybackScoring } from "./admin-playback-scoring.js?v=52";
-import { installMaintenance } from "./admin-maintenance.js?v=52";
-import { installMutations } from "./admin-mutations.js?v=52";
-import { installPortablePlaylists } from "./admin-portable-playlists.js?v=52";
-import { sortPlaylists } from "./admin-playlist-order.js?v=52";
-import { SongSelection } from "./admin-song-query.js?v=52";
-import { showMessage } from "./admin-messages.js?v=52";
+import { comparePlaylistNames } from "./presentation-order.js?v=56";
+import { adminRequest } from "./admin-api.js?v=56";
+import { installCatalogProblems } from "./admin-catalog-problems.js?v=56";
+import { installCatalog, installDetails } from "./admin-catalog.js?v=56";
+import { installGameHistory } from "./admin-history.js?v=56";
+import { installPlaybackScoring } from "./admin-playback-scoring.js?v=56";
+import { installMaintenance } from "./admin-maintenance.js?v=56";
+import { installMutations } from "./admin-mutations.js?v=56";
+import { installPortablePlaylists } from "./admin-portable-playlists.js?v=56";
+import { sortPlaylists } from "./admin-playlist-order.js?v=56";
+import { SongSelection } from "./admin-song-query.js?v=56";
+import { showMessage } from "./admin-messages.js?v=56";
 
-import { installResolvedViewer } from "./admin-resolved.js?v=52";
-import { installPlaylistEditor } from "./admin-editor.js?v=52";
+import { installResolvedViewer } from "./admin-resolved.js?v=56";
+import { installPlaylistEditor } from "./admin-editor.js?v=56";
 import {
   bindMultiSelection, byId, cell, count, playlistPath, readCompositionResolution, readPlaylists, requireResponse,
   showAdminModal, sortableHeadings, updateSortHeadings, validPlaylist,
-} from "./admin-ui.js?v=52";
+} from "./admin-ui.js?v=56";
 
 const listing = byId("listing");
 const playlistCount = byId("playlist-count");

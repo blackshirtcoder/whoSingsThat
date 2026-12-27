@@ -15,7 +15,7 @@ import {
   playerNamePresentation,
   validateSettingsProposal,
 } from "../../src/who_sings_that/web/static/production-ui.js";
-import { CommandError } from "../../src/who_sings_that/web/static/socket-client.js?v=33";
+import { CommandError } from "../../src/who_sings_that/web/static/socket-client.js?v=34";
 
 function deferred() {
   let resolve;
@@ -662,7 +662,7 @@ function buzzApp() {
   const sent = [];
   const errors = [];
   const app = Object.assign(Object.create(ProductionApp.prototype), {
-    pendingBuzz: null,
+    pendingRoundAction: null,
     liveScoring: { receive() {}, lockOut() { this.lockedOut = true; } },
     projection: buzzProjection,
     elements: { lobbyView: { hidden: false }, playlistOptions: { replaceChildren() {} } },
@@ -687,25 +687,25 @@ function buzzApp() {
 
 test("buzz submission sends the actual round once and waits for the projection after success", async () => {
   const { app, sent, errors } = buzzApp();
-  const first = app.buzzIn();
-  await app.buzzIn();
+  const first = app.submitRoundAction("buzz");
+  await app.submitRoundAction("buzz");
   assert.equal(sent.length, 1);
   assert.equal(sent[0].type, "buzz");
   assert.deepEqual(sent[0].payload, { round_id: "actual-round" });
   sent[0].reply.reject(new CommandError("buzz_not_allowed", "Buzzing is not allowed for this member or round."));
   await first;
-  assert.equal(app.pendingBuzz, null);
+  assert.equal(app.pendingRoundAction, null);
   assert.equal(app.liveScoring.lockedOut, true);
   assert.deepEqual(errors, ["Buzzing is not allowed for this member or round."]);
 
-  const retry = app.buzzIn();
+  const retry = app.submitRoundAction("buzz");
   sent[1].reply.resolve({ accepted: true, state: "awaiting_reveal" });
   await retry;
-  await app.buzzIn();
+  await app.submitRoundAction("buzz");
   assert.equal(sent.length, 2);
   assert.equal(app.projection.state, "playing");
   app.receiveState({ ...buzzProjection, state: "awaiting_reveal" });
-  assert.equal(app.pendingBuzz, null);
+  assert.equal(app.pendingRoundAction, null);
 });
 
 test("delayed buzz rejection cannot clear a newer submission or surface stale errors", async () => {
@@ -719,15 +719,15 @@ test("delayed buzz rejection cannot clear a newer submission or surface stale er
   ]) {
     const { app, sent, errors } = buzzApp();
     app.elements.finishedView = { hidden: true };
-    const old = app.buzzIn();
+    const old = app.submitRoundAction("buzz");
     app.receiveState({ ...buzzProjection, ...update });
-    assert.equal(app.pendingBuzz, null);
+    assert.equal(app.pendingRoundAction, null);
     app.receiveState(buzzProjection);
-    const current = app.buzzIn();
-    const guard = app.pendingBuzz;
+    const current = app.submitRoundAction("buzz");
+    const guard = app.pendingRoundAction;
     sent[0].reply.reject(new Error("Old rejection"));
     await old;
-    assert.equal(app.pendingBuzz, guard);
+    assert.equal(app.pendingRoundAction, guard);
     assert.deepEqual(errors, []);
     sent[1].reply.resolve({ accepted: true });
     await current;
@@ -819,4 +819,23 @@ test("playlist selection suppresses duplicate and competing requests until settl
   await app.selectPlaylist("one");
   assert.equal(sent.length, 2);
   assert.equal(app.pendingCommand, null);
+});
+
+test("surrender blocks repeat taps and buzz until the authoritative update", async () => {
+  const { app, sent } = buzzApp();
+  const request = app.submitRoundAction("surrender");
+  assert.equal(sent[0].type, "surrender");
+  assert.deepEqual(sent[0].payload, { round_id: "actual-round" });
+  sent[0].reply.resolve({ accepted: true });
+  await request;
+  await app.submitRoundAction("buzz");
+  await app.submitRoundAction("surrender");
+  app.receiveState({
+    ...buzzProjection,
+    recipient: { ...buzzProjection.recipient, surrendered: true, eligible_to_buzz: false },
+  });
+  assert.equal(app.pendingRoundAction, null);
+  await app.submitRoundAction("buzz");
+  await app.submitRoundAction("surrender");
+  assert.equal(sent.length, 1);
 });
