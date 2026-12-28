@@ -5,12 +5,12 @@ network. The server manages gameplay, music playback coordination, playlists,
 scoring, and completed-game history. Players join in their browsers.
 
 [RC3](docs/release-notes-v1.0.0-rc.3.md) packages the accepted application as
-`1.0.0rc3`. Wxclock alone runs [**1.0.0rc2+dbx.12**](docs/wst-dbx12.md).
+`1.0.0rc3`. Wxclock alone runs [**1.0.0rc3+dbx.15**](docs/wst-dbx15.md).
 Use [wxclock over Tailscale](http://100.126.165.88:8000/) when traveling.
 [DBX-05](docs/wst-dbx05.md) covers Steve’s retirement, isolated development
 and the standalone MusicBrainz lookup on wxclock.
 
-Use the [recovery guide](docs/wxclock-recovery.md#dbx-12-scoring-migration-and-rollback)
+Use the [recovery guide](docs/wxclock-recovery.md#dbx-15-deck-year-migration-and-rollback)
 for the current migration and rollback. The [RC2 release notes](docs/release-notes-v1.0.0-rc.2.md)
 describe the earlier baseline. Find the approved
 roadmap and acceptance records in [PROJECT.md](PROJECT.md#68-approved-v100-development-roadmap).
@@ -27,6 +27,11 @@ without changing their score. When everyone eligible and connected gives up,
 the Songmaster can reveal immediately.
 
 ## Run locally
+
+The [DBX-14 update](docs/wst-dbx14.md) adds the playlist name
+beside the song counter, a year or `(----)` on reveal and three sortable
+metadata columns in View Resolved Songs. Use a scratch database for review.
+Startup upgrades earlier supported schemas to `0004_deck_release_year`.
 
 From the checkout root, install the locked dependencies with Python 3.14 or
 newer and uv. Create a writable parent directory for the SQLite database and

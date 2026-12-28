@@ -1,5 +1,22 @@
 # Who Sings That? — PROJECT.md
 
+**WST-DBX-15 accepted and closed — [Production verification](docs/wst-dbx15.md), December 28, 2026.**
+Wxclock runs `1.0.0rc3+dbx.15`. The existing database migrated in place to
+`0004_deck_release_year`. All 5,660 recordings, manual corrections, 13 playlists,
+scoring settings and nine archived games matched the stopped recovery point.
+Charlie accepted production gameplay and visual checks on Steve and the Pixel,
+including large decks and Resolved Songs. The [accepted deployment backup](docs/wst-dbx15.md#accepted-deployment-backup)
+matched the rehearsed payload. Both retained deployments and eight daily
+packages matched the NAS. Both queues were empty. The first scheduled
+0004 daily remains a separate follow-up. RC3 is unchanged.
+
+**WST-DBX-14 accepted — [Gameplay and playlist visibility](docs/wst-dbx14.md), December 28, 2026.**
+Charlie formally accepted release years on both gameplay interfaces, current
+playlist visibility including the final Pixel layout and padding, and the
+refined read-only metadata columns in Resolved Songs. On Steve, 1,455 Python
+tests, 152 JavaScript cases and six Firefox runners passed. The temporary
+development LAN listener has been stopped.
+
 **WST-DBX-13 closed — [RC3](docs/release-notes-v1.0.0-rc.3.md), December 28, 2026.**
 The [first scheduled schema 0003 backup](docs/wst-dbx12.md#dbx-13-closed-on-december-28-2026)
 passed on wxclock. Local and NAS restores matched byte for byte. All seven
@@ -130,7 +147,7 @@ and [recovery runbook](docs/wxclock-recovery.md). The feature freeze continues.
 
 ## Status
 
-**Production evaluation continues on wxclock with the accepted DBX-12 build.**
+**Production evaluation continues on wxclock with the accepted DBX-15 build.**
 The current database initialization policy is in roadmap Assignment E.
 
 This document describes the current web game and its architectural invariants.
@@ -152,6 +169,7 @@ administrative song preview.
 | v0.3.0 | Complete remaining administrative functionality | Released and physically accepted 2026-12-16. See Section 67. |
 | v1.0.0-rc.1 | First production candidate | Released 2026-12-17 |
 | v1.0.0-rc.2 | Playlist preparation fix | Released 2026-12-21 |
+| v1.0.0-rc.3 | Administration and gameplay enhancements | Published December 28, 2026. See [RC3](docs/release-notes-v1.0.0-rc.3.md). |
 | v1.0.0 | Production readiness and final acceptance | Awaiting joint release approval. See Section 68. |
 
 The annotated `v0.2.0` tag points to release commit

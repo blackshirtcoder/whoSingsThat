@@ -80,7 +80,9 @@ intended database name also prevents publication. Choose a fresh path in
 either case.
 
 Exit status 0 reports a verified database at revision
-`0003_neither_score` and includes the destination. See
+`0004_deck_release_year` and includes the destination. See
+[DBX-14](wst-dbx14.md) for the nullable historical year, compatibility
+with older archives and the isolated gameplay and administration review. See
 [DBX-06](wst-dbx06.md) for the optional post-commit lookup phase and
 disposable results. Initialization
 requires only the path. There are two playback rows with offset 30 seconds,
@@ -532,10 +534,10 @@ systemctl show 'mnt-extreme\x2dssd.automount' -p ActiveState -p SubState
 
 Historical Steve release and acceptance procedures follow.
 
-For the current wxclock release see [DBX-12](wst-dbx12.md) and the
-[recovery instructions](wxclock-recovery.md#dbx-12-scoring-migration-and-rollback).
-DBX-12 keeps the DBX-09 runtime and dependency set. Startup migrates
-`0002_recording_metadata` to `0003_neither_score` in place.
+For the current wxclock deployment see [DBX-15](wst-dbx15.md) and the
+[recovery instructions](wxclock-recovery.md#dbx-15-deck-year-migration-and-rollback).
+DBX-15 keeps the DBX-12 runtime and dependency set. Startup migrates
+`0003_neither_score` to `0004_deck_release_year` in place.
 
 For [RC2](release-notes-v1.0.0-rc.2.md), verify the source revision,
 bundle and inner checksums. The verified RC1 runtime and wheelhouse can be
