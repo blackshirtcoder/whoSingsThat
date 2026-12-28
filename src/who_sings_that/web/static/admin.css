@@ -504,8 +504,9 @@ html:has(#resolved-dialog[open]) { overflow: hidden; }
 }
 #resolved-content:has(#resolved-search-help[open]) #resolved-songs { min-height: 0; }
 #resolved-songs tbody { user-select: none; }
-#resolved-songs table { table-layout: fixed; }
-#resolved-songs thead th:nth-child(4) { width: 24%; }
+#resolved-songs table { table-layout: fixed; min-width: 61rem; }
+#resolved-songs thead th:nth-child(5) { width: 9rem; }
+#resolved-songs thead th:nth-child(7) { width: 9rem; }
 .resolved-catalog-status { font-weight: 600; }
 .resolved-catalog-status[data-severity="error"] { color: #952632; }
 .resolved-catalog-status[data-severity="warning"] { color: #775009; }
@@ -632,9 +633,12 @@ body:has(#catalog-workspace:not([hidden])) > main,
 #catalog-save.invalid { color: #a12030; }
 #catalog-content:not(.file-view) table { table-layout: fixed; min-width: 66rem; }
 #catalog-songs thead th:nth-child(3) { width: 6.3rem; }
+#resolved-songs thead th:nth-child(4),
 #catalog-songs thead th:nth-child(7) { width: 5.8rem; }
+#resolved-songs thead th:nth-child(6),
 #catalog-songs thead th:is(:nth-child(8), :nth-child(9)) { width: 12rem; }
 #catalog-songs thead th:nth-child(10) { width: 8rem; }
+#resolved-songs tr > :nth-child(4),
 #catalog-songs tr > :nth-child(7) { text-align: right; font-variant-numeric: tabular-nums; }
 #catalog-songs tbody tr { scroll-margin-top: 2.5rem; }
 #catalog-songs [data-field] { cursor: text; color: #164e72; background: #357fc509; }

@@ -1,10 +1,10 @@
-import { installMetadataEditor, installMetadataFilters, metadataFields, metadataNames, paintMetadata, readCodes } from "./admin-metadata.js?v=56";
-import { showMessage } from "./admin-messages.js?v=56";
-import { bindPreviewAction } from "./admin-preview.js?v=56";
-import { matchesResolvedStatus, resolvedSongStatus } from "./admin-resolved.js?v=56";
-import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=56";
-import { installSongTable, songLength, trackCells } from "./admin-song-table.js?v=56";
-import { byId, cell, compositionRequest, requireResponse, showAdminModal, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=56";
+import { installMetadataEditor, installMetadataFilters, metadataFields, metadataNames, paintMetadata, readCodes } from "./admin-metadata.js?v=57";
+import { showMessage } from "./admin-messages.js?v=57";
+import { bindPreviewAction } from "./admin-preview.js?v=57";
+import { catalogStatusCell, matchesResolvedStatus, resolvedSongStatus } from "./admin-resolved.js?v=57";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=57";
+import { installSongTable, songLength, trackCells } from "./admin-song-table.js?v=57";
+import { byId, cell, compositionRequest, requireResponse, showAdminModal, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=57";
 
 const number = new Intl.NumberFormat();
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -181,10 +181,7 @@ export function installCatalog(mutations, openDetails) {
     cell(row, track.relative_path);
     cell(row, dateAdded(track));
     for (const key of metadataFields) paintMetadata(cell(row, ""), track, key);
-    const status = cell(row, track.status.label === "Available in catalog" ? "Available" : track.status.label);
-    status.className = "resolved-catalog-status";
-    status.dataset.severity = track.status.hasMediaProblem ? "error"
-      : track.status.rank === 0 ? "success" : "warning";
+    catalogStatusCell(row, track.status);
   }, updateActions, openSelected, {
     filters: [collection, missing], metadata,
     statusMatches: (track, category) => {

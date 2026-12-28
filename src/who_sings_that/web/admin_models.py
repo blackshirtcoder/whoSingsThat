@@ -175,7 +175,7 @@ class ChildPlaylistResponse(BaseModel):
 
 
 class ResolvedTrackResponse(BaseModel):
-    track: TrackResponse
+    track: CatalogTrackResponse
     is_direct: bool
     inherited_from_child_ids: tuple[str, ...]
 
@@ -207,7 +207,7 @@ class ResolutionResponse(BaseModel):
             ),
             tracks=tuple(
                 ResolvedTrackResponse(
-                    track=TrackResponse.model_validate(track),
+                    track=CatalogTrackResponse.model_validate(track),
                     is_direct=provenance.is_direct,
                     inherited_from_child_ids=provenance.inherited_from_child_ids,
                 )

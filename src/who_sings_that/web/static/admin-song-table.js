@@ -1,10 +1,10 @@
-import { showMessage } from "./admin-messages.js?v=56";
-import { bindPreviewAction } from "./admin-preview.js?v=56";
+import { showMessage } from "./admin-messages.js?v=57";
+import { bindPreviewAction } from "./admin-preview.js?v=57";
 import {
   compileSongExpression, matchingSongs, songDirectoryFilter, songInheritance, songMembershipFilter,
   SongSelection, sortSongs,
-} from "./admin-song-query.js?v=56";
-import { bindMultiSelection, bindRowSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=56";
+} from "./admin-song-query.js?v=57";
+import { bindMultiSelection, bindRowSelection, byId, cell, songColumns, sortableHeadings, updateSortHeadings } from "./admin-ui.js?v=57";
 
 const unrestricted = compileSongExpression("");
 const format = new Intl.NumberFormat();
@@ -29,10 +29,12 @@ export function songLength(seconds) {
     : `${Math.floor(rounded / 60)}:${String(rounded % 60).padStart(2, "0")}`;
 }
 
+const metadataColumns = [
+  ["release_year", "Year", true], ["language_name", "Language"], ["country_name", "Country"],
+];
 const catalogColumns = [
   ...songColumns, ["file_size_bytes", "File Size"], ["relative_path", "Relative Path"],
-  ["date_added_order", "Date Added"], ["release_year", "Year", true],
-  ["language_name", "Language"], ["country_name", "Country"], ["status_order", "Status"],
+  ["date_added_order", "Date Added"], ...metadataColumns, ["status_order", "Status"],
 ];
 
 export function installSongTable(panel, renderCells, updateActions, openRow, {
@@ -61,7 +63,7 @@ export function installSongTable(panel, renderCells, updateActions, openRow, {
   table.setAttribute("aria-labelledby", isReplacement ? "replacement-heading" : isCatalog ? "catalog-heading" : isResolved ? "resolved-heading" : isDestination ? "direct-songs-heading" : "mode-songs");
   table.setAttribute("aria-multiselectable", String(!singleSelection));
   const headings = table.createTHead().insertRow();
-  const columns = isCatalog ? catalogColumns : isResolved ? [...songColumns, ["status_order", "Status"]] : songColumns;
+  const columns = isCatalog ? catalogColumns : isResolved ? [...songColumns, ...metadataColumns, ["status_order", "Status"]] : songColumns;
   const headers = sortableHeadings(headings, columns, (key) => {
     sortDirection = sortField === key ? -sortDirection : 1;
     sortField = key;

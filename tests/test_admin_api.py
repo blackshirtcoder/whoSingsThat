@@ -575,12 +575,18 @@ def test_inline_catalog_metadata(client, tracks):
         ("sung_language", "zxx,eng"), ("sung_language", "en"), ("sung_language", ""),
     ]:
         error(edit(field, None, value), 422, "invalid_request")
+    leaf = create(client, "Direct", tracks=[good])
+    parent = create(client, "Inherited", children=[playlist_id(leaf)])
     values = {"release_year": 1981, "sung_language": "eng,deu", "artist_country": "IE"}
     for field, value in values.items():
         assert read(edit(field, None, value))["value"] == value
     error(edit("release_year", None, 1980), 409, "stale_metadata")
     current = read(client.get(f"{path}/details"))["track"]
     assert all(current[k] == v for k, v in values.items())
+    for state in (leaf, parent):
+        member, = read(client.get(f"{PLAYLISTS}/{playlist_id(state)}/resolved"))["tracks"]
+        assert member["is_direct"] is (state is leaf)
+        assert all(member["track"][key] == value for key, value in values.items())
     read(edit("sung_language", "eng,deu", "und"))
     read(edit("sung_language", "und", "zxx"))
     values["sung_language"] = "zxx"

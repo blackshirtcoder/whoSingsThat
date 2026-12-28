@@ -1,8 +1,9 @@
-import { comparePlaylistNames } from "./presentation-order.js?v=56";
-import { showMessage } from "./admin-messages.js?v=56";
-import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=56";
-import { installSongTable, trackCells } from "./admin-song-table.js?v=56";
-import { byId, cell, count, requireResponse, showAdminModal, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=56";
+import { comparePlaylistNames } from "./presentation-order.js?v=57";
+import { metadataFields, metadataNames, paintMetadata, readCodes } from "./admin-metadata.js?v=57";
+import { showMessage } from "./admin-messages.js?v=57";
+import { prepareSongSearch, songDirectories } from "./admin-song-query.js?v=57";
+import { installSongTable, trackCells } from "./admin-song-table.js?v=57";
+import { byId, cell, count, requireResponse, showAdminModal, validCatalogTrack, validPlaylist } from "./admin-ui.js?v=57";
 
 const format = new Intl.NumberFormat();
 const labeledCount = (value, noun) => `${format.format(value)} ${noun}${value === 1 ? "" : "s"}`;
@@ -88,12 +89,17 @@ export function matchesResolvedStatus({ status }, category) {
   }
 }
 
+export function catalogStatusCell(row, status) {
+  const element = cell(row, status.label === "Available in catalog" ? "Available" : status.label);
+  element.className = "resolved-catalog-status";
+  element.dataset.severity = status.hasMediaProblem ? "error" : status.rank === 0 ? "success" : "warning";
+  return element;
+}
+
 function resolvedCells(row, id, track) {
   trackCells(row, id, track, { showCatalogNotes: false });
-  const status = cell(row, track.status.label);
-  status.className = "resolved-catalog-status";
-  status.dataset.severity = track.status.hasMediaProblem ? "error"
-    : track.status.rank === 0 ? "success" : "warning";
+  for (const key of metadataFields) paintMetadata(cell(row, ""), track, key, { readOnly: true });
+  const status = catalogStatusCell(row, track.status);
   if (track.problems.length) {
     const detail = document.createElement("small");
     detail.className = "track-status muted";
@@ -112,7 +118,7 @@ function resolvedCells(row, id, track) {
   membership.append(dots, description);
 }
 
-function resolvedCatalog(result) {
+function resolvedCatalog(result, codes) {
   requireResponse(count(result.direct_track_count) && count(result.direct_child_playlist_count)
     && Array.isArray(result.direct_children) && result.direct_children.length === result.direct_child_playlist_count
     && result.direct_children.every(({ playlist }) => validPlaylist(playlist))
@@ -122,7 +128,7 @@ function resolvedCatalog(result) {
   const { legend, byTrack } = resolvedMembership(result);
   const catalog = new Map(result.tracks.map(({ track }) => {
     const status = resolvedSongStatus(track);
-    return [track.track_id, { ...track, status, status_order: status.rank, membership: byTrack.get(track.track_id) }];
+    return [track.track_id, { ...track, ...metadataNames(track, codes), status, status_order: status.rank, membership: byTrack.get(track.track_id) }];
   }));
   requireResponse(catalog.size === result.resolved_track_count);
   return { catalog, legend };
@@ -150,9 +156,9 @@ export function installResolvedViewer() {
     content.hidden = true;
     showMessage(notice, "Resolving playlist membership…");
     try {
-      const result = await workflow.resolve();
+      const [result, codes] = await Promise.all([workflow.resolve(), readCodes()]);
       if (session !== workflow) return;
-      const { catalog, legend } = resolvedCatalog(result);
+      const { catalog, legend } = resolvedCatalog(result, codes);
       renderLegend(legendList, legend);
       table.open(catalog, prepareSongSearch(catalog.values()), songDirectories(catalog.values()));
       if (workflow.saved && validPlaylist(result.playlist)) {

@@ -1,5 +1,5 @@
-import { metadataFilter } from "./admin-song-query.js?v=56";
-import { byId, compositionRequest, requireResponse, showAdminModal } from "./admin-ui.js?v=56";
+import { metadataFilter } from "./admin-song-query.js?v=57";
+import { byId, compositionRequest, requireResponse, showAdminModal } from "./admin-ui.js?v=57";
 
 export const metadataFields = ["release_year", "sung_language", "artist_country"];
 const labels = { release_year: "Release year", sung_language: "Sung language", artist_country: "Artist country" };
@@ -22,12 +22,13 @@ export function metadataNames(track, names) {
   };
 }
 
-export function paintMetadata(cell, track, key) {
+export function paintMetadata(cell, track, key, { readOnly = false } = {}) {
   const value = key === "release_year" ? track.release_year
     : key === "sung_language" ? track.language_name : track.country_name;
   cell.dataset.field = key;
   cell.classList.toggle("missing", value == null);
   cell.textContent = value ?? "—";
+  if (readOnly) return;
   cell.title = `Edit ${labels[key].toLowerCase()}${track[key] == null ? "" : " · " + track[key]}`;
 }
 

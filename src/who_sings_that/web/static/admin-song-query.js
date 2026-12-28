@@ -1,4 +1,4 @@
-import { compareExact as compare, compareNames, naturalTextOrder as naturalSongOrder } from "./presentation-order.js?v=56";
+import { compareExact as compare, compareNames, naturalTextOrder as naturalSongOrder } from "./presentation-order.js?v=57";
 // A quoted phrase accepts only escaped quotes and escaped backslashes.
 function readPhrase(expression, start) {
   let value = "";

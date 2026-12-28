@@ -1,11 +1,11 @@
-import { comparePlaylistNames } from "./presentation-order.js?v=56";
-import { copyable, fact } from "./admin-catalog.js?v=56";
-import { showMessage } from "./admin-messages.js?v=56";
-import { bindPreviewAction } from "./admin-preview.js?v=56";
-import { compareCandidatePaths, groupedFingerprint, numberedConflictRecords } from "./admin-problem-details.js?v=56";
-import { prepareSongSearch, sortSongs } from "./admin-song-query.js?v=56";
-import { installSongTable, trackCells } from "./admin-song-table.js?v=56";
-import { byId, cell, compositionRequest, count, requireResponse, showAdminModal, validCatalogTrack } from "./admin-ui.js?v=56";
+import { comparePlaylistNames } from "./presentation-order.js?v=57";
+import { copyable, fact } from "./admin-catalog.js?v=57";
+import { showMessage } from "./admin-messages.js?v=57";
+import { bindPreviewAction } from "./admin-preview.js?v=57";
+import { compareCandidatePaths, groupedFingerprint, numberedConflictRecords } from "./admin-problem-details.js?v=57";
+import { prepareSongSearch, sortSongs } from "./admin-song-query.js?v=57";
+import { installSongTable, trackCells } from "./admin-song-table.js?v=57";
+import { byId, cell, compositionRequest, count, requireResponse, showAdminModal, validCatalogTrack } from "./admin-ui.js?v=57";
 
 const actions = {
   delete: ["Delete Catalog Records", "Delete Songs", "Deleting…"],

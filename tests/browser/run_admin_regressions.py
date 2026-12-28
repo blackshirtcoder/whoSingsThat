@@ -2969,6 +2969,10 @@ def check_resolved_viewer(page: Page, url: str, database: Path) -> None:
             "problems, created_at, metadata_source, metadata_status) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, '2026-01-01T00:00:00Z', 'filename', 'complete')", tracks,
         )
+        connection.executemany(
+            "UPDATE tracks SET release_year=?, sung_language=?, artist_country=? WHERE track_id=?",
+            [(1989, "spa", "GB", first), (1975, "eng,fra", "US", first + 1)],
+        )
     left = create_state(page, url, "Inspect Left", direct_track_ids=[first, first + 1, first + 2])
     left_id = left.rsplit("/", 1)[1]
     right = create_state(page, url, "Inspect Right", direct_track_ids=[first, first + 3, first + 4],
@@ -3057,6 +3061,30 @@ def check_resolved_viewer(page: Page, url: str, database: Path) -> None:
     assert selected() == [first + 1, first + 2]
     songs.nth(2).press("Shift+End")
     assert selected() == [first + 1, first + 2, first + 4, first + 3]
+    expect(songs.first.locator("[data-field]")).to_have_text(["1989", "Spanish", "United Kingdom"])
+    expect(songs.nth(1).locator("[data-field]")).to_have_text(["1975", "English, French", "United States"])
+    expect(songs.nth(2).locator("[data-field]")).to_have_text(["—"] * 3)
+    expect(songs.locator("input, [contenteditable], [title^='Edit ']")).to_have_count(0)
+    expect(songs.first.locator(".resolved-catalog-status")).to_have_text("Available")
+    assert songs.first.locator('[data-field="artist_country"]').evaluate("""cell => {
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        return range.getClientRects().length === 1 && cell.scrollWidth <= cell.clientWidth;
+    }""")
+    year = viewer.get_by_role("button", name="Year", exact=True)
+    expect(year).to_have_css("text-align", "right")
+    for label in ("Year", "Language", "Country"):
+        heading = viewer.get_by_role("button", name=label, exact=True)
+        pair = [first, first + 1] if label == "Country" else [first + 1, first]
+        for order in (pair, pair[::-1]):
+            heading.click()
+            assert ids() == [*order, first + 2, first + 4, first + 3]
+            if label == "Year":
+                expect(year).to_have_css("text-align", "right")
+                assert year.evaluate("button => button.scrollWidth <= button.clientWidth")
+                for song in (songs.first, songs.last):
+                    expect(song.locator('[data-field="release_year"]')).to_have_css("text-align", "right")
+            assert set(selected()) == {first + 1, first + 2, first + 3, first + 4}
     status_sort = viewer.get_by_role("button", name="Status", exact=True)
     status_sort.click()
     assert ids() == [first, first + 4, first + 3, first + 2, first + 1]
