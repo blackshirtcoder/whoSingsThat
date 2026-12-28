@@ -189,3 +189,35 @@ on a restore copy. Record the hashes and results, then remove only the
 two exact temporary restore directories per the [runbook](wxclock-recovery.md#independent-restoration).
 Leave production in place. If replication is delayed, inspect the journal
 and let the scheduled retry run.
+
+### DBX-13 closed on December 28, 2026
+
+The first scheduled daily at `0003_neither_score` passed. The wxclock
+journal showed capture from 09:45:00 to 09:45:02 UTC. Replication started
+at 09:50:00, verified NAS publication at 09:50:04 and verified deployment
+`20261227T210748599165Z` at 09:50:12. Both services finished successfully.
+
+| December 28 evidence | SHA-256 |
+|---|---|
+| Published package | `f47695a90ed7ce728b9ef3ea889f2b93482dd53e3127a1769a87021c8281bb5c` |
+| Restored manifest | `4d969456260ab4feb027274635dbe08e283d87d6e43d54b748e1009594d2fb24` |
+| SQLite payload (4,067,328 bytes) | `f667662fb4965f54aa29252aca364efd58fe82d98a96b089938eb2040f9e2a6d` |
+| Logical digest | `a302529cb2ff70c818275b615ad592cbf570fb1f0b42a81051c62ed17bad87f3` |
+
+Independent local and NAS restores produced byte-identical manifests
+and databases. The installed reader verified the DBX-12 schema fingerprint,
+revision, integrity and foreign keys. Comparison against the checksum-verified
+stopped database found all 5,660 tracks including edits, 13 playlists, 6,817
+direct memberships and six inclusions unchanged. Catalog problems remained zero.
+
+All seven original games matched on every prior column including history
+hashes. All related history rows survived, including 4,557 deck entries.
+Those games retained Neither zero. Two subsequent games recorded −30,
+bringing totals to nine games and 5,626 deck entries. Current Artist,
+Title, Both and Neither were 20, 20, 60 and −30 with maximum multiplier 3.
+Remembered playback duration changed from 45 to 30 seconds.
+
+Only the two private restore directories were removed. Both queues still
+reported zero pending packages and bytes. No jobs were triggered and no
+production settings changed. This closes the last acceptance requirement
+for [RC3](release-notes-v1.0.0-rc.3.md).

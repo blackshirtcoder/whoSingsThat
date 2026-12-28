@@ -1,14 +1,13 @@
 # Who Sings That? — PROJECT.md
 
-**WST-DBX-13 — [Production acceptance and recovery](docs/wst-dbx12.md#accepted-deployment-backup), December 27, 2026.**
-Charlie formally accepted DBX-12 on wxclock. Deployment
-`20261227T210748599165Z` and its DBX-09 predecessor verified locally
-and on the NAS. Both queues were empty. The schedule was accepted on
-December 26. The December 27 natural cycle verified schema 0002. The
-[first daily check of schema 0003](docs/wst-dbx12.md#december-28-follow-up)
-is due after 09:50 UTC December 28. No repeat physical checks are open.
-The latest tag remains `v1.0.0-rc.2`. The [release strategy](#agreed-v100-release-strategy)
-requires explicit owner and architect approval for final v1.0.0.
+**WST-DBX-13 closed — [RC3](docs/release-notes-v1.0.0-rc.3.md), December 28, 2026.**
+The [first scheduled schema 0003 backup](docs/wst-dbx12.md#dbx-13-closed-on-december-28-2026)
+passed on wxclock. Local and NAS restores matched byte for byte. All seven
+prior games survived and two later games recorded Neither −30. Both queues
+were empty. The [accepted deployment](docs/wst-dbx12.md#accepted-deployment-backup)
+remains in place. Tag `v1.0.0-rc.3` identifies package `1.0.0rc3`.
+The [release strategy](#agreed-v100-release-strategy) requires explicit
+owner and architect approval for final v1.0.0.
 
 **WST-DBX-12 accepted — [Integrated deployment](docs/wst-dbx12.md), December 27, 2026.**
 Wxclock runs `1.0.0rc2+dbx.12`. Startup migrated the live database in place

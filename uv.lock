@@ -1276,7 +1276,7 @@ wheels = [
 
 [[package]]
 name = "whosingsthat"
-version = "1.0.0rc2+dbx.12"
+version = "1.0.0rc3"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },

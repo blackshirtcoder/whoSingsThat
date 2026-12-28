@@ -4,7 +4,8 @@ Who Sings That? (WST) is a music-identification party game for a trusted local
 network. The server manages gameplay, music playback coordination, playlists,
 scoring, and completed-game history. Players join in their browsers.
 
-Wxclock alone runs [**1.0.0rc2+dbx.12**](docs/wst-dbx12.md).
+[RC3](docs/release-notes-v1.0.0-rc.3.md) packages the accepted application as
+`1.0.0rc3`. Wxclock alone runs [**1.0.0rc2+dbx.12**](docs/wst-dbx12.md).
 Use [wxclock over Tailscale](http://100.126.165.88:8000/) when traveling.
 [DBX-05](docs/wst-dbx05.md) covers Steve’s retirement, isolated development
 and the standalone MusicBrainz lookup on wxclock.
