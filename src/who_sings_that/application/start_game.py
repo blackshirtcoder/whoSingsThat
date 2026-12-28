@@ -236,4 +236,7 @@ def _resolve_candidate(playlist_id: str, track: StoredTrack) -> TrackReference |
             track.track_id, (playlist_id,), TrackExclusionReason.UNUSABLE_DURATION,
             "stored duration must be positive and finite",
         )
-    return TrackReference(track.track_id, duration, artist=track.artist, title=track.title)
+    return TrackReference(
+        track.track_id, duration, artist=track.artist, title=track.title,
+        release_year=track.release_year,
+    )

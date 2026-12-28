@@ -435,6 +435,7 @@ class CompletedGameDeckEntryRow(Base):
     track_id: Mapped[int] = mapped_column(Integer, nullable=False)
     artist: Mapped[str | None] = mapped_column(Text)
     title: Mapped[str | None] = mapped_column(Text)
+    release_year: Mapped[int | None] = mapped_column(Integer)
     track_duration_seconds: Mapped[str] = mapped_column(Text, nullable=False)
     outcome: Mapped[str] = mapped_column(String(16), nullable=False)
     skip_reason: Mapped[str | None] = mapped_column(String(32))

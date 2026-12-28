@@ -491,6 +491,7 @@ class HistoricalDeckEntry:
     void_reason: RoundVoidReason | None = None
     lost_playback_client_participant_id: int | None = None
     answer_revealed: bool | None = None
+    release_year: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -14,7 +14,7 @@ class EmptyDeckError(ValueError):
 class TrackReference:
     """An internal immutable track snapshot used by the game deck.
 
-    Artist and title are retained for authoritative reveal but must never be
+    Artist, title and release year are retained for authoritative reveal but must never be
     serialized to clients before that transition. ``None`` remains supported
     for lower-level synthetic playback/deck tests that do not exercise reveal.
     """
@@ -23,6 +23,7 @@ class TrackReference:
     duration_seconds: float | Decimal
     artist: str | None = None
     title: str | None = None
+    release_year: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

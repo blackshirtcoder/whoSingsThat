@@ -15,6 +15,7 @@ from sqlalchemy import Engine
 
 from .engine import create_sqlite_engine
 
+DECK_YEAR_REVISION = "0004_deck_release_year"
 NEITHER_REVISION = "0003_neither_score"
 METADATA_REVISION = "0002_recording_metadata"
 BASELINE_REVISION = "0001_wst_production_baseline"
@@ -69,6 +70,7 @@ def verify_schema(database: sqlite3.Connection, scripts: ScriptDirectory) -> Non
         steps = {
             BASELINE_REVISION: (),
             METADATA_REVISION: (METADATA_REVISION,),
+            DECK_YEAR_REVISION: (METADATA_REVISION, NEITHER_REVISION, DECK_YEAR_REVISION),
             NEITHER_REVISION: (METADATA_REVISION, NEITHER_REVISION),
         }
         for step in steps[revision]:
@@ -89,7 +91,7 @@ def _inspect_database(path: Path, scripts: ScriptDirectory) -> str:
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as database:
         database.execute("BEGIN")
         revision = read_revision(database)
-        if revision in (BASELINE_REVISION, METADATA_REVISION, NEITHER_REVISION):
+        if revision in (BASELINE_REVISION, METADATA_REVISION, NEITHER_REVISION, DECK_YEAR_REVISION):
             verify_schema(database, scripts)
         return revision
 

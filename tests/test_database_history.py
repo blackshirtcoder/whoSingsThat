@@ -390,3 +390,35 @@ def test_archive_without_scoring_snapshot_and_settings_survive_restart(tmp_path:
             """).one() == (None, None, None, None)
     finally:
         database.dispose()
+
+
+def test_pre_year_archive_migrates_without_changing_identity(tmp_path: Path) -> None:
+    from tools import wxclock_backup
+    from who_sings_that.database.migration import DECK_YEAR_REVISION, NEITHER_REVISION
+
+    path = tmp_path / "archive.sqlite3"
+    initialize_database(path)
+    engine = create_sqlite_engine(path)
+    history = history_snapshot()
+    assert save_completed_game_history(engine, history)
+    # Recreate the RC3 schema and its original hash for this fixture.
+    with engine.begin() as connection:
+        connection.exec_driver_sql("ALTER TABLE completed_game_deck_entries DROP COLUMN release_year")
+        connection.exec_driver_sql("UPDATE alembic_version SET version_num = ?", (NEITHER_REVISION,))
+        connection.exec_driver_sql("UPDATE completed_games SET history_hash = ?", (
+            "da436a69810a80d38ec265f7383ac65eab70d74e842b37f3f8510aad6c881c63",
+        ))
+    engine.dispose()
+    assert wxclock_backup.inventory(path)["revision"] == NEITHER_REVISION
+    engine = open_database(path)
+    assert get_completed_game_history(engine, GAME_ID) == history
+    assert not save_completed_game_history(engine, history)
+    first, *rest = history.deck_entries
+    dated = replace(history, deck_entries=(replace(first, release_year=1989), *rest))
+    with pytest.raises(CompletedGameHistoryConflictError):
+        save_completed_game_history(engine, dated)
+    dated = replace(dated, game_session_id=UUID(int=2))
+    assert save_completed_game_history(engine, dated)
+    assert get_completed_game_history(engine, dated.game_session_id) == dated
+    engine.dispose()
+    assert wxclock_backup.inventory(path)["revision"] == DECK_YEAR_REVISION

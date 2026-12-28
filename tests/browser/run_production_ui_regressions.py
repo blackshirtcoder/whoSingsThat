@@ -605,7 +605,7 @@ def check_gameplay(
     project("state_update")
     expect(page.get_by_role("heading", name="Preparing Audio")).to_be_visible()
     expect(page.locator("#song-answer")).to_have_text(
-        "Previous Artist — Previous Title"
+        "Previous Artist — Previous Title (----)"
     )
     expect(play_song).to_be_hidden()
     skip = page.get_by_role("button", name="Skip This Song")
@@ -615,7 +615,7 @@ def check_gameplay(
     expect(page.get_by_role("heading", name="Audio Prep Failed")).to_be_visible()
     expect(skip).to_be_visible()
     expect(page.locator("#song-answer")).to_have_text(
-        "Previous Artist — Previous Title"
+        "Previous Artist — Previous Title (----)"
     )
     skip.click()
     expect(page.get_by_role("heading", name="Audio Prep Failed")).to_be_visible()
@@ -624,7 +624,7 @@ def check_gameplay(
     project("state_update")
     expect(play_song).to_be_visible()
     expect(page.locator("#song-answer")).to_have_text(
-        "Previous Artist — Previous Title"
+        "Previous Artist — Previous Title (----)"
     )
 
     phase = "playing"
@@ -720,7 +720,7 @@ def check_gameplay(
         reveal.press("Space")
     assert commands[-1] == "reveal"
     phase = "scoring"
-    answer = "An Artist With a Long Name — A Song With a Long Title for Small Screens"
+    answer = "An Artist With a Long Name — A Song With a Long Title for Small Screens (----)"
     displayed_song = {
         "deck_position": 1,
         "artist": "An Artist With a Long Name",
@@ -824,7 +824,7 @@ def check_gameplay(
     awarded_points = 0
     displayed_song = {"deck_position": 2, "artist": "Timeout Artist", "title": "Timeout Song"}
     project("state_update")
-    expect(page.locator("#song-answer")).to_have_text("Timeout Artist — Timeout Song")
+    expect(page.locator("#song-answer")).to_have_text("Timeout Artist — Timeout Song (----)")
     expect(page.locator("#round-detail")).to_contain_text("0 pts awarded.")
     expect(accept).to_be_hidden()
     controls.click()
@@ -853,7 +853,7 @@ def check_gameplay(
     expect(discard).to_be_focused()
     assert commands == before_discard
     back.click()
-    expect(page.locator("#song-answer")).to_have_text("Timeout Artist — Timeout Song")
+    expect(page.locator("#song-answer")).to_have_text("Timeout Artist — Timeout Song (----)")
     expect(page.get_by_role("button", name="Finish Game", exact=True)).to_be_enabled()
     phase = "finished"
     project("state_update")

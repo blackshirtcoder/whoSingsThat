@@ -3005,6 +3005,7 @@ class GameEngine:
                 "track_id": track.track_id,
                 "artist": track.artist,
                 "title": track.title,
+                "release_year": track.release_year,
                 "track_duration_seconds": Decimal(str(track.duration_seconds)),
             }
             completed = completed_by_position.get(entry.original_position)

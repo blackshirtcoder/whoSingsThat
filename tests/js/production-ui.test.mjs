@@ -15,7 +15,7 @@ import {
   playerNamePresentation,
   validateSettingsProposal,
 } from "../../src/who_sings_that/web/static/production-ui.js";
-import { CommandError } from "../../src/who_sings_that/web/static/socket-client.js?v=34";
+import { CommandError } from "../../src/who_sings_that/web/static/socket-client.js?v=35";
 
 function deferred() {
   let resolve;
@@ -509,6 +509,7 @@ test("gameplay keeps displayed song separate from the deck pointer", () => {
   const state = {
     state: "round_complete",
     deck: { original_size: 123, next_position: 20 },
+    selected_playlists: [{ playlist_name: "Parent" }],
     displayed_song: null,
     current_round: { has_played_song: false },
   };
@@ -517,24 +518,32 @@ test("gameplay keeps displayed song separate from the deck pointer", () => {
   const first = render({});
   assert.equal(first.phase, "Ready for First Song");
   assert.equal(first.songPosition, "");
+  assert.equal(first.songPlaylist, "Parent");
   assert.equal(first.songAnswer, "");
   assert.equal(render({ current_round: { has_played_song: true } }).phase, "Between Songs");
 
   assert.equal(render({ deck: { ...state.deck, exhausted: true } }).phase, "Deck Exhausted");
 
-  const revealed = { deck_position: 17, artist: "The Police", title: "Every Breath You Take" };
+  const revealed = { deck_position: 17, artist: "The Police", title: "Every Breath You Take", release_year: 1983 };
   for (const phase of ["round_complete", "audio_preparing", "scoring"]) {
     const previous = render({ state: phase, displayed_song: revealed });
     assert.equal(previous.songPosition, "Song 17 of 123");
-    assert.equal(previous.songAnswer, "The Police — Every Breath You Take");
+    assert.equal(previous.songPlaylist, "Parent");
+    assert.equal(previous.songAnswer, "The Police — Every Breath You Take (1983)");
+  }
+  for (const release_year of [null, undefined, 999, 10000, 1983.5]) {
+    const missing = render({ displayed_song: { ...revealed, release_year } });
+    assert.equal(missing.songAnswer, "The Police — Every Breath You Take (----)");
   }
   for (const phase of ["playing", "awaiting_reveal"]) {
+    assert.equal(render({ state: phase, displayed_song: revealed }).songAnswer, "");
     const current = render({
       state: phase,
       displayed_song: { deck_position: 20, artist: null, title: null },
       current_round: { artist: "Unrevealed Artist", title: "Unrevealed Title" },
     });
     assert.equal(current.songPosition, "Song 20 of 123");
+    assert.equal(current.songPlaylist, "Parent");
     assert.equal(current.songAnswer, "");
   }
 });
@@ -625,7 +634,7 @@ test("reveal and scoring actions follow the projected role, round and choice", (
   assert.equal(buildGameplayModel({ ...state, recipient: buzzProjection.recipient }).revealRoundId, null);
 
   const scoring = { ...state, state: "scoring" };
-  assert.equal(buildGameplayModel(scoring).songAnswer, "The Artist — The Title");
+  assert.equal(buildGameplayModel(scoring).songAnswer, "The Artist — The Title (----)");
   assert.equal(buildGameplayModel(scoring).revealRoundId, null);
   assert.equal(buildGameplayModel(scoring).canAcceptScore, false);
   for (const [choice, points] of [["artist", 43], ["title", 43], ["both", 130], ["neither", 0]]) {
@@ -653,7 +662,7 @@ test("completed round is projected independently of the next deck position", () 
   };
   const timeout = buildGameplayModel(state);
   assert.equal(timeout.songPosition, "Song 1 of 3");
-  assert.equal(timeout.songAnswer, "The Artist — The Title");
+  assert.equal(timeout.songAnswer, "The Artist — The Title (----)");
   assert.match(timeout.status, /0 pts awarded/);
   assert.equal(timeout.canAcceptScore, false);
 });

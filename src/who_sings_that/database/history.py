@@ -293,6 +293,7 @@ def _deck_row_from_history(
         track_id=item.track_id,
         artist=item.artist,
         title=item.title,
+        release_year=item.release_year,
         track_duration_seconds=_decimal_text(item.track_duration_seconds),
         outcome=item.outcome.value,
         skip_reason=None if item.skip_reason is None else item.skip_reason.value,
@@ -337,6 +338,7 @@ def _history_deck_entry_from_row(
         track_id=row.track_id,
         artist=row.artist,
         title=row.title,
+        release_year=row.release_year,
         track_duration_seconds=Decimal(row.track_duration_seconds),
         outcome=HistoricalDeckOutcome(row.outcome),
         skip_reason=(
@@ -379,6 +381,10 @@ def _history_deck_entry_from_row(
 
 def _history_hash(history: CompletedGameHistory) -> str:
     values = _canonical_value(history)
+    # Pre-0004 snapshots omitted the field. Keep identical retries idempotent.
+    for entry in values["deck_entries"]:
+        if entry["release_year"] is None:
+            del entry["release_year"]
     if history.scoring_configuration is None:
         # Preserve idempotency for archives written before scoring snapshots.
         del values["scoring_configuration"]

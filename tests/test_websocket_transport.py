@@ -1696,7 +1696,7 @@ async def test_play_song_waits_for_reveal_after_solo_playback_timeout(
             await _next_state_after(host, waiting["revision"], state="round_complete")
         )["payload"]
         assert completed["displayed_song"] == {
-            "deck_position": 1, "artist": "Secret Artist", "title": "Secret Title",
+            "deck_position": 1, "artist": "Secret Artist", "title": "Secret Title", "release_year": None,
         }
         assert completed["current_round"]["completed_result"] == {
             "termination_reason": "playback_timeout",
@@ -1762,7 +1762,7 @@ async def test_audio_diagnostic_assets_and_safe_playlist_metadata_are_served(
     assert page.status_code == 200
     assert 'src="/static/audio-test.js?v=6"' in page.text
     assert './audio-player.js?v=32' in diagnostic.text
-    assert './socket-client.js?v=34' in diagnostic.text
+    assert './socket-client.js?v=35' in diagnostic.text
     assert "Enable Local Audio" in page.text
     assert "no-store" in page.headers["cache-control"]
     assert player.status_code == 200

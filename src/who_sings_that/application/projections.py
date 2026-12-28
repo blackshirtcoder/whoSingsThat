@@ -93,6 +93,7 @@ class PublicGameProjection:
     displayed_deck_position: int | None
     displayed_artist: str | None
     displayed_title: str | None
+    displayed_release_year: int | None
     selected_playlist_ids: tuple[str, ...]
     selected_playlists: tuple[dict[str, Any], ...]
     settings: dict[str, Any]
@@ -111,6 +112,8 @@ class PublicGameProjection:
                 "artist": self.displayed_artist,
                 "title": self.displayed_title,
             }
+            if self.displayed_artist is not None:
+                displayed_song["release_year"] = self.displayed_release_year
         return {
             "schema_version": PROJECTION_SCHEMA_VERSION,
             "game_session_id": str(self.game_session_id),
@@ -385,6 +388,12 @@ def build_authoritative_projection(
         displayed_deck_position=game.displayed_deck_position,
         displayed_artist=game.displayed_artist,
         displayed_title=game.displayed_title,
+        # Preparation can still display the previous revealed song.
+        displayed_release_year=(
+            game.deck[game.displayed_deck_position - 1].track.release_year
+            if game.displayed_artist is not None and game.displayed_deck_position and game.deck
+            else None
+        ),
         selected_playlist_ids=tuple(sorted(game.selected_playlist_ids)),
         selected_playlists=selected_playlists,
         settings={

@@ -1,10 +1,10 @@
-import { compareNames, comparePlaylistNames } from "./presentation-order.js?v=34";
-import { AudioCommandRouter } from "./audio-protocol.js?v=34";
-import { BrowserAudioPlayer } from "./audio-player.js?v=34";
-import { MusicOutputWorkflow } from "./music-output.js?v=34";
-import { NotificationSoundManager } from "./notification-sounds.js?v=34";
-import { drawScoringGraph, LiveScoring } from "./scoring-graph.js?v=34";
-import { CommandError, WstSocketClient } from "./socket-client.js?v=34";
+import { compareNames, comparePlaylistNames } from "./presentation-order.js?v=35";
+import { AudioCommandRouter } from "./audio-protocol.js?v=35";
+import { BrowserAudioPlayer } from "./audio-player.js?v=35";
+import { MusicOutputWorkflow } from "./music-output.js?v=35";
+import { NotificationSoundManager } from "./notification-sounds.js?v=35";
+import { drawScoringGraph, LiveScoring } from "./scoring-graph.js?v=35";
+import { CommandError, WstSocketClient } from "./socket-client.js?v=35";
 
 const ACTION_SOUNDS = Object.freeze({
   connect: "connected",
@@ -260,6 +260,10 @@ const scoringChoices = new Set(["artist", "title", "both", "neither"]);
 
 export function buildGameplayModel(state) {
   const song = state.displayed_song;
+  const playlist = state.selected_playlists?.[0]?.playlist_name;
+  const position = song ? `Song ${song.deck_position} of ${state.deck.original_size}` : "";
+  const year = Number.isInteger(song?.release_year) && song.release_year >= 1000 && song.release_year <= 9999
+    ? song.release_year : "----";
   const round = state.current_round;
   const preparationFailed = state.state === "audio_preparing"
     && round?.audio_preparation?.failure_acknowledgement_pending === true;
@@ -334,8 +338,9 @@ export function buildGameplayModel(state) {
         : "Nobody buzzed before time expired. 0 pts awarded.")
       : (canPlay || failedPreparationId || state.suspended_for_songmaster_recovery
         ? "" : (statuses[state.state] ?? "")),
-    songPosition: song ? `Song ${song.deck_position} of ${state.deck.original_size}` : "",
-    songAnswer: showAnswer && song?.artist && song?.title ? `${song.artist} — ${song.title}` : "",
+    songPosition: position,
+    songPlaylist: playlist ?? "",
+    songAnswer: showAnswer && song?.artist && song?.title ? `${song.artist} — ${song.title} (${year})` : "",
   };
 }
 
@@ -900,8 +905,9 @@ export class ProductionApp {
       const status = gameplay.buzzRoundId && sendingBuzz ? "Sending buzz…" : gameplay.status;
       if (buzzWinner.textContent !== gameplay.buzzWinner) buzzWinner.textContent = gameplay.buzzWinner;
       if (roundDetail.textContent !== status) roundDetail.textContent = status;
-      this.elements.displayedSong.hidden = !gameplay.songPosition;
+      this.elements.displayedSong.hidden = !gameplay.songPosition && !gameplay.songPlaylist;
       this.elements.songPosition.textContent = gameplay.songPosition;
+      this.elements.songPlaylist.textContent = gameplay.songPlaylist;
       this.elements.songAnswer.textContent = gameplay.songAnswer;
       this.elements.songAnswer.hidden = !gameplay.songAnswer;
       this.renderScoring(gameplay);
@@ -1832,6 +1838,9 @@ function textElement(documentImpl, tag, className, text) {
 
 function collectElements(documentImpl) {
   const get = (id) => documentImpl.getElementById(id);
+  const songPosition = get("song-position");
+  const songPlaylist = textElement(documentImpl, "p", "section-kicker song-playlist", "");
+  songPosition.after(songPlaylist);
   return {
     appShell: documentImpl.querySelector(".app-shell"),
     connectionStatus: get("connection-status"), soundToggle: get("sound-toggle"), connectionDot: get("connection-dot"), connectionLabel: get("connection-label"),
@@ -1852,7 +1861,7 @@ function collectElements(documentImpl) {
     playlistUnavailable: get("playlist-unavailable"), preparePlaylistAgain: get("prepare-playlist-again"),
     selectedPlaylist: get("selected-playlist"), playlistControls: get("playlist-controls"), playlistOptions: get("playlist-options"),
     editSettings: get("edit-settings"), settingOffset: get("setting-offset"), settingDuration: get("setting-duration"), settingPlateau: get("setting-plateau"),
-    gameplayPanel: get("gameplay-panel"), displayedSong: get("displayed-song"), songPosition: get("song-position"), songAnswer: get("song-answer"),
+    gameplayPanel: get("gameplay-panel"), displayedSong: get("displayed-song"), songPosition, songPlaylist, songAnswer: get("song-answer"),
     buzzWinner: get("buzz-winner"), roundDetail: get("round-detail"), buzz: get("buzz"),
     surrenderRow: get("surrender-row"), surrender: get("surrender"), surrenderCount: get("surrender-count"),
     liveScoring: get("live-scoring"),

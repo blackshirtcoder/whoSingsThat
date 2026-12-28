@@ -34,21 +34,55 @@ def prepare(root: Path, count: int = 2):
 
 
 def capture(page, screenshots, role, phase):
-    for size, width, height in [("desktop", 1280, 800), ("phone", 390, 844)]:
+    sizes = [("desktop", 1280, 800), ("phone", 390, 844)]
+    if phase == "complete":
+        sizes.extend([("pixel", 412, 915), ("narrow", 320, 640)])
+    for size, width, height in sizes:
         page.set_viewport_size({"width": width, "height": height})
         page.evaluate("window.scrollTo(0, 0)")
-        give_up = page.locator("#surrender").bounding_box()
-        graph = page.locator("#live-scoring").bounding_box()
-        buzz = page.locator("#buzz").bounding_box()
-        assert give_up["height"] >= 44 and give_up["y"] + give_up["height"] <= graph["y"]
-        assert graph["y"] + graph["height"] <= buzz["y"] and buzz["y"] + buzz["height"] <= height
+        assert page.locator("#displayed-song").evaluate("""row => {
+            const [counter, playlist] = row.children;
+            const a = counter.getBoundingClientRect(), b = playlist.getBoundingClientRect();
+            const bounds = row.getBoundingClientRect();
+            const name = getComputedStyle(playlist), count = getComputedStyle(counter);
+            return a.left === bounds.left && a.right < b.left && b.right === bounds.right
+                && a.top === b.top && name.textAlign === "right"
+                && name.color === getComputedStyle(document.querySelector("#players-title")).color
+                && count.color === "rgb(255, 209, 102)"
+                && name.fontSize === count.fontSize && name.fontWeight === count.fontWeight
+                && playlist.scrollWidth <= playlist.clientWidth + 1
+                && playlist.scrollHeight <= playlist.clientHeight + 1;
+        }""")
+        if size == "narrow":
+            # Exercise the longest unbroken name independently of the shuffled fixture.
+            assert page.locator(".song-playlist").evaluate("""name => {
+                const original = name.textContent;
+                name.textContent = "W".repeat(32);
+                const fits = name.scrollWidth <= name.clientWidth + 1
+                    && name.scrollHeight <= name.clientHeight + 1
+                    && name.getBoundingClientRect().bottom <= document.querySelector("#song-answer").getBoundingClientRect().top
+                    && document.documentElement.scrollWidth <= innerWidth;
+                name.textContent = original;
+                return fits;
+            }""")
+        if phase in ("playing", "surrendered"):
+            give_up = page.locator("#surrender").bounding_box()
+            graph = page.locator("#live-scoring").bounding_box()
+            buzz = page.locator("#buzz").bounding_box()
+            assert give_up["height"] >= 44 and give_up["y"] + give_up["height"] <= graph["y"]
+            assert graph["y"] + graph["height"] <= buzz["y"] and buzz["y"] + buzz["height"] <= height
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.screenshot(path=screenshots / f"{role}-{size}-{phase}.png", animations="disabled")
 
 
-def verify(browser, url, screenshots):
+PARENT = "Saturday Night Favorites Vol. 14"
+
+
+def verify(browser, url, screenshots, database):
+    frames = []
     host, player, third = [browser.new_page(has_touch=True) for _ in range(3)]
     for page, name in [(host, "Alex"), (player, "Casey"), (third, "Sam")]:
+        page.on("websocket", lambda socket: socket.on("framereceived", lambda frame: frames.append(frame)))
         page.set_default_timeout(8000)
         page.goto(url)
         connect(page)
@@ -57,20 +91,28 @@ def verify(browser, url, screenshots):
         expect(page.locator("#lobby-view")).to_be_visible()
         expect(page.locator("#surrender")).to_be_hidden()
     button(host, "Controls").click()
-    playlist = host.locator(".playlist-choice").filter(has_text="Nested Songs").locator("input")
+    playlist = host.locator(".playlist-choice").filter(has_text=PARENT).locator("input")
     playlist.click()
     expect(playlist).to_be_checked()
+    # The selected deck must survive subsequent admin changes, even before Start.
+    with closing(sqlite3.connect(database, autocommit=True)) as connection:
+        connection.execute("UPDATE tracks SET release_year = 2001")
+        connection.execute("UPDATE playlists SET name='Renamed', name_key='renamed' WHERE name=?", (PARENT,))
     button(host, "Back to Lobby").click()
     confirm_output(host, lobby=True)
     button(host, "Start Game").click()
     # Let the welcome notice clear before capturing either viewport.
     expect(player.locator("#notice")).to_be_hidden(timeout=12000)
+    for page in (host, player):
+        expect(page.locator(".song-playlist")).to_have_text(PARENT)
     button(host, "Play Song").click()
     roles = [(host, "songmaster"), (player, "player")]
     for page, role in roles:
         expect(page.locator("#surrender-count")).to_have_text("0 of 3 gave up")
         expect(button(page, "Buzz In!")).to_be_enabled()
         expect(button(page, "I Give Up!")).to_have_css("background-color", "rgb(161, 43, 54)")
+        expect(page.locator("#song-position")).to_have_text("Song 1 of 2")
+        expect(page.locator(".song-playlist")).to_have_text(PARENT)
         capture(page, screenshots, role, "playing")
     for index, (page, _) in enumerate(roles, start=1):
         button(page, "I Give Up!").tap()
@@ -89,12 +131,29 @@ def verify(browser, url, screenshots):
     expect(button(host, "Reveal Answer")).to_be_enabled(timeout=2500)
     for page in (host, player, third):
         expect(page.locator("#surrender-row")).to_be_hidden()
+    assert frames and all('"release_year"' not in frame for frame in frames)
     button(host, "Reveal Answer").click()
+    answers = {"Wang Chung — Games of Power (1989)", "Ambrosia — How Long (----)"}
+    expect(player.locator("#song-answer")).to_be_visible()
+    first_answer = player.locator("#song-answer").inner_text()
+    answers.remove(first_answer)
+    player.reload()
+    connect(player)
+    for page, role in roles:
+        expect(page.locator("#song-answer")).to_have_text(first_answer)
+        expect(page.locator("#song-position")).to_have_text("Song 1 of 2")
+        expect(page.locator(".song-playlist")).to_have_text(PARENT)
+        capture(page, screenshots, role, "complete")
     button(host, "Play Song").click()
     expect(player.locator("#surrender-count")).to_have_text("0 of 3 gave up")
     button(host, "I Give Up!").tap()
     button(player, "Buzz In!").tap()
     button(host, "Reveal Answer").click()
+    for page, role in roles:
+        expect(page.locator("#song-position")).to_have_text("Song 2 of 2")
+        expect(page.locator(".song-playlist")).to_have_text(PARENT)
+        expect(page.locator("#song-answer")).to_have_text(next(iter(answers)))
+        capture(page, screenshots, role, "scoring")
     host.get_by_role("radio", name="Neither").click()
     expect(player.locator(".participant-provisional")).to_have_text("-9 provisional")
     button(host, "Accept Score").click()
@@ -121,6 +180,10 @@ def verify(browser, url, screenshots):
     first, second = host.request.get(f"{game_url}/rounds").json()["rounds"]
     assert first["round_termination_reason"] == "playback_timeout" and first["awarded_points"] == 0
     assert second["scoring_choice"] == "neither" and second["awarded_points"] == -9
+    with closing(sqlite3.connect(database)) as connection:
+        assert connection.execute(
+            "SELECT artist, release_year FROM completed_game_deck_entries ORDER BY artist"
+        ).fetchall() == [("Ambrosia", None), ("Wang Chung", 1989)]
     for page in (host, player, third):
         expect(page.locator("#final-standings .participant-score")).to_have_text(["0 pts", "0 pts", "-9 pts"])
         page.close()
@@ -134,6 +197,13 @@ if __name__ == "__main__":
         root = Path(folder)
         prepare(root)
         with closing(sqlite3.connect(root / "catalog.sqlite3", autocommit=True)) as database:
+            database.execute(
+                "UPDATE playlists SET name=?, name_key=? WHERE name='Middle Songs'", (PARENT, PARENT.casefold()),
+            )
+            database.executemany(
+                "UPDATE tracks SET artist = ?, title = ?, release_year = ? WHERE track_id = ?",
+                [("Wang Chung", "Games of Power", 1989, 1), ("Ambrosia", "How Long", None, 2)],
+            )
             database.execute("UPDATE scoring_configuration SET neither_base_score = '-9'")
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
@@ -141,6 +211,6 @@ if __name__ == "__main__":
         with server(root, port) as url, sync_playwright() as playwright:
             browser = launch_firefox(playwright.firefox)
             try:
-                verify(browser, url, args.screenshots)
+                verify(browser, url, args.screenshots, root / "catalog.sqlite3")
             finally:
                 browser.close()
