@@ -1,14 +1,27 @@
 # Who Sings That? — PROJECT.md
 
+**WST-DBX-16 accepted and closed — [Expanded metadata](docs/wst-dbx16.md),
+December 29, 2026.** Wxclock runs `1.0.0rc3+dbx.16` on schema 0004.
+Charlie formally accepted the four-collection integration after production
+corrections, music sync, reconciliation and playlist cleanup. See the
+[Fred Astaire workflow](docs/wxclock-music.md#correct-a-canonical-recording-and-preserve-playlist-membership).
+The [initial pass](docs/wst-dbx16.md#initial-production-reconciliation)
+added 2,414 values in 27 min 42.6 s and preserved 13,704 existing values.
+After Charlie’s edits, 5,439 of 5,660 eligible recordings had all three
+values. All 13 playlists and ten archived games verified. Zero catalog problems.
+The [accepted deployment](docs/wst-dbx16.md#accepted-deployment-backup)
+and [first scheduled 0004 database backup](docs/wst-dbx15.md#scheduled-follow-up)
+verified locally and on the NAS. Both queues were empty. RC3 remains unchanged.
+
 **WST-DBX-15 accepted and closed — [Production verification](docs/wst-dbx15.md), December 28, 2026.**
-Wxclock runs `1.0.0rc3+dbx.15`. The existing database migrated in place to
+DBX-15 deployed `1.0.0rc3+dbx.15`. The existing database migrated in place to
 `0004_deck_release_year`. All 5,660 recordings, manual corrections, 13 playlists,
 scoring settings and nine archived games matched the stopped recovery point.
 Charlie accepted production gameplay and visual checks on Steve and the Pixel,
 including large decks and Resolved Songs. The [accepted deployment backup](docs/wst-dbx15.md#accepted-deployment-backup)
 matched the rehearsed payload. Both retained deployments and eight daily
 packages matched the NAS. Both queues were empty. The first scheduled
-0004 daily remains a separate follow-up. RC3 is unchanged.
+0004 daily passed during DBX-16 closeout. RC3 is unchanged.
 
 **WST-DBX-14 accepted — [Gameplay and playlist visibility](docs/wst-dbx14.md), December 28, 2026.**
 Charlie formally accepted release years on both gameplay interfaces, current

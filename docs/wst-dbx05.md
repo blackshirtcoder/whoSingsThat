@@ -76,6 +76,9 @@ shared SSD settings and tools during recovery.
 
 ## MusicBrainz on wxclock
 
+This is the original offline installation. For current deployment, online
+fallback and recovery use [DBX-16](wst-dbx16.md).
+
 The installed module is an unchanged copy of `lookupSong.py` at
 `7a023c154f56cc15fb1af0a636a1da53990e71ac` in Steve’s musicMetadata
 checkout. Use that project's PROJECT.md and README.md for matching rules

@@ -1,7 +1,7 @@
 # WST-DBX-15 — DBX-14 production deployment
 
 December 28, 2026. Charlie formally accepted [DBX-14](wst-dbx14.md) on
-Steve and his Pixel. Wxclock runs `1.0.0rc3+dbx.15` with schema
+Steve and his Pixel. DBX-15 deployed `1.0.0rc3+dbx.15` with schema
 `0004_deck_release_year`. Automated deployment checks passed. Charlie formally accepted DBX-15
 after successful production gameplay and visual evaluation on Steve and
 the Pixel, including large decks and the final Resolved Songs dialog.
@@ -124,7 +124,21 @@ tag was created.
 
 ### Scheduled follow-up
 
-The first natural daily capture of schema 0004 is due December 29 at
-01:45 Pacific, followed by replication at 01:50. Verify that generation
-and compare its local and NAS restores when available. This is separate
-from the accepted deployment package and the private 0004 round trip.
+**Closed December 29, 2026 during DBX-16 acceptance.** Both timers fired
+naturally on wxclock. The 01:45 Pacific capture finished at 01:45:02 and
+01:50 replication finished at 01:50:13. Both exited successfully. The
+first daily at `0004_deck_release_year` carries release `1.0.0rc3+dbx.16`.
+Independent local and NAS restores produced byte-identical snapshots.
+Both passed SQLite integrity, foreign keys and package reconstruction.
+Their logical digest matched the corrected production database before
+and after the cycle, including all catalog and playlist changes.
+
+| December 29 evidence | SHA-256 |
+|---|---|
+| Whole package, 4,782,388 bytes | `1256f4d638718878edceec5fa2c8aa5e4ff65dc6bb3e9875d5f9f14ffae36229` |
+| SQLite snapshot, 4,780,032 bytes | `07f777cf3799c246441d3e0f55b0286b4957b45d072ca1be7d504fef7cb1b423` |
+| Logical inventory | `cc1364174adc98f9103d9a49fb0a39546eeca1ec6276b272ef94af08041fe124` |
+
+All nine daily packages (December 21–29) and both retained deployments
+passed manifest and receipt checks and matched the NAS byte for byte.
+Both queues were empty. See [DBX-16 field acceptance](wst-dbx16.md#field-acceptance).

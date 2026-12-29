@@ -56,9 +56,10 @@ each source selection. Use the commands below only after installation.
    WST Administration operation. A copied track need not appear in WST yet.
 
 After a successful sync, use **Administration → Catalog Songs → Reconcile Catalog**
-to refresh the catalog and fill missing Rock and Country metadata. This
-[second phase](wst-dbx06.md) retries gaps even on unchanged recordings.
-Allow a maintenance window and wait for the results before playing.
+to refresh the catalog and fill missing metadata in all four collections. This
+[second phase](wst-dbx16.md) retries gaps even on unchanged recordings.
+Allow a maintenance window before playing. Cancel during enrichment to stop
+after the active lookup and keep completed work.
 See [DBX-09](wst-dbx09.md) for observed HDD timing. Rebuild discards
 existing edits and does not run the lookup phase.
 
@@ -84,6 +85,34 @@ source, space, mount or access problem, preview again and complete the apply.
 Avoid catalog maintenance on a partial collection. There is no automatic
 undo or retained generation. Restore accidentally lost source files on the
 NAS before retrying.
+
+## Correct a canonical recording and preserve playlist membership
+
+Charlie validated this workflow during [DBX-16](wst-dbx16.md#field-acceptance).
+Fred Astaire's *Puttin' on the Ritz (1930)* and *Puttin' on the Ritz (1946)*
+are distinct recordings. Each should remain playable with its own year and
+playlist membership. The same title by Taco belongs to a separate Rock entry.
+
+1. In Catalog Songs, note each affected path, recording details, corrections
+   and playlist memberships. Preview the audio when versions could be confused.
+2. Correct the authoritative NAS files under `audio/Music`. Check the artist
+   attribution, filename and embedded tags together. Distinguish versions
+   in the title. Direct edits to the wxclock mirror can disappear on sync.
+3. Follow the [operator workflow](#operator-workflow) above. Review both sides
+   of a rename in the preview. Apply the sync and confirm a clean second preview.
+4. Run **Reconcile Catalog** once. Check the results and Catalog Problems.
+   If the recording retained its identity, verify its memberships and corrections.
+   A changed attribution can instead leave a new song and an obsolete record.
+5. For separate records, verify the new song by path and preview. Check its
+   metadata against the original. Restore any needed corrections manually.
+   On the obsolete row choose **Replace in Playlists…**. Select the matching
+   version and review all affected playlists before confirming. If a playlist
+   already contains the replacement, only the obsolete membership is removed.
+6. Delete only confirmed obsolete records, either during replacement or later
+   with **Delete Songs…** after checking memberships. Deleting a catalog row
+   leaves the MP3 on disk, so a file still present can return on reconciliation.
+   Check the resolved playlists, remaining catalog problems and playback.
+   Use **Set Metadata…** only for values shared by the entire selection.
 
 ## Transition wxclock
 

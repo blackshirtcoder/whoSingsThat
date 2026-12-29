@@ -73,8 +73,8 @@ release. See the
 
 1. Open `http://127.0.0.1:8000/admin`. In **Catalog Songs**, choose
    **Reconcile Catalog** to scan the configured music root and add healthy songs.
-   In this checkout, the same operation then [fills missing Rock and Country
-   metadata](docs/wst-dbx06.md) when the local provider is available.
+   In this checkout, the same operation then [fills missing recording
+   metadata](docs/wst-dbx16.md) across all four collections with the local provider and online fallback.
    To [edit recording metadata](docs/wst-dbx07.md), click a Year, Language or
    Country cell or press F2 on a row. Use [Set Metadata…](docs/wst-dbx10.md)
    to update selected rows or all filtered matches across collections.
