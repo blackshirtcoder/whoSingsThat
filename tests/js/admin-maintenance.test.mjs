@@ -83,7 +83,7 @@ test("post-commit metadata progress reports incomplete recordings checked", () =
     metadata: { processed: 10, total: 20, updated: 7, failed: 1 },
   };
   assert.deepEqual(reconciliationProgress({ progress }), {
-    message: "Looking up Rock and Country metadata…", fraction: 0.5,
+    message: "Looking up metadata for all four collections…", fraction: 0.5,
     rows: [["Checked", "10 of 20"], ["Recordings updated", "7"], ["Lookup failures", "1"]],
   });
 });

@@ -1,7 +1,9 @@
 """Application-owned maintenance, exercised through HTTP, gameplay, and lifespan."""
 
 import asyncio
+from contextlib import nullcontext
 from threading import Event, Thread, current_thread
+from time import monotonic, sleep
 from uuid import uuid4
 
 import pytest
@@ -18,7 +20,11 @@ from who_sings_that.application import (
     StartGameRequest,
     maintenance,
 )
-from who_sings_that.catalog import reconciliation, scan_music_library
+from who_sings_that.catalog import (
+    reconciliation,
+    recording_metadata,
+    scan_music_library,
+)
 from who_sings_that.catalog.reconciliation import (
     AnalysisProgress,
     DatabaseUpdateProgress,
@@ -549,3 +555,46 @@ def test_real_reconciliation_commits_with_playlist_editing_available(app, monkey
             assert saved["direct_track_ids"] == [existing.track_id]
         finally:
             checkpoint.release.set()
+
+
+def test_cancel_enrichment_saves_active_lookup_and_resumes(app, tmp_path, monkeypatch):
+    checkpoint = PausedWorker()
+    calls = []
+
+    def lookup(*, artist, title, collection):
+        calls.append(collection)
+        if len(calls) == 1:
+            checkpoint.pause()
+        return {"year": 1939, "sungLanguage": "zxx", "artistCountry": "US"}
+
+    monkeypatch.setattr(recording_metadata, "open_lookup", lambda: nullcontext(lookup))
+    root = tmp_path / "music"
+    write_test_mp3(root / "BigBand & Jazz (mine)/A - One.mp3", artist="A", title="One")
+    write_test_mp3(root / "Ragtime/B - Two.mp3", artist="B", title="Two")
+    with TestClient(app) as client:
+        operation = start(client)
+        checkpoint.wait()
+        try:
+            snapshot = status(client)
+            assert snapshot["progress"]["phase"] == "metadata"
+            assert snapshot["cancellation_available"]
+            assert read(client.post(cancel_path(operation)))["cancellation_pending"]
+            error(client.post(START), 409, "maintenance_active")
+        finally:
+            checkpoint.finish()
+        result = status(client)
+        assert result["state"] == "succeeded"
+        assert result["result"]["summary"]["newly_cataloged"] == 2
+        stats = result["result"]["metadata"]
+        assert stats["canceled"] and not stats["interrupted"]
+        assert stats["processed"] == stats["updated"] == stats["incomplete"] == 1
+        assert calls == ["bigBand"]
+        start(client)
+        deadline = monotonic() + TIMEOUT
+        while (result := status(client))["active"]:
+            assert monotonic() < deadline
+            sleep(0.01)
+        stats = result["result"]["metadata"]
+        assert not stats["canceled"] and stats["incomplete"] == 0
+        assert stats["total"] == stats["updated"] == 1
+        assert calls == ["bigBand", "ragtime"]

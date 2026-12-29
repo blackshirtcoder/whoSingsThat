@@ -89,11 +89,12 @@ def reconcile_catalog(
 ) -> ReconciliationResult:
     """Discover, analyze, and apply a plan, returning only after commit.
 
-    Callbacks run synchronously. A true cancellation check raises
+    Callbacks run synchronously. Before commit, cancellation raises
     ReconciliationCancelled. The single DATABASE_UPDATE check is the final
     gate before the phase is announced and the transaction is entered.
     A controller can check for a pending request and close cancellation
-    atomically in that callback. No further cancellation checks occur.
+    atomically in that callback. Cancellation resumes between metadata lookups
+    and returns the committed result with partial metadata counts.
 
     After ordinary reconciliation commits, optional metadata runs separately.
     Filesystem and catalog exceptions propagate with their details, including
@@ -153,6 +154,8 @@ def reconcile_catalog(
     metadata = None
     if rebuild_fingerprint is None:
         metadata = populate_metadata(
-            engine, None if on_progress is None else lambda stats: on_progress(MetadataProgress(stats))
+            engine,
+            None if on_progress is None else lambda stats: on_progress(MetadataProgress(stats)),
+            None if is_cancelled is None else partial(is_cancelled, ReconciliationPhase.METADATA),
         )
     return ReconciliationResult(summary, monotonic() - started, metadata)

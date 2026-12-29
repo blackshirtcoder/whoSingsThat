@@ -101,7 +101,7 @@ export function reconciliationProgress({ progress, cancellation_pending, operati
   else if (progress?.phase === "database_update") message = "Updating database…";
   else if (progress?.phase === "metadata") {
     const { processed, total, updated, failed } = progress.metadata;
-    message = "Looking up Rock and Country metadata…";
+    message = "Looking up metadata for all four collections…";
     fraction = progress.fraction;
     rows.push(
       ["Checked", `${number.format(processed)} of ${number.format(total)}`],
@@ -173,7 +173,7 @@ export function installMaintenance(catalog, catalogProblems, {
     const cancellation = byId("maintenance-cancellation");
     const explanation = pending ? "Waiting for the operation to stop."
       : snapshot.progress?.phase === "database_update" ? "The database transaction is being completed."
-      : snapshot.progress?.phase === "metadata" ? "Catalog changes are saved. Missing metadata will be retried at the next reconciliation."
+      : snapshot.progress?.phase === "metadata" ? "Cancel after the current lookup to keep catalog changes and completed updates. Reconcile again to retry gaps."
       : snapshot.cancellation_available ? "Canceling before the database update leaves the catalog unchanged." : "";
     if (cancellation.textContent !== explanation) cancellation.textContent = explanation;
     const message = cancelError || (statusUnavailable ? "Maintenance status is temporarily unavailable. Monitoring will resume when the server responds." : "");
@@ -222,7 +222,9 @@ export function installMaintenance(catalog, catalogProblems, {
       for (const [label, key] of rebuilt ? rebuildResultCounts : resultCounts) fact(summary, label, number.format(counts[key]));
       const metadata = snapshot.result.metadata;
       if (metadata) {
-        if (metadata.interrupted) {
+        if (metadata.canceled) {
+          showMessage(message, "Catalog saved. Metadata lookup canceled. Reconcile again to retry missing values.", "warning");
+        } else if (metadata.interrupted) {
           fact(summary, "Metadata lookup", "Stopped early. See the server log.");
         }
         fact(summary, "Metadata checked", `${number.format(metadata.processed)} of ${number.format(metadata.total)}`);

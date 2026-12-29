@@ -699,7 +699,7 @@ def running(operation_id, phase="discovery", *, inspection=False, pending=False)
         "operation_id": operation_id,
         "state": "running",
         "active": True,
-        "cancellation_available": phase not in ("database_update", "metadata") and not pending,
+        "cancellation_available": phase != "database_update" and not pending,
         "cancellation_pending": pending,
         "progress": {
             "phase": phase,
@@ -848,9 +848,9 @@ def test_maintenance_snapshots(page: Page, url: str):
     action.click()
     expect(phase).to_have_text("Updating database…")
     snapshot = running(FIRST, "metadata")
-    expect(phase).to_have_text("Looking up Rock and Country metadata…")
+    expect(phase).to_have_text("Looking up metadata for all four collections…")
     expect(locator(page, "maintenance-counts")).to_contain_text("6 of 10")
-    expect(cancel).to_be_disabled()
+    expect(cancel).to_be_enabled()
     progress.get_by_role("button", name="Close").click()
     locator(page, "catalog-title").fill("Anthem")
     locator(page, "catalog-songs").get_by_role("rowheader", name="Anthem").click()

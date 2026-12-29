@@ -55,7 +55,7 @@ def test_partial_results_retries_and_relocation(migrated_library, monkeypatch):
     rock = root / "Rock/Sub/A - One.mp3"
     write_test_mp3(rock, artist="A", title="One")
     write_test_mp3(root / "Country/B - Two.mp3", artist="B", title="Two")
-    write_test_mp3(root / "Ragtime/C - Three.mp3", artist="C", title="Three")
+    write_test_mp3(root / "Other/C - Three.mp3", artist="C", title="Three")
     lookup = Mock(
         side_effect=[
             {"year": 1981, "sungLanguage": "eng,deu", "artistCountry": None},
@@ -112,8 +112,7 @@ import sqlite3
 def openDb(path):
     assert path.name == 'musicbrainz.sqlite'
     return sqlite3.connect(':memory:')
-def lookupSong(conn, *, artist, title, collection, enableWikidata):
-    assert not enableWikidata
+def lookupSong(conn, *, artist, title, collection):
     if artist == 'A':
         raise RuntimeError('failed lookup')
     return {'year': 1955, 'sungLanguage': 'eng', 'artistCountry': 'US'}
@@ -154,3 +153,29 @@ def test_metadata_revision_upgrades_snapshot_defaults_without_rewriting_history(
         ).all() == [("0"*64, None), ("1"*64, 0)]
     engine.dispose()
     assert wxclock_backup.inventory(path)["revision"] == DECK_YEAR_REVISION
+
+
+def test_retry_after_timeout_preserves_manual_fields(migrated_library, monkeypatch):
+    engine, root = migrated_library
+    write_test_mp3(root / "Ragtime/A - One.mp3", artist="A", title="One")
+    lookup = Mock(side_effect=[
+        TimeoutError(),
+        {"year": 1902, "sungLanguage": "eng", "artistCountry": "US", "rawGenres": ["jazz"]},
+    ])
+    monkeypatch.setattr(recording_metadata, "open_lookup", lambda: nullcontext(lookup))
+    ticks = iter([0, 30, 31, 32])
+    monkeypatch.setattr(recording_metadata, "monotonic", lambda: next(ticks))
+    first = reconcile_catalog(engine, root)
+    assert first.metadata.failed == first.metadata.lookups_at_least_30s == 1
+    assert first.metadata.incomplete == 1
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "UPDATE tracks SET release_year = 1899, sung_language = 'zxx'"
+        )
+    retry = reconcile_catalog(engine, root)
+    assert retry.metadata.updated == 1
+    assert retry.metadata.incomplete == retry.metadata.lookups_at_least_30s == 0
+    (track,) = list_tracks(engine)
+    assert (track.release_year, track.sung_language, track.artist_country) == (1899, "zxx", "US")
+    assert reconcile_catalog(engine, root).metadata.total == 0
+    assert lookup.call_count == 2

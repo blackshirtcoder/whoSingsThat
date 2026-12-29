@@ -396,6 +396,8 @@ class MaintenanceOperationController:
                     fraction=update.fraction,
                     metadata=update.stats if isinstance(update, MetadataProgress) else None,
                 )
+            if isinstance(update, MetadataProgress):
+                current = replace(current, cancellation_available=not current.cancellation_pending)
             self._snapshot = replace(current, progress=progress)
 
     def _run_operation(
