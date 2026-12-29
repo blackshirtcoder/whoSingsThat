@@ -42,3 +42,9 @@ Thumbs.db
 # Local Python build output
 /build/
 /dist/
+
+# Private provider credential and regenerable cache
+discogs-token
+onlineLookupCache.json
+onlineLookupCache.json.lock
+.onlineLookupCache.*.tmp

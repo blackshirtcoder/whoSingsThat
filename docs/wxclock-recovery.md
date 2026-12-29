@@ -137,8 +137,8 @@ sudo /usr/local/sbin/wst-backup capture
 sudo /usr/local/sbin/wst-backup replicate --kind deployment
 ```
 
-DBX-15 retains format 1 and adds 1.0.0rc3+dbx.15 to the release pins.
-The reader checks RC1, RC2, the notification build, DBX-09, DBX-12 and DBX-15 against
+DBX-16 retains format 1 and adds 1.0.0rc3+dbx.16 to the release pins.
+The reader checks RC1, RC2, the notification build, DBX-09, DBX-12, DBX-15 and DBX-16 against
 their own pinned artifacts. Keep it when rolling back the application.
 Review pins for every retained release before any
 later upgrade. Never relabel prior snapshots.
@@ -416,3 +416,33 @@ return `/opt/wst/venv.pre-dbx15` to `/opt/wst/venv` after preserving the
 new environment. Never open revision 0004 with DBX-12. Account for later
 games and edits before reverting. Verify the prior version, settings,
 game history and access after restart.
+
+## DBX-16 provider and rollback
+
+Schema remains 0004. The deployment includes the wxclock unit and environment
+with cache settings and a token file path. Keep the provider, reference DB,
+cache and credentials outside both rotations. Never put a token value into
+the environment file. Reprovision /etc/musicMetadata/discogs-token separately
+(wst:wst 0600). Verify access as wst without printing the token.
+
+Restore lookupSong.py, onlineCache.py and onlineSources.py from
+git@github.com:blackshirtcoder/musicMetadata.git at
+f4b51ebfd7ccef74290eec7e0ba3bbe465b8876a. Stage all three beside
+/mnt/synology01/Other/MusicBrainzData/musicbrainz.sqlite copied to local
+storage (15,582,461,952 bytes, SHA-256
+0b1283117b807ca70f7f218c5de2bc539675404b70f08f93bd1930d149187bbe).
+Check work_recordings.performance_date and performance_year, compare
+the offline self-test years and verify the isolated import as wst before
+switching the directory as a unit with WST stopped. Use /opt/musicMetadata
+root:wst 0750 and files root:wst 0440. The service creates its own 0700
+cache directory. No music sync, database initialization or rebuild is needed.
+
+For application rollback verify idle gameplay and maintenance, stop WST,
+preserve the current deployment and take a verified database snapshot.
+Return /opt/musicMetadata.pre-dbx16 and /opt/wst/venv.pre-dbx16 to
+their original names together. Restore wst.service and wst.conf from
+/var/backups/wst/pre-dbx16-20261228 to their original locations and modes.
+Reload systemd, start WST, verify readiness, integrity, counts and playback.
+Keep the newer backup reader. Retain the current catalog and corrections.
+Restoring the stopped wst.sqlite3 would discard later changes and requires
+separate approval under the production replacement procedure above.
