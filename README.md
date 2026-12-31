@@ -4,15 +4,15 @@ Who Sings That? (WST) is a music-identification party game for a trusted local
 network. The server manages gameplay, music playback coordination, playlists,
 scoring, and completed-game history. Players join in their browsers.
 
-[RC3](docs/release-notes-v1.0.0-rc.3.md) packages the accepted application as
-`1.0.0rc3`. Wxclock alone runs [**1.0.0rc3+dbx.15**](docs/wst-dbx15.md).
+[**v1.0.0**](docs/release-notes-v1.0.0.md) packages the game and administration
+features accepted through [DBX-16](docs/wst-dbx16.md). Wxclock is the sole
+operational host.
 Use [wxclock over Tailscale](http://100.126.165.88:8000/) when traveling.
 [DBX-05](docs/wst-dbx05.md) covers Steve’s retirement, isolated development
 and the standalone MusicBrainz lookup on wxclock.
 
-Use the [recovery guide](docs/wxclock-recovery.md#dbx-15-deck-year-migration-and-rollback)
-for the current migration and rollback. The [RC2 release notes](docs/release-notes-v1.0.0-rc.2.md)
-describe the earlier baseline. Find the approved
+Use the [recovery guide](docs/wxclock-recovery.md) for deployment backups
+and rollback. Find the approved
 roadmap and acceptance records in [PROJECT.md](PROJECT.md#68-approved-v100-development-roadmap).
 The published [v0.3.0 release notes](docs/release-notes-v0.3.0.md) remain
 available for that release.

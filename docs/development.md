@@ -42,8 +42,8 @@ node --version
 ffmpeg -hide_banner -encoders 2>/dev/null | grep libmp3lame
 ```
 
-The installed distribution is `whosingsthat`. For v1.0.0-rc.1, it reports
-`1.0.0rc1`, which should match `pyproject.toml`, the project entry in
+The installed distribution is `whosingsthat`. For v1.0.0, it reports
+`1.0.0`, which should match `pyproject.toml`, the project entry in
 `uv.lock`, and the `info.version` field at `/openapi.json` on the running
 server. A retained editable environment can report older metadata until
 synchronized.
@@ -263,7 +263,7 @@ trusted LAN. Leave router and firewall configuration as installed.
 
 ### Build a release bundle
 
-For release candidates, use a clean build checkout of the exact approved release source
+For releases, use a clean build checkout of the exact approved release source
 commit and uv. Record the commit and SHA-256 checksums of the artifacts
 and offline bundle. Verify an offline install of the wheel in a fresh
 environment with an initialized disposable SQLite database and disposable
@@ -534,10 +534,9 @@ systemctl show 'mnt-extreme\x2dssd.automount' -p ActiveState -p SubState
 
 Historical Steve release and acceptance procedures follow.
 
-For the current wxclock deployment see [DBX-15](wst-dbx15.md) and the
-[recovery instructions](wxclock-recovery.md#dbx-15-deck-year-migration-and-rollback).
-DBX-15 keeps the DBX-12 runtime and dependency set. Startup migrates
-`0003_neither_score` to `0004_deck_release_year` in place.
+For v1.0.0 on wxclock use the [recovery instructions](wxclock-recovery.md).
+Keep the DBX-16 runtime, dependencies, provider and schema 0004.
+The Steve service instructions below are historical.
 
 For [RC2](release-notes-v1.0.0-rc.2.md), verify the source revision,
 bundle and inner checksums. The verified RC1 runtime and wheelhouse can be

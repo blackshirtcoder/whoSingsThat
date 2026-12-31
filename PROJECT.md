@@ -1,5 +1,11 @@
 # Who Sings That? — PROJECT.md
 
+**WST-REL-01 — [v1.0.0](docs/release-notes-v1.0.0.md) approved December 30, 2026.**
+Charlie and the architect concluded candidate evaluation after DBX-16.
+Wxclock is the sole operational host. Steve is for development only.
+
+## Acceptance history through DBX-16
+
 **WST-DBX-16 accepted and closed — [Expanded metadata](docs/wst-dbx16.md),
 December 29, 2026.** Wxclock runs `1.0.0rc3+dbx.16` on schema 0004.
 Charlie formally accepted the four-collection integration after production
@@ -160,7 +166,9 @@ and [recovery runbook](docs/wxclock-recovery.md). The feature freeze continues.
 
 ## Status
 
-**Production evaluation continues on wxclock with the accepted DBX-15 build.**
+v1.0.0 completes the game and administration work, including expanded
+catalog metadata. Personal music playback and curation are planned for
+v1.1.0. Genre classification remains deferred.
 The current database initialization policy is in roadmap Assignment E.
 
 This document describes the current web game and its architectural invariants.
@@ -183,7 +191,8 @@ administrative song preview.
 | v1.0.0-rc.1 | First production candidate | Released 2026-12-17 |
 | v1.0.0-rc.2 | Playlist preparation fix | Released 2026-12-21 |
 | v1.0.0-rc.3 | Administration and gameplay enhancements | Published December 28, 2026. See [RC3](docs/release-notes-v1.0.0-rc.3.md). |
-| v1.0.0 | Production readiness and final acceptance | Awaiting joint release approval. See Section 68. |
+| v1.0.0 | Game, administration and expanded metadata | Jointly approved December 30, 2026. See [release notes](docs/release-notes-v1.0.0.md). |
+| v1.1.0 | Personal music playback and curation | Planned |
 
 The annotated `v0.2.0` tag points to release commit
 `af0856824689d86878bcdc5836221d742dc5d769`. The release completes playlist
