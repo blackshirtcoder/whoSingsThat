@@ -166,6 +166,10 @@ Recover base TLS and Google credentials independently.
 
 ## MP-05 API contract
 
+[MP-05](wst-mp05.md) added partial preference writes and the optional
+`X-WST-Listener` precondition. A mismatch with the current session returns
+401. The header cannot grant access or choose a different identity.
+
 Use same-origin cookies and JSON under `/api/player`. No listener ID in
 request bodies. A missing, expired or revoked session returns 401.
 Use the internal UUID from `me` to partition browser storage. On account
@@ -176,6 +180,7 @@ IDs of recordings travel as decimal **strings** to preserve SQLite precision.
 | --- | --- |
 | GET /me | id, name, administrator, threshold_seconds and preferences |
 | PUT /preferences | Send all three fields. ordering is sequential, shuffle or lrh. repeat is off, all or one. skip_disliked is boolean. Returns saved object. Defaults sequential, off, true. |
+| PATCH /preferences | Send one or more non-null fields from PUT. Other preferences remain unchanged. Returns all three fields. |
 | GET /library | collections of eligible tracks, artists map with # and A–Z arrays, playlists with id and name. Omit unresolved graphs. |
 | GET /search?q=… | Nonblank query up to 256 characters. artists contains name matches. songs contains title matches with track_id, artist and title. Debounce typing and discard stale responses. |
 | GET /source?kind=artist&value=… | kind is artist, collection or playlist. URL-encode exact displayed artist or collection, or playlist ID. Returns tracks in sequential order including dislikes. Empty inventory is valid. Missing playlist returns 404, damaged graph 409. |
@@ -194,7 +199,7 @@ Distinct spellings remain distinct artist identities. No media path is sent.
 The shared file resolver verifies containment and readability after catalog
 lookup releases its connection. No database transaction spans the stream.
 
-Start MP-05 with `me`, source selection and browser-local queue construction.
+The player starts with `me`, then restores or builds its local queue.
 Apply skip_disliked on new queues only. An explicit search song selects its
 artist and overrides exclusion for that song on the first pass. Follow the
 [ordering and repeat rules](music-player.md#ordering-and-queue-construction)

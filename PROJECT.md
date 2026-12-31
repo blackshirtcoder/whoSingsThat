@@ -9,13 +9,22 @@ of both retained deployments from wxclock and the NAS.
 
 ## Personal music player
 
+**[WST-MP-05 functional player](docs/wst-mp05.md) implemented on Steve
+December 31, 2026. Owner and architect review pending.** Checkpoints
+`40352f1` and `7437e1e` add protected browsing and playback, listener-local
+queues, ratings, play credit and a disposable review server. See the
+[review procedure and screenshots](docs/wst-mp05.md#review-on-steve).
+Steve passed 1,486 Python tests, 162 JavaScript tests, all 14 existing
+Firefox runners, player checks in desktop Firefox and Chromium, and an
+offline wheel check with private loopback HTTPS. MP-06 has not started.
+
 **[WST-MP-04 foundation](docs/wst-mp04.md) formally accepted and closed
 by the owner and architect December 31, 2026.** The development build uses
 schema 0005. WST now
 shares its controller and database with a private Unix-socket HTTPS backend
 for authenticated administration, listener management and personal player
 APIs. The TCP game listener redirects the old admin bookmark. No release,
-deployment or live identity changes. MP-05 playback has not started.
+deployment or live identity changes.
 
 Checkpoints `5b3f1da` (migration and snapshots), `61c45c9` (application,
 private ingress and deployment compatibility), and `3b50589` (engineering
@@ -25,7 +34,7 @@ installation with disposable TLS. See the [verification record](docs/wst-mp04.md
 for test boundaries, the known Playwright teardown warning and remaining
 field checks.
 
-**MP-05 handoff.** Restoring saved playback must preserve prior play credit
+MP-05 remembers which plays have already received credit on restore
 even after the [30-day retry window](docs/music-player.md#listening-statistics)
 expires. Live authentication, physical devices, production integration and
 recovery rehearsal remain [open for later assignments](docs/wst-mp04.md#integration-still-required).
