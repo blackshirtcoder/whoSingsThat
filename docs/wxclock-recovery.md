@@ -90,7 +90,7 @@ A separate private verification copy runs with query_only after opening
 a writable file so SQLite evaluates CHECK constraints. Verification
 compares the exact schema and revision pair, integrity, foreign keys,
 row counts and M02 logical hashes of every table including sequences.
-The DBX-15 verifier recognizes the original production baseline,
+The v1.0.0 verifier recognizes the original production baseline,
 `0002_recording_metadata`, `0003_neither_score` and `0004_deck_release_year`. Keep this reader
 for old and new generations.
 A release label alone does not determine the database revision.
@@ -137,8 +137,8 @@ sudo /usr/local/sbin/wst-backup capture
 sudo /usr/local/sbin/wst-backup replicate --kind deployment
 ```
 
-DBX-16 retains format 1 and adds 1.0.0rc3+dbx.16 to the release pins.
-The reader checks RC1, RC2, the notification build, DBX-09, DBX-12, DBX-15 and DBX-16 against
+v1.0.0 retains format 1 and the DBX-16 file list.
+The reader checks v1.0.0, RC1, RC2, the notification build, DBX-09, DBX-12, DBX-15 and DBX-16 against
 their own pinned artifacts. Keep it when rolling back the application.
 Review pins for every retained release before any
 later upgrade. Never relabel prior snapshots.
@@ -239,6 +239,16 @@ mkdir recovery
 cd recovery
 tar -xf "$archive" --no-same-owner
 case "$(cat SOURCE-REVISION)" in
+  "9fc7be28c8ac0908b8a1b2f6e700c50e34d7f133")
+    version=1.0.0
+    archive_sha=ceb77fa8680a1f9c6c19d0951046e174e1b6b1145a16cee11dbab8c82a5e29b1
+    inner_sha=2ff18e21025556f3b92a318cc0fcb14c307cf598450beb37feb78191cecad98d
+    ;;
+  "base 13df2047207967e18c5cec12604d8d3eda573570 + reviewed working tree, build input manifest SHA256 4a5e02c7b518c196b3801174b6ca1e95f913c329d1bc6d8b691a6bb5ad7c9094")
+    version=1.0.0rc3+dbx.16
+    archive_sha=9ff955d25443e72ba1497bf197d760d95fcb8c9835dbb03a45126e8aded538f6
+    inner_sha=ca74f7728327db9372e71193cb2dc6ad9e92f9ca4d5dfecbf68109cfa09f9945
+    ;;
   "base 76eafab163f501c15622e11fe4a64a331fa5bcfa + reviewed working tree, build input manifest SHA256 051bdef2c9ac263aba2f326497056bfbd2ec0a6fceac513bbc16cdb251784d8c")
     version=1.0.0rc3+dbx.15
     archive_sha=6368f3430ca89b56c5c6c868d760156ab02d5d809cbbd6442f0c0e4ddae52f6b
@@ -285,7 +295,7 @@ venv/bin/python -IB -c 'import sys, importlib.metadata as m; print(sys.version, 
 ```
 
 5. Expect CPython 3.14.10, WST matching the selected release and 59 applicable dependency
-   pins for DBX-15, DBX-12 and DBX-09 (58 for earlier builds). Compare each recovered
+   pins for v1.0.0, DBX-16, DBX-15, DBX-12 and DBX-09 (58 for earlier builds). Compare each recovered
    host file with the manifest. For a replacement host rebuild the venv at its final path. Recreate the
    non-login wst account and M03 ownership and confinement. Use the
    recovered wxclock units and configuration, ignoring SSD templates.
@@ -333,7 +343,7 @@ Escalate discrepancies to Charlie. Keep recovery copies until acceptance.
 The 1.0.0rc2+notify.1 helper verifies the original RC1 and RC2 packages
 and the wxclock notification build. Format 1, schema, backup schedules,
 storage and retention stay unchanged.
-Use the DBX-15 reader for all retained identities.
+Use the v1.0.0 reader for all retained identities.
 For the notification build, SOURCE-REVISION identifies the
 base commit and the SHA-256 of the build input manifest in the offline
 bundle. It was built before a release commit. Verify the pinned bundle
@@ -369,7 +379,7 @@ Follow the approval requirements above for a production restore.
 ## DBX-12 scoring migration and rollback
 
 The DBX-12 reader recognizes `0003_neither_score` and both prior production
-schemas. Retain the DBX-15 reader on rollback. The DBX-09 reader
+schemas. Retain the current reader on rollback. The DBX-09 reader
 cannot verify schema 0003. Deployment membership and format are unchanged.
 Use the pinned offline working-tree build `1.0.0rc2+dbx.12` from
 `/root/wst-dbx12-20261227/release` for this deployment. Check the inner
@@ -399,7 +409,7 @@ Keep the newer reader to handle both backup generations.
 Use the pinned release directory `/root/wst-dbx15-20261228/release`.
 Its application wheel has SHA-256
 `547856bb388c12a97dbc972304fbcce52b31004151e0f0e4f60ec8df2eff3a50`.
-Keep the DBX-15 backup reader even after rolling the application back.
+Keep the current backup reader even after rolling the application back.
 The DBX-12 reader cannot verify revision 0004. Deployment membership,
 backup format and timers are unchanged. Capture this release into rotation
 only after Charlie accepts production.
@@ -446,3 +456,22 @@ Reload systemd, start WST, verify readiness, integrity, counts and playback.
 Keep the newer backup reader. Retain the current catalog and corrections.
 Restoring the stopped wst.sqlite3 would discard later changes and requires
 separate approval under the production replacement procedure above.
+
+## v1.0.0 upgrade and rollback
+
+Use the release inputs in `/root/wst-rel01/release` and check the source,
+archive and inner hashes above. DBX-16 and v1.0.0 share schema 0004, the
+same CPython runtime, all dependency pins and the DBX-16 provider.
+Preserve the existing units, environment, media, provider and database.
+Use a fresh venv at the final path. Install the matching backup reader
+and this guide before capturing the accepted release.
+
+For rollback confirm no active game or maintenance, stop WST and take a
+verified SQLite backup. Preserve the v1.0.0 venv under a free sibling name.
+Return `/opt/wst/venv.pre-rel01` to `/opt/wst/venv`. Keep the v1.0.0
+backup reader and guide. Start WST, check the DBX-16 version, service,
+database integrity, logical hashes and media access. Preserve the live
+database. Replacing it with the stopped copy in
+`/var/backups/wst/pre-rel01` would lose subsequent changes and requires
+separate approval. The DBX-16 provider rollback above applies only to
+the earlier transition from DBX-15.

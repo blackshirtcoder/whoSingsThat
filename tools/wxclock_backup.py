@@ -32,7 +32,7 @@ SHARE = "//synology01/syn01"
 BASE = Path("/var/backups/wst")
 SOURCE = Path("/var/lib/wst/wst.sqlite3")
 CONFIG = Path("/etc/wst/backup.json")
-RELEASE = "1.0.0rc3+dbx.16"
+RELEASE = "1.0.0"
 REVISION = "0001_wst_production_baseline"
 SCHEMA = "12bccf8170f8c573400218490d8a446e51875544f1d5b87969bcc46d888c76e2"
 SCHEMAS = {
@@ -43,6 +43,11 @@ SCHEMAS = {
 }
 ARTIFACTS = {
     RELEASE: {
+        "BUNDLE-SHA256SUMS": "2ff18e21025556f3b92a318cc0fcb14c307cf598450beb37feb78191cecad98d",
+        "SOURCE-REVISION": "9a94f32ee91fd17f9bbbb7cf7a76ee03c9e11e50880bb60f254cd35b060d6060",
+        "whosingsthat-1.0.0-linux-x86_64-offline.tar.gz": "ceb77fa8680a1f9c6c19d0951046e174e1b6b1145a16cee11dbab8c82a5e29b1",
+    },
+    "1.0.0rc3+dbx.16": {
         "BUNDLE-SHA256SUMS": "ca74f7728327db9372e71193cb2dc6ad9e92f9ca4d5dfecbf68109cfa09f9945",
         "SOURCE-REVISION": "fc2b010670d547bad8c678b64089389ea0838ac2dcd74fdfb62ddce55d6c6d26",
         "whosingsthat-1.0.0rc3+dbx.16-linux-x86_64-offline.tar.gz": "9ff955d25443e72ba1497bf197d760d95fcb8c9835dbb03a45126e8aded538f6",
