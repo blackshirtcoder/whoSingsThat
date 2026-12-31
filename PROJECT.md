@@ -1,8 +1,11 @@
 # Who Sings That? — PROJECT.md
 
-**WST-REL-01 — [v1.0.0](docs/release-notes-v1.0.0.md) approved December 30, 2026.**
+**WST-REL-01 closed December 31, 2026 — [v1.0.0 released](docs/release-notes-v1.0.0.md).**
 Charlie and the architect concluded candidate evaluation after DBX-16.
-Wxclock is the sole operational host. Steve is for development only.
+Wxclock alone runs `1.0.0` on schema 0004. Steve is for development only.
+The [release and deployment record](docs/wst-rel01.md) covers the tagged
+source, automated acceptance, live data preservation and verified restores
+of both retained deployments from wxclock and the NAS.
 
 ## Acceptance history through DBX-16
 
@@ -191,7 +194,7 @@ administrative song preview.
 | v1.0.0-rc.1 | First production candidate | Released 2026-12-17 |
 | v1.0.0-rc.2 | Playlist preparation fix | Released 2026-12-21 |
 | v1.0.0-rc.3 | Administration and gameplay enhancements | Published December 28, 2026. See [RC3](docs/release-notes-v1.0.0-rc.3.md). |
-| v1.0.0 | Game, administration and expanded metadata | Jointly approved December 30, 2026. See [release notes](docs/release-notes-v1.0.0.md). |
+| v1.0.0 | Game, administration and expanded metadata | Released and deployed December 30, 2026 Pacific. See [REL-01](docs/wst-rel01.md). |
 | v1.1.0 | Personal music playback and curation | Planned |
 
 The annotated `v0.2.0` tag points to release commit

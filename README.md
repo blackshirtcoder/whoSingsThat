@@ -6,7 +6,7 @@ scoring, and completed-game history. Players join in their browsers.
 
 [**v1.0.0**](docs/release-notes-v1.0.0.md) packages the game and administration
 features accepted through [DBX-16](docs/wst-dbx16.md). Wxclock is the sole
-operational host.
+operational host. See the [deployment and verification record](docs/wst-rel01.md).
 Use [wxclock over Tailscale](http://100.126.165.88:8000/) when traveling.
 [DBX-05](docs/wst-dbx05.md) covers Steve’s retirement, isolated development
 and the standalone MusicBrainz lookup on wxclock.
