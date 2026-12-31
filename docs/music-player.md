@@ -1,6 +1,8 @@
 # WST Music Player — v1.1.0 product specification
 
-**WST-MP-DESIGN · Owner and architect approved · December 31, 2026.**
+**WST-MP-DESIGN · Accepted and closed December 31, 2026.**
+The owner and architect approved this specification and resolved all four
+design questions.
 This specification governs v1.1.0 and supersedes conflicting feasibility
 proposals. [WST v1.0.0](wst-rel01.md) remains the released game and
 administration system with expanded recording metadata. The retained
@@ -32,6 +34,14 @@ deny-by-default. No public exposure, new port 80 listener or KOGR changes.
 Authorize each player media request, including byte ranges. Check file
 availability and music-root containment and release database transactions
 before streaming full recordings.
+
+### Transition to production
+
+Keep the experimental player operational until the authorized production
+transition. Reuse the proven infrastructure and authentication configuration
+where appropriate. No prototype data migration is required. Production
+listener IDs, authorized account enrollment, sessions and personal metadata
+may start fresh.
 
 ### Identity and permissions
 
@@ -117,21 +127,24 @@ Selected source                                 31 of 125
 
 Use eligible catalog recordings. Keep directories, paths, folder hierarchy
 and album browsing out of the player. There is no **All Music** option.
-Use WST's case- and accent-insensitive matching and normalized natural
-ordering. Preserve original artist spelling for display.
+Use WST's existing case- and accent-insensitive normalization for search,
+natural sorting and alphabetical grouping. Normalization does not establish
+artist identity. Keep distinct stored artist names separate even when
+their normalized forms match. Preserve original spelling for display.
 
 | Choice | Behavior |
 | --- | --- |
 | Collection | Select eligible recordings in one music collection. |
 | Playlist | Use existing WST membership, resolution and deduplication rules, including composite playlists. |
-| Artist | Show 27 categories, **#** and **A–Z**, then the sorted artists in the chosen category. Group by normalized initial, with nonalphabetic initials under **#**. Use catalog artist metadata across collections. |
+| Artist | Show 27 categories, **#** and **A–Z**, then the sorted artists in the chosen category. Group every normalized initial outside A–Z under **#**. Use catalog artist metadata across collections. |
 | Search | Update results as the listener types across the entire eligible catalog, independently of the current queue. |
 
 Search shows two sections. **Artists** matches artist names only and
 selecting one behaves exactly like alphabetical navigation. **Songs**
 matches titles only. Show each song's artist for identification. Selecting
-a song sets its artist as the source and puts that recording first. The
-queue stays with that artist. There is no single-song playback mode.
+a song sets its artist as the source and puts that recording first in the
+initial queue only. The queue stays with that artist. There is no single-song
+playback mode.
 
 ### Ordering and queue construction
 
@@ -185,6 +198,11 @@ Remember the listener's repeat preference. First use defaults to **Off**.
 | All | At each pass boundary build a fresh queue from the selected source with current preferences and ordering mode. Resolve current playlist membership. Generate a new random order for Shuffle or recalculate priorities for LRH. |
 | One | Repeat the current recording until the listener changes mode or navigates manually. Each qualifying replay counts separately. |
 
+After a song selection in Search, every subsequent **Repeat All** pass
+starts with the artist's full eligible inventory and applies the current
+ordering mode and listener preferences. The original song has no reserved
+position or exemption from **Skip disliked songs** on later passes.
+
 ## Personal data
 
 ### Ratings
@@ -196,21 +214,28 @@ edits the current queue, deletes music or changes WST playlist membership.
 
 Persist **Skip disliked songs** per listener, initially enabled. Exclude
 disliked songs when building new queues if enabled. An explicit song
-selection in Search overrides exclusion for that recording.
+selection in Search overrides exclusion for that recording in the initial
+queue only.
 
 ### Listening statistics
 
 Count once per playback occurrence when accumulated actual playback
 reaches **30 seconds** by default. Store the developer-configurable
 threshold in SQLite. Provide no user control and never apply changes
-retroactively. A shorter recording qualifies on genuine natural completion.
-Exclude paused time, buffering and jumps caused by seeking.
+retroactively. Exclude paused time, buffering and jumps caused by seeking.
+A recording shorter than the threshold qualifies only on natural completion
+after substantial genuine playback. Seeking directly to the end does not
+qualify.
+
+| Action | Effect on play credit |
+| --- | --- |
+| Pause, resume, seek, restart the current recording with Previous, or restore saved playback | Continue the same occurrence, retaining accumulated playback and any credit already given. |
+| Navigate away from a recording and return, begin another Repeat One pass, or construct a new queue | Start a new occurrence. Each occurrence must independently qualify for credit. |
 
 At qualification, atomically increment that listener's play count for the
 recording and update its last-heard timestamp. Preserve enough occurrence
-state to avoid duplicate credit across pause/resume, network retries,
-duplicate requests, reopening and queue restoration. Separate qualifying
-deliberate replays count separately. Gameplay, administrative previews and
+state to avoid duplicate credit across network retries, duplicate requests,
+reopening and queue restoration. Gameplay, administrative previews and
 media requests alone never contribute. Avoid permanent per-play histories.
 
 ### Durability
@@ -256,18 +281,3 @@ an operational follow-up.
 
 Assignment boundaries may be refined. MP-04 replaces the withdrawn
 standalone metadata preservation investigation.
-
-## Questions for owner and architect review
-
-- **Transition to production.** Should the two prototype listener IDs and
-  Google associations carry over, and should existing sessions require a
-  fresh sign-in at cutover? The prototype store was designated disposable.
-- **Artist identity.** Should distinct catalog spellings that compare equal
-  after normalization share an artist source? Where do alphabetic initials
-  outside A–Z belong if normalization leaves them outside those categories?
-- **Repeat All after a song search.** Should later passes use the full
-  artist or repeat the selected-song start rule? Does the explicit override
-  for a disliked selection survive the first pass?
-- **Play credit.** When does restarting the same recording with Previous
-  or seeking back become a deliberate replay? For short recordings, does
-  seeking near the end and letting playback finish qualify?

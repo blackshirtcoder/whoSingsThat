@@ -9,10 +9,11 @@ of both retained deployments from wxclock and the NAS.
 
 ## Personal music player planning
 
-**WST-MP-DESIGN · December 31, 2026.** The owner and architect approved
-the [v1.1.0 product specification](docs/music-player.md). MP-04 has not
-started. The isolated experimental player remains on wxclock alongside
-WST v1.0.0. Production administration still uses the v1.0.0 access model.
+**WST-MP-DESIGN accepted and closed December 31, 2026.** The owner and
+architect resolved all four questions in the [v1.1.0 product specification](docs/music-player.md).
+MP-04 has not started. Retain the isolated experimental player on wxclock
+until the authorized production transition. No prototype data migration is
+required. Production administration still uses the v1.0.0 access model.
 
 [MP-01 architecture](docs/wst-mp01.md), [MP-02A private HTTPS](docs/wst-mp02a.md),
 [MP-02B Google OIDC](docs/wst-mp02b.md) and [MP-03 mobile playback](docs/wst-mp03.md)
@@ -30,7 +31,6 @@ store belong to the prototype.
 MP-04 production foundation and authenticated administration, MP-05 player
 functionality, MP-06 presentation and standalone PWA, MP-07 integrated
 acceptance, MP-08 release. MP-04 replaces the withdrawn preservation study.
-See [decisions still open](docs/music-player.md#questions-for-owner-and-architect-review).
 
 ## Acceptance history through DBX-16
 
