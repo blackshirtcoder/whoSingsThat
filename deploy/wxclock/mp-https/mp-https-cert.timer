@@ -1,0 +1,9 @@
+[Unit]
+Description=Check private HTTPS certificate at boot and every six hours
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=6h
+
+[Install]
+WantedBy=timers.target

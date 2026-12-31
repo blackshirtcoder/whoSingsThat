@@ -1,0 +1,11 @@
+add table inet mp_https
+flush table inet mp_https
+table inet mp_https {
+    chain input {
+        type filter hook input priority filter - 5; policy accept;
+        iifname "enp1s0" ip saddr 192.168.1.0/24 ip daddr 192.168.1.49 tcp dport 443 counter return
+        iifname "tailscale0" ip saddr 100.64.0.0/10 ip daddr 100.126.165.88 tcp dport 443 counter return
+        tcp dport 443 counter drop
+        udp dport 443 counter drop
+    }
+}

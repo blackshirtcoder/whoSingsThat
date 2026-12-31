@@ -1,0 +1,59 @@
+# WST-MP-01 — Accepted player direction
+
+Target v1.1.0. Steve remains development-only. Keep wxclock as the single
+operational host. No change to the accepted v1.0.0 game, identities,
+administrative access, scoring, previews or catalog workflows is implied.
+
+## Application boundaries
+
+Use a separate browser frontend and authenticated, client-independent
+player router in the existing single-worker FastAPI application. Keep
+queues, repeat and navigation on the client. A listener need never join
+a game. Personal listening can run alongside gameplay. Share the database
+engine, catalog queries, eligibility checks, playlist resolver, metadata,
+music-root containment and HTTP range delivery. Separate authorization
+for each use of media. Keep game capabilities, WebSockets and the
+unauthenticated administrative HTTP routes out of player ingress.
+
+Use the whole eligible catalog, a resolved static or composite playlist,
+a collection or a catalog directory. Preserve existing playlist membership
+and composite deduplication. Define sequential order explicitly since
+resolution currently returns track IDs in order. Shuffle and least recently
+played are alternative orderings. For the latter, randomize ties among
+never-played tracks first, then sort by oldest personal play time and
+randomize ties. Recheck file availability when opening each item. Release
+database transactions before streaming. Keep filesystem sync separate
+from catalog reconciliation.
+
+## Revised owner decision on durability
+
+Use permanent listener IDs separate from device, email and authentication
+provider. Associate listener preferences and statistics with existing
+recording IDs (tracks.track_id). Preserve them through ordinary nondestructive
+maintenance and upgrades. Reuse existing replacement logic where simple.
+Deletion, destructive replacement and catalog rebuild may discard personal
+data. Reappearance under a new ID need not restore it. Do not build a
+second recording identity system. The separate MP-04 investigation is withdrawn.
+
+Votes are liked, disliked or unrated and can change or clear without changing
+membership or counts. Skipping dislikes is undecided. Store count and last
+played per listener and recording. Use short atomic writes with idempotent
+play credit across retries and concurrent devices. Resolve short tracks,
+seeking and actual listening time before adopting the proposed 30 seconds.
+Exclude gameplay, previews and media fetches alone. No full event history
+is required. Decide who may view personal filters before integration with
+existing administration. Extend schema verification and exercise restore
+with personal data before deployment. Keep credentials outside both
+plaintext backup classes.
+
+## Feasibility gates
+
+- [MP-02A](wst-mp02a.md) proves private trusted HTTPS separately from WST.
+- MP-02B should try Google OIDC with minimal identity scopes, explicit
+  account approval and revocable persistent application sessions. Keep
+  local authentication as a fallback. Preserve the same listener when
+  credentials change.
+- MP-03 should test real multi-track progression while locked, backgrounded
+  and changing networks on both Pixels in Chrome and Firefox. Include
+  notification and Bluetooth actions. Consider Media3 for Android if
+  browser transitions fail. Keep the desktop browser client.

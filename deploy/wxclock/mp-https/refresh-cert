@@ -1,0 +1,23 @@
+#!/bin/sh
+# Called by mp-https-cert.service as root. Keep all exported keys in /run.
+set -eu
+umask 077
+host=wxclock-ts.tail0ef8e2.ts.net
+cd /run/mp-https-tls
+if [ -s key.pem ] && openssl x509 -in chain.pem -noout -checkend 1209600 >/dev/null 2>&1; then
+    echo "Existing certificate has more than 14 days remaining"
+    exec systemctl start mp-https.service
+fi
+
+stage=$(mktemp -d ./new.XXXXXXXX)
+trap 'rm -f "$stage/chain.pem" "$stage/key.pem"; rmdir "$stage"' EXIT
+tailscale cert --min-validity=336h --cert-file="$stage/chain.pem" --key-file="$stage/key.pem" "$host"
+chmod 0600 "$stage/chain.pem" "$stage/key.pem"
+openssl verify -purpose sslserver -verify_hostname "$host" -untrusted "$stage/chain.pem" "$stage/chain.pem"
+openssl x509 -in "$stage/chain.pem" -checkend 86400 -noout
+cert_public=$(openssl x509 -in "$stage/chain.pem" -pubkey -noout)
+key_public=$(openssl pkey -in "$stage/key.pem" -pubout)
+test "$cert_public" = "$key_public"
+mv "$stage/key.pem" key.pem
+mv "$stage/chain.pem" chain.pem
+systemctl restart mp-https.service

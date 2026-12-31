@@ -1,0 +1,39 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+	servers {
+		protocols h1 h2
+		strict_sni_host on
+	}
+}
+
+https://:443 {
+	bind 192.168.1.49 100.126.165.88
+	tls {$CREDENTIALS_DIRECTORY}/chain.pem {$CREDENTIALS_DIRECTORY}/key.pem
+	map {http.request.local.host} {connection} {
+		192.168.1.49 LAN
+		100.126.165.88 Tailscale
+		default Unknown
+	}
+	header {
+		-Server
+		Cache-Control "no-store"
+		Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+	@diagnostic {
+		host wxclock-ts.tail0ef8e2.ts.net
+		method GET HEAD
+		path /
+		expression `{http.request.orig_uri} == "/"`
+	}
+	handle @diagnostic {
+		header Content-Type "text/html; charset=utf-8"
+		respond "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width, initial-scale=1'><title>WST HTTPS check</title><h1>WST HTTPS works</h1><p>Connection via <strong>{connection}</strong></p><p>{http.request.proto} over {http.request.tls.version}</p><p>Private player connectivity test</p></html>" 200
+	}
+	handle {
+		respond "Not found" 404
+	}
+}

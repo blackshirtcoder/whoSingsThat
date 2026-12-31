@@ -7,6 +7,14 @@ The [release and deployment record](docs/wst-rel01.md) covers the tagged
 source, automated acceptance, live data preservation and verified restores
 of both retained deployments from wxclock and the NAS.
 
+## Personal music player planning
+
+[MP-01 is accepted](docs/wst-mp01.md) for v1.1.0 planning with the revised
+recording lifecycle. **[MP-02A](docs/wst-mp02a.md) accepted and closed
+December 31, 2026.** All five physical checks passed. The isolated HTTPS
+diagnostic remains operational on wxclock for subsequent feasibility work.
+WST remains at v1.0.0 on schema 0004.
+
 ## Acceptance history through DBX-16
 
 **WST-DBX-16 accepted and closed — [Expanded metadata](docs/wst-dbx16.md),

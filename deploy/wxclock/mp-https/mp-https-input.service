@@ -1,0 +1,8 @@
+[Unit]
+Description=Limit private WST diagnostic HTTPS to the wired LAN and Tailscale
+Before=mp-https.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/mp-https/input.nft
