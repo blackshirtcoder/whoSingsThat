@@ -53,7 +53,7 @@ plaintext backup classes.
   hostname with minimal identity scopes, explicit account approval and
   revocable persistent application sessions. Preserve the same listener
   when credentials change.
-- MP-03 should test real multi-track progression while locked, backgrounded
-  and changing networks on both Pixels in Chrome and Firefox. Include
-  notification and Bluetooth actions. Consider Media3 for Android if
-  browser transitions fail. Keep the desktop browser client.
+- [MP-03](wst-mp03.md) established Firefox as the supported Android
+  reference browser. Keep the desktop browser client. Native Android
+  development is no longer planned. The [v1.1.0 PWA requirement](wst-mp03.md#v110-pwa-requirement)
+  includes separate verification of installed sign-in and playback.

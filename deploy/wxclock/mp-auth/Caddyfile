@@ -17,20 +17,25 @@ https://:443 {
 	header {
 		-Server
 		Cache-Control "no-store"
-		Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+		Content-Security-Policy "default-src 'none'; script-src 'self'; connect-src 'self'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
 		X-Content-Type-Options nosniff
 	}
 	@read {
 		host wxclock-ts.tail0ef8e2.ts.net
 		method GET HEAD
-		path / /denied /protected
-		expression `{http.request.orig_uri} in ["/", "/denied", "/protected"]`
+		path / /denied /protected /player.js
+		expression `{http.request.orig_uri} in ["/", "/denied", "/protected", "/player.js"]`
+	}
+	@audio {
+		host wxclock-ts.tail0ef8e2.ts.net
+		method GET HEAD
+		expression `{http.request.orig_uri}.matches("^/audio/([1-9]|1[0-5])$")`
 	}
 	@action {
 		host wxclock-ts.tail0ef8e2.ts.net
 		method POST
-		path /auth/start /auth/logout /auth/switch
-		expression `{http.request.orig_uri} in ["/auth/start", "/auth/logout", "/auth/switch"]`
+		path /auth/start /auth/logout /auth/switch /events
+		expression `{http.request.orig_uri} in ["/auth/start", "/auth/logout", "/auth/switch", "/events"]`
 	}
 	@callback {
 		host wxclock-ts.tail0ef8e2.ts.net
@@ -40,6 +45,9 @@ https://:443 {
 	}
 	handle @read {
 		header Referrer-Policy same-origin
+		reverse_proxy unix//run/mp-auth.sock
+	}
+	handle @audio {
 		reverse_proxy unix//run/mp-auth.sock
 	}
 	handle @action {

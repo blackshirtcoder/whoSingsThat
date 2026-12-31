@@ -7,6 +7,9 @@ for MP-03. Local passwords and alternative HTTPS hostnames are no longer
 planned. This replaces only the fixed page from [MP-02A](wst-mp02a.md).
 The operational game and its administrators have no new identity or access.
 
+[MP-03](wst-mp03.md) now extends this diagnostic. Use its rollback steps
+first to restore the accepted sign-in page from `c004f16`.
+
 ## Registration outcome
 
 Charlie created the WST Music Player project and an External, Testing

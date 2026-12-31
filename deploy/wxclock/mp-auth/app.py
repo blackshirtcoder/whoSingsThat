@@ -1,4 +1,4 @@
-"""MP-02B only. One Starlette worker behind the private Caddy Unix socket."""
+"""MP-03 experiment. One Starlette worker behind the private Caddy Unix socket."""
 
 import json
 import os
@@ -10,6 +10,7 @@ from secrets import token_urlsafe
 from authlib.integrations.starlette_client import OAuth
 from starlette.applications import Starlette
 from starlette.responses import (
+    FileResponse,
     HTMLResponse,
     JSONResponse,
     PlainTextResponse,
@@ -18,6 +19,7 @@ from starlette.responses import (
 from starlette.routing import Route
 
 import listener
+import playback
 
 HOST = "wxclock-ts.tail0ef8e2.ts.net"
 ORIGIN = "https://" + HOST
@@ -38,7 +40,7 @@ def page(body):
     small{color:#bdd2f5}button{font:inherit;font-weight:600;color:#172341;
     background:#ffd166;padding:.8rem;border:0;border-radius:.65rem;width:100%;
     cursor:pointer;margin:.4rem 0}a{color:white}form{margin:0}
-    </style><small>WHO SINGS THAT? · PRIVATE SIGN-IN TEST</small>"""
+    </style><small>WHO SINGS THAT? · PRIVATE LISTENING TEST</small>"""
         + body
         + "</html>"
     )
@@ -51,7 +53,7 @@ def button(action, label):
     return f'<form method=post action="/auth/{action}"><button>{label}</button></form>'
 
 
-def create(config, path, clock=time.time):
+def create(config, path, clock=time.time, *, queue=(), audio_root=None):
     if not config["Charlie"] or not config["Val"] or config["Charlie"] == config["Val"]:
         raise ValueError("Two approved listeners required")
     listener.initialize(path)
@@ -73,7 +75,7 @@ def create(config, path, clock=time.time):
             row = listener.current(db, token, now)
         protected = request.url.path == "/protected"
         if not row:
-            if protected:
+            if request.url.path != "/":
                 return JSONResponse({"authenticated": False}, 401)
             return page(
                 "<h1>WST Music Player</h1><p>Use your approved Google account to test private access.</p>"
@@ -81,14 +83,23 @@ def create(config, path, clock=time.time):
             )
         if protected:
             response = JSONResponse(dict(row))
+        elif request.url.path == "/player.js":
+            response = FileResponse(
+                playback.HERE / "player.js", media_type="text/javascript"
+            )
+        elif request.url.path == "/events":
+            response = await playback.evidence(
+                request, path.parent / "traces", len(queue)
+            )
+        elif "number" in request.path_params:
+            response = playback.media(audio_root, queue, request.path_params["number"])
         else:
             response = page(
-                f"""<h1>Welcome, {row["name"]}</h1>
-                <p>Listener ID<br><code>{row["id"]}</code></p>
-                <p>Device session<br><code>{row["device"]}</code></p>
-                <p><a href="/protected">Check protected resource</a></p>"""
+                (playback.controls(queue) if queue else "")
+                + f"""<details><summary>Signed in as {row["name"]}</summary>"""
                 + button("switch", "Switch account")
                 + button("logout", "Sign out")
+                + "</details>"
             )
         response.set_cookie(
             SESSION,
@@ -175,6 +186,9 @@ def create(config, path, clock=time.time):
     routes = [
         Route("/", view),
         Route("/protected", view),
+        Route("/player.js", view),
+        Route("/audio/{number:int}", view),
+        Route("/events", view, methods=["POST"]),
         Route("/denied", denied),
         Route("/auth/callback", callback, methods=["GET"]),
     ]
@@ -213,4 +227,6 @@ def factory():
             (Path(os.environ["CREDENTIALS_DIRECTORY"]) / "google.json").read_bytes()
         ),
         listener.DATABASE,
+        queue=json.loads((playback.HERE / "queue.json").read_bytes()),
+        audio_root=playback.HERE / "audio",
     )

@@ -1,7 +1,7 @@
 extend = "../../../pyproject.toml"
 
 [lint.isort]
-known-first-party = ["app", "listener", "install_credentials"]
+known-first-party = ["app", "listener", "playback", "proof_checks", "media_checks", "install_credentials"]
 
 [per-file-target-version]
 "install_credentials.py" = "py310"
