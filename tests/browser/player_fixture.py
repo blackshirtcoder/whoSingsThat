@@ -33,6 +33,15 @@ SONGS = [
     ("Shorts", "Juniper", "Daybreak", 1.6),
     ("Shorts", "Juniper", "Nightfall", 1.8),
     ("Unavailable", "Violet", "Lost Signal", 5),
+    (
+        "Late Night Jazz and Big Band Favorites from the Archive",
+        "The South Street Orchestra featuring Isabelle Moreau and the Riverside Singers",
+        "A Night on the Promenade (Live at the Old Grand Ballroom, Extended Version)",
+        10,
+    ),
+    ("Big Band Favorites", "Glenn Miller", "In the Mood", 216),
+    ("Big Band Favorites", "Glenn Miller", "Moonlight Serenade", 8),
+    ("Big Band Favorites", "Benny Goodman", "Sing, Sing, Sing", 8),
 ]
 
 
@@ -140,7 +149,12 @@ async def serve(root):
                 ) != [origin]:
                     return Response(status_code=403)
                 url = request.url.path
-                if url == "/":
+                if url == "/" and not await asyncio.to_thread(
+                    listeners.current,
+                    engine,
+                    request.cookies.get(auth.SESSION),
+                    int(time.time()),
+                ):
                     return HTMLResponse("""<title>Disposable player</title><h1>Disposable WST player</h1>
                     <form method=post action="/Alex"><button>Alex</button></form>
                     <form method=post action="/Sam"><button>Sam</button></form>""")
@@ -185,6 +199,7 @@ async def serve(root):
                 ssl_keyfile=str(root / "key.pem"),
                 ws="none",
             )
+            sock.listen()
             print(origin, flush=True)
             await uvicorn.Server(config).serve(sockets=[sock])
 

@@ -1,10 +1,18 @@
 """Exercise the protected player with real MP3s in disposable browser profiles."""
 
 import argparse
+import base64
+import hashlib
+import os
 import signal
+import ssl
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
 
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from cryptography.x509 import load_pem_x509_certificate
 from firefox_runner import launch_firefox
 from playwright.sync_api import expect, sync_playwright
 
@@ -231,10 +239,10 @@ def exercise(browser, origin, screenshots):
     count(page, 1, 2)
     assert len(bodies) == 2 and bodies[0] == bodies[1]
     page.unroute("**/tracks/1/plays")
-    page.click("#account")
     with page.expect_response("**/preferences"):
         page.uncheck("#skip")
-    page.click("text=Switch account")
+    page.click("#account")
+    page.click("text=Sign out")
     page.click("text=Sam")
     expect(page.locator("#listener")).to_have_text("Sam")
     title.to_have_text("Choose music")
@@ -243,6 +251,8 @@ def exercise(browser, origin, screenshots):
     expect(page.locator("#liked")).to_have_attribute("aria-pressed", "false")
     count(page, 1, 0)
     page.click("#account")
+    expect(page.locator("#admin")).to_be_hidden()
+    expect(page.locator("#administrator")).to_be_hidden()
     page.click("text=Sign out")
     page.click("text=Alex")
     title.to_have_text("Blue Horizon")
@@ -300,9 +310,7 @@ def exercise(browser, origin, screenshots):
     title.to_have_text("Blue Horizon")
     print("Recovery passed", flush=True)
     # All disliked at a Repeat All boundary. No implicit replay or loop.
-    page.click("#account")
     page.check("#skip")
-    page.click("text=Close")
     page.click("#repeat")
     select(page, "search", "Quiet Miles", "quiet")
     page.click("#disliked")
@@ -319,6 +327,7 @@ def exercise(browser, origin, screenshots):
     select(second, "collection", "Shorts")
     expect(page.locator("#reason")).to_contain_text("Another tab")
     second.close()
+    context.clear_cookies()
     page.goto(origin)
     page.evaluate("Object.keys(localStorage).forEach(key => localStorage[key]='{')")
     page.click("text=Alex")
@@ -332,10 +341,238 @@ def exercise(browser, origin, screenshots):
     context.close()
 
 
+def presentation(browser, origin, screenshots):
+    """Check actual controls and layout without depending on device emulation."""
+    context = browser.new_context(ignore_https_errors=True, has_touch=True)
+    page = context.new_page()
+    page.set_default_timeout(8000)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    if screenshots:
+        screenshots.mkdir(parents=True, exist_ok=True)
+
+    def capture(name):
+        if screenshots:
+            page.screenshot(path=screenshots / (name + ".png"), full_page=True)
+
+    def check_layout():
+        issues = page.evaluate("""() => {
+          const problems = [];
+          const open = document.querySelector('dialog[open]');
+          const frame = document.documentElement;
+          if (frame.scrollWidth > innerWidth) problems.push('horizontal scroll');
+          if (open && (open.getBoundingClientRect().bottom > innerHeight || open.scrollWidth > open.clientWidth))
+            problems.push('dialog overflow');
+          const root = open || document.getElementById('app');
+          for (const el of root.querySelectorAll('button, a, label, #seek, #query')) {
+            if (!el.getClientRects().length) continue;
+            const r = el.getBoundingClientRect();
+            if (r.left < 0 || r.right > innerWidth || r.width < 44 || r.height < 44
+                || el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)
+              problems.push([el.id || el.textContent, r.toJSON()]);
+          }
+          return problems;
+        }""")
+        assert not issues, (page.viewport_size, issues)
+
+    page.goto(origin)
+    page.get_by_text("Alex").click()
+    expect(page.locator("#app")).to_be_visible()
+    expect(page.get_by_role("radio", name="LRH (Least Recently Heard)")).to_be_visible()
+    assert page.locator("[action='/auth/switch']").count() == 0
+    assert page.evaluate("isSecureContext && !navigator.serviceWorker.controller")
+    if browser.browser_type.name == "chromium":
+        client = context.new_cdp_session(page)
+        manifest = client.send("Page.getAppManifest")
+        assert not manifest["errors"], manifest["errors"]
+        assert manifest["url"] == origin + "/static/player.webmanifest"
+    # Check the full raster against the Android maskable safe circle.
+    assert page.evaluate("""async () => {
+      const png = new Image();
+      png.src = '/static/player-maskable.png';
+      await png.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = png.width;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(png, 0, 0);
+      const {data} = ctx.getImageData(0, 0, png.width, png.height);
+      let gold = 0;
+      for (let i=0; i<data.length; i+=4) {
+        if (data[i+3] !== 255) return false;
+        if (data[i] === 255 && data[i+1] === 209 && data[i+2] === 102) gold++;
+        if (data[i] === 20 && data[i+1] === 43 && data[i+2] === 89) continue;
+        const x = (i/4 % png.width) + .5 - png.width/2;
+        const y = Math.floor(i/4 / png.width) + .5 - png.width/2;
+        if (Math.hypot(x,y) > png.width * .4) return false;
+      }
+      return gold > 20000;
+    }""")
+    select(page, "collection", "Big Band Favorites")
+    page.get_by_role("button", name="Next", exact=True).tap()
+    expect(page.locator("#title")).to_have_text("In the Mood")
+    page.wait_for_function("audio.readyState > 0")
+    seek(page, 84)
+    for width, height, shot in [
+        (320, 568, None),
+        (360, 640, "compact"),
+        (380, 670, None),
+        (412, 915, "mobile"),
+        (448, 998, None),
+        (600, 960, None),
+        (768, 1024, "tablet"),
+        (1366, 900, "desktop-main"),
+        (1920, 1080, None),
+        (640, 360, None),
+        (915, 412, "landscape"),
+        (412, 780, None),
+    ]:
+        page.set_viewport_size({"width": width, "height": height})
+        check_layout()
+        if shot:
+            capture(shot)
+    page.get_by_role("button", name="Play", exact=True).tap()
+    expect(page.locator("#status")).to_have_text("Playing")
+    expect(page.locator("#toggle")).to_have_accessible_name("Pause")
+    capture("mobile-playback")
+    page.get_by_role("button", name="Pause", exact=True).tap()
+    page.locator("#seek").press("ArrowRight")
+    assert float(page.locator("#seek").input_value()) > 84
+    page.get_by_role("button", name="Account").tap()
+    expect(page.locator("#administrator")).to_be_visible()
+    expect(page.locator("#admin")).to_be_visible()
+    check_layout()
+    capture("account")
+    page.keyboard.press("Escape")
+    expect(page.locator("#account")).to_be_focused()
+    artist = page.get_by_role("button", name="Artist", exact=True)
+    artist.press("Enter")
+    expect(page.locator(".alphabet button")).to_have_count(27)
+    expect(page.get_by_role("button", name="Z", exact=True)).to_be_disabled()
+    check_layout()
+    capture("artist-index")
+    page.get_by_role("button", name="G", exact=True).press("Enter")
+    expect(page.locator("#results button")).to_be_focused()
+    page.locator("#back").press("Enter")
+    expect(page.get_by_role("button", name="G", exact=True)).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(artist).to_be_focused()
+    page.click("[data-source=search]")
+    expect(page.locator("#query")).to_be_focused()
+    page.fill("#query", "night")
+    expect(page.locator("#results small")).to_have_count(2)
+    check_layout()
+    capture("long-search")
+    page.set_viewport_size({"width": 320, "height": 480})
+    page.fill("#query", "a")
+    expect(page.locator("#results small").first).to_be_visible()
+    assert page.locator("#results").evaluate("e => e.scrollHeight > e.clientHeight")
+    page.locator("#results button").last.focus()
+    expect(page.get_by_text("Cancel")).to_be_in_viewport()
+    check_layout()
+    page.keyboard.press("Escape")
+    select(page, "collection", "Late Night Jazz")
+    expect(page.locator("#title")).to_contain_text("Promenade")
+    check_layout()
+    page.set_viewport_size({"width": 412, "height": 915})
+    capture("long-names")
+    page.set_viewport_size({"width": 844, "height": 390})
+    page.click("[data-source=artist]")
+    expect(page.locator(".alphabet button")).to_have_count(27)
+    check_layout()
+    page.keyboard.press("Escape")
+    assert not errors, errors
+    context.close()
+    print(
+        "Manifest, maskable safe area, responsive layout, touch, focus and navigation passed",
+        flush=True,
+    )
+
+
+def installed_player(chromium, origin, screenshots):
+    """Use Chromium's actual installer with its own temporary desktop and profile."""
+    # The app opens a separate window. Trust this one run's ephemeral TLS key
+    # in that browser process, including before Playwright attaches to it.
+    certificate = ssl.get_server_certificate(("127.0.0.1", urlsplit(origin).port))
+    public_key = load_pem_x509_certificate(certificate.encode()).public_key()
+    spki = public_key.public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+    pin = base64.b64encode(hashlib.sha256(spki).digest()).decode()
+    with TemporaryDirectory(prefix="wst-pwa-") as home:
+        environment = dict(
+            os.environ,
+            HOME=home,
+            XDG_DATA_HOME=home + "/data",
+            XDG_CONFIG_HOME=home + "/config",
+            XDG_CACHE_HOME=home + "/cache",
+            XDG_RUNTIME_DIR=home,
+            DBUS_SESSION_BUS_ADDRESS="disabled:",
+        )
+        with chromium.launch_persistent_context(
+            home + "/profile",
+            channel="chromium",
+            headless=True,
+            no_viewport=True,
+            args=["--ignore-certificate-errors-spki-list=" + pin],
+            env=environment,
+        ) as profile:
+            page = profile.pages[0]
+            page.goto(origin)
+            page.click("text=Alex")
+            select(page, "collection", "Big Band Favorites")
+            page.click("#next")
+            expect(page.locator("#title")).to_have_text("In the Mood")
+            page.wait_for_function("audio.readyState > 0")
+            seek(page, 84)
+            client = profile.new_cdp_session(page)
+            assert not client.send("Page.getInstallabilityErrors")[
+                "installabilityErrors"
+            ]
+            app_id = {"manifestId": origin + "/player"}
+            client.send("PWA.install", app_id)
+            try:
+                # Desktop CDP can default to opening the installed app in a tab.
+                client.send(
+                    "PWA.changeAppUserSettings", {**app_id, "displayMode": "standalone"}
+                )
+                with profile.expect_page(timeout=10000) as launched:
+                    client.send("PWA.launch", app_id)
+                window = launched.value
+                expect(window.locator("#listener")).to_have_text("Alex")
+                window.wait_for_function(
+                    "matchMedia('(display-mode: standalone)').matches"
+                )
+                window.wait_for_function(
+                    "audio.paused && Math.abs(audio.currentTime - 84) < 1"
+                )
+                window.click("#toggle")
+                window.wait_for_function("!audio.paused && audio.currentTime > 85")
+                if screenshots:
+                    window.screenshot(
+                        path=screenshots / "installed.png", full_page=True
+                    )
+                window.click("#toggle")
+                window.click("#account")
+                window.click("text=Sign out")
+                window.click("text=Sam")
+                expect(window.locator("#title")).to_have_text("Choose music")
+                expect(window.locator("#listener")).to_have_text("Sam")
+            finally:
+                client.send("PWA.uninstall", app_id)
+    print(
+        "Chromium install, standalone launch, resume, playback, sign-out and uninstall passed",
+        flush=True,
+    )
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--screenshots", type=Path)
     parser.add_argument("--browser", choices=["firefox", "chromium"])
+    parser.add_argument("--presentation-only", action="store_true")
+    parser.add_argument(
+        "--install",
+        action="store_true",
+        help="Also install in an isolated Chromium profile",
+    )
     args = parser.parse_args()
     with sync_playwright() as pw:
         for name in ["firefox", "chromium"]:
@@ -360,13 +597,14 @@ def main():
                     )
                     print(name, browser.version, flush=True)
                     try:
-                        exercise(
-                            browser,
-                            origin,
-                            args.screenshots / name if args.screenshots else None,
-                        )
+                        output = args.screenshots / name if args.screenshots else None
+                        presentation(browser, origin, output)
+                        if not args.presentation_only:
+                            exercise(browser, origin, output)
                     finally:
                         browser.close()
+                    if args.install and name == "chromium":
+                        installed_player(pw.chromium, origin, output)
                 finally:
                     server.send_signal(signal.SIGINT)
                     server.wait(timeout=15)
