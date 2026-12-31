@@ -2,54 +2,97 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#142B59">
   <title>WST Music Player</title>
+  <link rel="manifest" href="/static/player.webmanifest">
+  <link rel="icon" href="/static/player-192.png">
   <link rel="stylesheet" href="/static/player.css">
   <script type="module" src="/static/player.js"></script>
 </head>
 <body>
+  <svg width="0" height="0" aria-hidden="true" class="symbols">
+    <defs>
+      <g id="user-icon">
+        <circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="9.5" r="3"/>
+        <path d="M5.7 19a7.2 7.2 0 0 1 12.6 0"/>
+      </g>
+      <path id="thumb" d="M7 10l4-8c2.1 0 3.5 1.5 3.1 4L13.5 9h5.7a2.5 2.5 0 0 1 2.4 3.1l-1.9 7.7a2.8 2.8 0 0 1-2.7 2.1h-6L7 20H4a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2h3v10"/>
+    </defs>
+  </svg>
   <section id="login" hidden>
     <p id="reason">Your session ended or your account changed.</p>
     <a href="/">Return to sign in</a>
   </section>
   <main id="app" hidden>
     <header>
-      <h1>WST <span>Music Player</span></h1>
-      <button id="account" aria-label="Account and preferences" aria-haspopup="dialog"><span id="listener"></span> ▾</button>
+      <h1>WST Music Player</h1>
+      <button id="account" aria-label="Account" aria-haspopup="dialog" aria-controls="settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#user-icon"/></svg>
+      </button>
     </header>
-    <nav aria-label="Choose music">
-      <button data-source="collection">Collection</button>
-      <button data-source="playlist">Playlist</button>
-      <button data-source="artist">Artist</button>
-      <button data-source="search">Search</button>
-    </nav>
-    <fieldset>
-      <legend>Playback order</legend>
-      <label><input type="radio" name="order" id="sequential"> Sequential</label>
-      <label><input type="radio" name="order" id="shuffle"> Shuffle</label>
-      <label title="Least Recently Heard"><input type="radio" name="order" id="lrh"> LRH</label>
-    </fieldset>
+    <section class="library" aria-label="Music and preferences">
+      <nav aria-label="Choose music">
+        <button data-source="collection">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 3v18M8 6v15M12 4v17M16 4l5 16"/></svg>Collection
+        </button>
+        <button data-source="playlist">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h13M2 12h10M2 19h8M20 16.5V5"/><circle cx="17" cy="16.5" r="3"/></svg>Playlist
+        </button>
+        <button data-source="artist">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="2" width="7" height="12" rx="3.5"/><path d="M4.5 10.5a7.5 7.5 0 0 0 15 0M12 18v4M9 22h6"/></svg>Artist
+        </button>
+        <button data-source="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="8"/><path d="m16.5 16.5 5 5"/></svg>Search
+        </button>
+      </nav>
+      <div class="preferences">
+        <fieldset>
+          <legend class="sr">Playback order</legend>
+          <label><input type="radio" name="order" id="sequential"> Sequential</label>
+          <label><input type="radio" name="order" id="shuffle"> Shuffle</label>
+          <label title="Least Recently Heard"><input type="radio" name="order" id="lrh"> LRH<span class="sr"> (Least Recently Heard)</span></label>
+        </fieldset>
+        <label class="skip"><input type="checkbox" id="skip" aria-describedby="skip-help"> Skip disliked songs</label>
+        <span class="sr" id="skip-help">Applies to new queues, including Repeat All.</span>
+      </div>
+    </section>
     <section class="deck" aria-label="Now playing">
-      <div class="line"><strong id="source">No source selected</strong><span id="count"></span></div>
-      <div class="song" aria-live="polite">
+      <div class="line source"><span id="source">No source selected</span><span id="count"></span></div>
+      <div class="song" aria-live="polite" aria-atomic="true">
         <h2 id="title">Choose music</h2>
         <p id="artist">Select a source above to begin</p>
       </div>
-      <div class="line times">
-        <span id="elapsed">0:00</span>
-        <input type="range" min="0" max="1" step="0.1" value="0" id="seek" aria-label="Playback position" disabled>
-        <span id="duration">0:00</span>
-      </div>
+      <input type="range" min="0" max="1" step="0.1" value="0" id="seek" aria-label="Playback position" disabled>
+      <div class="line times"><span id="elapsed">0:00</span><span id="duration">0:00</span></div>
       <div class="controls">
-        <button id="previous" disabled>Previous</button>
-        <button id="toggle" disabled>Play</button>
-        <button id="next" disabled>Next</button>
+        <button id="previous" aria-label="Previous" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14M19 5 9 12l10 7Z"/></svg>
+        </button>
+        <button id="toggle" aria-label="Play" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9.5"/>
+            <path class="play" d="M10 8.5v7l6-3.5Z"/>
+            <path class="pause" d="M10 9.5v5M14 9.5v5"/>
+            <path class="retry" d="M16 11a4 4 0 1 0-.5 3.5M16 8v3h-3"/>
+          </svg>
+        </button>
+        <button id="next" aria-label="Next" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5v14M5 5l10 7-10 7Z"/></svg>
+        </button>
       </div>
-      <div class="controls secondary">
-        <button id="disliked" aria-label="Dislike" aria-pressed="false" disabled>👎</button>
-        <button id="repeat">Repeat Off</button>
-        <button id="liked" aria-label="Like" aria-pressed="false" disabled>👍</button>
+      <div class="ratings">
+        <button id="disliked" aria-label="Dislike" aria-pressed="false" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#thumb" transform="rotate(180 12 12)"/></svg>
+        </button>
+        <button id="liked" aria-label="Like" aria-pressed="false" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#thumb"/></svg>
+        </button>
       </div>
+      <button id="repeat">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a7 7 0 0 1 7-7h10m-3-3 3 3-3 3m4 4a7 7 0 0 1-7 7H4m3 3-3-3 3-3"/></svg>
+        <span id="repeat-mode">Repeat Off</span>
+      </button>
       <p id="status" role="status"></p>
     </section>
     <div role="alert"><p id="storage"></p><p id="network"></p><p id="notice"></p></div>
@@ -64,13 +107,22 @@
     <p role="status" id="browse-message"></p>
     <div id="results"></div>
   </dialog>
-  <dialog id="settings" aria-labelledby="settings-title">
-    <div class="line"><h2 id="settings-title">Account</h2><form method="dialog"><button>Close</button></form></div>
-    <label><input id="skip" type="checkbox"> Skip disliked songs</label>
-    <p>Applies to new queues, including Repeat All.</p>
-    <a href="/admin" id="admin" hidden>Administration</a>
-    <form method="post" action="/auth/switch"><button>Switch account</button></form>
-    <form method="post" action="/auth/logout"><button>Sign out</button></form>
+  <dialog id="settings" aria-label="Account">
+    <div class="identity">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#user-icon"/></svg>
+      <div><strong id="listener"></strong><p id="administrator" hidden>Administrator</p></div>
+      <form method="dialog"><button aria-label="Close account menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button></form>
+    </div>
+    <a href="/admin" id="admin" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 1-2h4l1 2 2 1 2-.2 2 3.5-1.5 2v3.4l1.5 2-2 3.5-2-.2-2 1-1 2h-4l-1-2-2-1-2 .2-2-3.5 1.5-2v-3.4L3 8.3l2-3.5L7 5Z"/><circle cx="12" cy="12" r="3.5"/></svg>
+      Administration
+    </a>
+    <form method="post" action="/auth/logout"><button>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4v16h6m0-8h11m-4-4 4 4-4 4"/></svg>
+      Sign out
+    </button></form>
   </dialog>
 </body>
 </html>

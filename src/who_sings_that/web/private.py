@@ -27,7 +27,15 @@ PLAYER_ASSETS = {
     "/static/player-audio.js",
     "/static/player-browser.js",
 }
+# Installers can fetch this non-personal metadata without a session cookie.
+INSTALL_ASSETS = {
+    "/static/player.webmanifest",
+    "/static/player-192.png",
+    "/static/player-512.png",
+    "/static/player-maskable.png",
+}
 PUBLIC = {
+    *INSTALL_ASSETS,
     "/",
     "/denied",
     "/auth/start",
@@ -67,6 +75,13 @@ def private_app(state, config, clock=time.time):
 
     @app.get("/static/{asset}")
     async def asset(asset: str):
+        if f"/static/{asset}" in INSTALL_ASSETS:
+            return FileResponse(
+                STATIC / asset,
+                media_type="image/png"
+                if asset.endswith(".png")
+                else "application/manifest+json",
+            )
         if (
             f"/static/{asset}" in PLAYER_ASSETS
             or asset.startswith("admin")
@@ -92,7 +107,7 @@ def private_app(state, config, clock=time.time):
             return JSONResponse({}, 403)
         request.scope["scheme"] = "https"
         row = None
-        if path not in {"/auth/callback", "/denied"}:
+        if path not in INSTALL_ASSETS and path not in {"/auth/callback", "/denied"}:
             row = await run_in_threadpool(
                 listeners.current,
                 state.database_engine,

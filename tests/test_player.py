@@ -679,3 +679,36 @@ def test_player_modules_and_listener_precondition(provider, admin, val):
     assert val.patch(path, headers=stale, json={"repeat": "one"}).status_code == 401
     assert val.get(ME, headers=stale).status_code == 401
     assert val.get(ME).json()["preferences"]["repeat"] == "off"
+
+
+def test_standalone_launch_and_install_assets(provider, val):
+    anon = provider.client()
+    manifest = "/static/player.webmanifest"
+    for client, path in ((anon, "/"), (val, "/player")):
+        assert f'rel="manifest" href="{manifest}"' in client.get(path).text
+    response = anon.get(manifest)
+    assert response.headers["content-type"] == "application/manifest+json"
+    assert "no-store" in response.headers["cache-control"]
+    data = response.json()
+    assert data["display"] == "standalone"
+    assert data["scope"] == data["start_url"] == "/"
+    assert data["id"] == "/player"
+    assert data["name"] == "WST Music Player"
+    assert data["theme_color"] == data["background_color"] == "#142B59"
+    assert val.get("/").headers["location"] == "/player"
+    assert anon.get("/player").status_code == 401
+    assert anon.get("/static/player-64.png").status_code == 401
+    assert provider.game.get(manifest).status_code == 404
+    assert {(i["sizes"], i["purpose"]) for i in data["icons"]} == {
+        ("192x192", "any"),
+        ("512x512", "any"),
+        ("512x512", "maskable"),
+    }
+    for icon in data["icons"]:
+        image = anon.get(icon["src"])
+        assert image.headers["content-type"] == icon["type"] == "image/png"
+        assert image.content.startswith(b"\x89PNG\r\n\x1a\n")
+        width = int.from_bytes(image.content[16:20])
+        height = int.from_bytes(image.content[20:24])
+        assert icon["sizes"] == f"{width}x{height}"
+        assert provider.game.get(icon["src"]).status_code == 404

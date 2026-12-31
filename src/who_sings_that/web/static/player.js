@@ -5,7 +5,18 @@ import { setupBrowser } from "./player-browser.js";
 const $ = id => document.getElementById(id);
 const time = n => Math.floor(n / 60) + ":" + String(Math.floor(n % 60)).padStart(2, "0");
 const notice = text => $("notice").textContent = text;
-const status = text => $("status").textContent = text;
+function status(text) {
+  $("status").textContent = text;
+  $("status").classList.toggle("sr", ["Ready", "Playing", "Paused"].includes(text));
+}
+function showPosition() {
+  const seek = $("seek");
+  const position = seek.valueAsNumber;
+  seek.style.setProperty("--progress", 100 * position / (Number(seek.max) || 1) + "%");
+  seek.setAttribute("aria-valuetext", time(position) + " of " + time(Number(seek.max)));
+  $("elapsed").textContent = time(position);
+}
+const toggle = label => $("toggle").setAttribute("aria-label", label);
 let listener, locked = false, player;
 const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("wst.player.account") : null;
 
@@ -51,7 +62,8 @@ async function initialize() {
 
   function renderSettings() {
     for (const mode of modes) $(mode).checked = state.mode === mode;
-    $("repeat").textContent = "Repeat " + ({ off: "Off", all: "All", one: "One" })[prefs.repeat];
+    $("repeat").classList.toggle("active", prefs.repeat !== "off");
+    $("repeat-mode").textContent = "Repeat " + ({ off: "Off", all: "All", one: "One" })[prefs.repeat];
     $("skip").checked = prefs.skip_disliked;
   }
   function renderRating() {
@@ -65,10 +77,10 @@ async function initialize() {
     if (!dragging) {
       $("seek").max = duration;
       $("seek").value = position;
-      $("elapsed").textContent = time(position);
+      showPosition();
     }
     $("duration").textContent = time(duration);
-    $("toggle").textContent = wanted || rebuilding ? "Pause" : failed ? "Retry" : "Play";
+    toggle(wanted || rebuilding ? "Pause" : failed ? "Retry" : "Play");
     $("previous").disabled = state.index === 0 && position === 0;
     $("next").disabled = state.index === state.rows.length - 1 && prefs.repeat !== "all";
     if (message) status(message);
@@ -190,7 +202,7 @@ async function initialize() {
     if (player.wanted) player.pause();
     rebuilding = true;
     const token = ++transition;
-    $("toggle").textContent = "Pause";
+    toggle("Pause");
     status("Refreshing source…");
     let message;
     try {
@@ -201,7 +213,7 @@ async function initialize() {
     }
     if (transition !== token) return;
     rebuilding = false;
-    $("toggle").textContent = "Play";
+    toggle("Play");
     status(message);
   }
   function end() {
@@ -283,11 +295,19 @@ async function initialize() {
     else if (player.wanted) player.pause();
     else player.play();
   };
-  $("seek").oninput = () => { dragging = true; $("elapsed").textContent = time(Number($("seek").value)); };
+  $("seek").oninput = () => { dragging = true; showPosition(); };
   $("seek").onchange = () => { dragging = false; player.seek(Number($("seek").value)); };
   $("account").onclick = () => $("settings").showModal();
   $("listener").textContent = listener.name;
-  $("admin").hidden = !listener.administrator;
+  $("admin").hidden = $("administrator").hidden = !listener.administrator;
+  for (const dialog of document.querySelectorAll("dialog")) {
+    dialog.addEventListener("click", e => {
+      if (e.target !== dialog) return;
+      const box = dialog.getBoundingClientRect();
+      if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom)
+        dialog.close();
+    });
+  }
   setupBrowser(api, select);
   renderSettings();
   $("app").hidden = false;

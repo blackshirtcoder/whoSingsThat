@@ -17,13 +17,13 @@ https://:443 {
 	header {
 		-Server
 		Cache-Control "no-store"
-		Content-Security-Policy "default-src 'none'; script-src 'self'; connect-src 'self'; media-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+		Content-Security-Policy "default-src 'none'; manifest-src 'self'; script-src 'self'; connect-src 'self'; media-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
 		X-Content-Type-Options nosniff
 	}
 	@private {
 		host wxclock-ts.tail0ef8e2.ts.net
 		method GET HEAD POST PUT PATCH
-		path / /player /static/player.css /static/player.js /static/player-queue.js /static/player-audio.js /static/player-browser.js /denied /favicon.ico /admin /admin/preview /auth/start /auth/callback /auth/logout /auth/switch /static/admin* /static/presentation-order.js /api/admin/* /api/player/*
+		path / /player /static/player.webmanifest /static/player-192.png /static/player-512.png /static/player-maskable.png /static/player.css /static/player.js /static/player-queue.js /static/player-audio.js /static/player-browser.js /denied /favicon.ico /admin /admin/preview /auth/start /auth/callback /auth/logout /auth/switch /static/admin* /static/presentation-order.js /api/admin/* /api/player/*
 	}
 	handle @private {
 		reverse_proxy unix//run/wst-private.sock

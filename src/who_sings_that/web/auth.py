@@ -24,13 +24,16 @@ def page(body):
     return HTMLResponse(
         """<!doctype html><html lang=en><meta charset=utf-8>
     <meta name=viewport content="width=device-width,initial-scale=1">
+    <meta name="theme-color" content="#142B59">
+    <link rel="manifest" href="/static/player.webmanifest">
+    <link rel="icon" href="/static/player-192.png">
     <title>WST Music Player</title><style>
     body{background:#142b59;color:#f5f5fa;font:1.1rem/1.5 system-ui;margin:10vh auto;
-    max-width:30rem;padding:1.2rem;overflow-wrap:anywhere}h1{line-height:1.2}
+    max-width:30rem;padding:1.2rem;text-align:center;overflow-wrap:anywhere}h1{line-height:1.2}
     small{color:#bdd2f5}button{font:inherit;font-weight:600;color:#172341;
     background:#ffd166;padding:.8rem;border:0;border-radius:.65rem;width:100%;
     cursor:pointer;margin:.4rem 0}a{color:white}form{margin:0}
-    </style><small>WHO SINGS THAT?</small>"""
+    </style><img src="/static/player-192.png" width="116" height="116" alt="">"""
         + body
         + "</html>"
     )

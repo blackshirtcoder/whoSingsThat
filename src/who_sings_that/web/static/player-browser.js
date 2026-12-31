@@ -53,9 +53,14 @@ export function setupBrowser(api, select) {
       const button = choice(letter, () => {
         title.textContent = "Artist · " + letter;
         back.hidden = false;
-        back.onclick = () => { cancel(); alphabet(groups); };
+        back.onclick = () => {
+          cancel();
+          alphabet(groups);
+          [...results.querySelectorAll("button")].find(b => b.textContent === letter)?.focus();
+        };
         show("");
         artists(names);
+        results.querySelector("button")?.focus();
       });
       button.disabled = !names.length;
       grid.append(button);
@@ -93,7 +98,7 @@ export function setupBrowser(api, select) {
     cancel();
     const token = generation;
     const kind = button.dataset.source;
-    title.textContent = button.textContent;
+    title.textContent = button.textContent.trim();
     input.hidden = kind !== "search";
     back.hidden = true;
     input.value = "";
