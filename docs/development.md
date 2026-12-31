@@ -80,7 +80,15 @@ intended database name also prevents publication. Choose a fresh path in
 either case.
 
 Exit status 0 reports a verified database at revision
-`0004_deck_release_year` and includes the destination. See
+`0005_player` and includes the destination. The [private foundation](wst-mp04.md)
+starts with no listeners and a 30-second threshold. Never point this
+checkout at a retained database. Local TCP startup serves gameplay only.
+Do not follow the admin redirect during isolated development. Use the
+disposable Firefox runners and `.venv/bin/python -m pytest tests/test_player.py`
+for administration and private ingress. The legacy interaction suites use
+a test-only loopback administrator fixture outside the wheel. The separate
+private suite checks authentication against signed mock Google responses,
+shares the gameplay event loop and uses a disposable Unix socket. See
 [DBX-14](wst-dbx14.md) for the nullable historical year, compatibility
 with older archives and the isolated gameplay and administration review. See
 [DBX-06](wst-dbx06.md) for the optional post-commit lookup phase and

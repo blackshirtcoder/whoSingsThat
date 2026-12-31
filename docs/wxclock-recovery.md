@@ -475,3 +475,17 @@ database. Replacing it with the stopped copy in
 `/var/backups/wst/pre-rel01` would lose subsequent changes and requires
 separate approval. The DBX-16 provider rollback above applies only to
 the earlier transition from DBX-15.
+
+## MP-04 preparation for schema 0005
+
+Development only. Follow the [transition and owner recovery procedure](wst-mp04.md)
+at an authorized rollout. Preserve the existing 0004 release and its stopped
+backup. Verify the new schema digest, listener approvals, settings and
+personal counts after a test restore. The new capture clears sessions
+only in the snapshot. Run operator `revoke-all` on any alternative recovery
+copy before starting services. Review restored grants for stale approvals.
+Treat email addresses and listening information as private plaintext.
+Keep /etc/wst-private/google.json and all TLS key material outside both
+backup classes. Reprovision them separately. The 1.1 deployment allowlist
+includes the private socket, WST and ingress drop-ins and Caddyfile.
+Register the release checksums only at release time.

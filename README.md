@@ -33,7 +33,12 @@ the Songmaster can reveal immediately.
 The [DBX-14 update](docs/wst-dbx14.md) adds the playlist name
 beside the song counter, a year or `(----)` on reveal and three sortable
 metadata columns in View Resolved Songs. Use a scratch database for review.
-Startup upgrades earlier supported schemas to `0004_deck_release_year`.
+This development checkout upgrades earlier supported schemas to
+`0005_player`. The [MP-04 foundation](docs/wst-mp04.md) moves administration
+to a private HTTPS backend. Local TCP startup serves gameplay. Use only
+disposable fixtures and the [development suites](docs/development.md)
+for local administration checks. The old /admin bookmark redirects to
+wxclock, which still runs the separate prototype and v1.0.0 game.
 
 From the checkout root, install the locked dependencies with Python 3.14 or
 newer and uv. Create a writable parent directory for the SQLite database and
@@ -73,7 +78,9 @@ checkout. Keep those databases and backups for use with their matching
 release. See the
 [initializer and recovery guide](docs/development.md#database-initialization).
 
-1. Open `http://127.0.0.1:8000/admin`. In **Catalog Songs**, choose
+The following workflow describes the released v1.0.0 installation.
+
+1. Open its administration page. In **Catalog Songs**, choose
    **Reconcile Catalog** to scan the configured music root and add healthy songs.
    In this checkout, the same operation then [fills missing recording
    metadata](docs/wst-dbx16.md) across all four collections with the local provider and online fallback.

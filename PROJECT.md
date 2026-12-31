@@ -7,11 +7,25 @@ The [release and deployment record](docs/wst-rel01.md) covers the tagged
 source, automated acceptance, live data preservation and verified restores
 of both retained deployments from wxclock and the NAS.
 
-## Personal music player planning
+## Personal music player
+
+**[MP-04 foundation](docs/wst-mp04.md) implemented on Steve, awaiting
+owner and architect review.** Development head is schema 0005. WST now
+shares its controller and database with a private Unix-socket HTTPS backend
+for authenticated administration, listener management and personal player
+APIs. The TCP game listener redirects the old admin bookmark. No release,
+deployment or live identity changes. MP-05 playback has not started.
+
+Checkpoints `5b3f1da` (migration and snapshots) and `61c45c9` (application,
+private ingress and deployment compatibility). Steve passed 1,485 Python
+tests, 152 JavaScript tests, all 14 Firefox runners after fixes and offline
+installation with disposable TLS. See the [verification record](docs/wst-mp04.md#development-evidence-on-steve)
+for test boundaries, the known Playwright teardown warning and remaining
+field checks.
 
 **WST-MP-DESIGN accepted and closed December 31, 2026.** The owner and
 architect resolved all four questions in the [v1.1.0 product specification](docs/music-player.md).
-MP-04 has not started. Retain the isolated experimental player on wxclock
+Retain the isolated experimental player on wxclock
 until the authorized production transition. No prototype data migration is
 required. Production administration still uses the v1.0.0 access model.
 
