@@ -85,7 +85,8 @@ the original HTTP listener or a direct backend connection. A page redirect
 does not authorize API traffic. Preserve gameplay access to its playlist
 summaries, playback defaults, WebSocket and capability-based media.
 
-MP-04 must document the operational steps for these cases before rollout.
+The [MP-04 runbook](wst-mp04.md#later-installation-and-recovery) covers
+these cases for rollout.
 
 1. **Provisioning.** Explicitly grant Charlie's approved listener identity
    the initial administrator privilege. Verify that Charlie can administer
@@ -224,8 +225,8 @@ reaches **30 seconds** by default. Store the developer-configurable
 threshold in SQLite. Provide no user control and never apply changes
 retroactively. Exclude paused time, buffering and jumps caused by seeking.
 A recording shorter than the threshold qualifies only on natural completion
-after substantial genuine playback. Seeking directly to the end does not
-qualify.
+after at least 90% of its duration in actual playback. Seeking directly to
+the end does not qualify.
 
 | Action | Effect on play credit |
 | --- | --- |
@@ -237,6 +238,12 @@ recording and update its last-heard timestamp. Preserve enough occurrence
 state to avoid duplicate credit across network retries, duplicate requests,
 reopening and queue restoration. Gameplay, administrative previews and
 media requests alone never contribute. Avoid permanent per-play histories.
+
+**MP-05 restoration requirement.** The 30-day retry window limits how long
+a submission can be retried. Credit already given for an occurrence never
+expires. Restoring older saved playback must never count that occurrence
+again, even after the server has discarded its receipt. Never assign a
+fresh occurrence ID or qualification time to retry an expired submission.
 
 ### Durability
 

@@ -1,9 +1,15 @@
 # MP-04 production player foundation
 
-Development implementation for owner and architect review. The
-[product specification](music-player.md) governs behavior. Keep the live
-v1.0.0 installation and the separate [prototype](wst-mp03.md) unchanged.
-This is a transition plan for a later authorized deployment.
+**Formally accepted and closed by the owner and architect December 31, 2026.**
+Acceptance covers the foundation verified on Steve. Wxclock remains on
+v1.0.0, schema 0004, with the separate [prototype](wst-mp03.md) unchanged.
+Deployment requires later authorization.
+
+The owner and architect approved the 30-day idle and 90-day absolute
+session limits, exclusion of active sessions from backups, the 30-day
+counted-play retry window and natural completion after at least 90% actual
+playback for recordings shorter than the threshold. The
+[product specification](music-player.md) governs behavior.
 
 ## Process and ingress
 
@@ -210,8 +216,7 @@ retries and browser restoration. Preserve accumulated playback and credit
 through pauses, seeks, Previous restarts and reloads. Reset for a new queue,
 navigation away and back, or a Repeat One pass. Measure only actual playback.
 Normally submit at threshold. For shorter tracks require natural completion
-and at least 90% of duration accumulated. This is the implementation's
-interpretation of substantial playback. The server checks reported values
+and at least 90% of duration accumulated. The server checks reported values
 against the current threshold on first credit. It cannot verify audibility.
 Keep device clocks synchronized. Keys contain Unix milliseconds and a
 lowercase v4 UUID. Reject over one minute ahead or over 30 days old.
@@ -219,6 +224,12 @@ Purge expired keys on new submissions. Never regenerate expired retries.
 A SQLite immediate transaction serializes receipt checks, increments and
 the maximum last-heard timestamp. No full event log or queue resides on
 the server.
+
+**MP-05 regression to cover.** Restore a saved occurrence more than 30 days
+after qualification, once the server has pruned its receipt. Test both a
+confirmed credit and a credit whose response was lost. Preserve the original
+occurrence and its credit state. Resuming it must leave both play count and
+last-heard unchanged. A genuinely new qualifying occurrence still counts.
 
 ## Development evidence on Steve
 
@@ -281,7 +292,7 @@ occurred. During authorized integration verify socket ownership and
 activation with the real units, certificate renewal, LAN and tailnet access,
 Google return and account switch, session persistence across service restart,
 Charlie and Val privileges, revocation and an independently rehearsed owner
-recovery. Evaluate browser layout and preview behavior with the owner.
-The later player and installed Firefox playback checks remain on the
-[roadmap](music-player.md#implementation-roadmap). Repository verification
-does not confer owner or architect acceptance.
+recovery. Rehearse migration, backup restoration and rollback with the
+production deployment configuration before cutover. Evaluate browser layout
+and previews with the owner. Physical device checks, including installed
+Firefox playback, remain on the [roadmap](music-player.md#implementation-roadmap).
