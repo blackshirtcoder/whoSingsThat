@@ -13,8 +13,8 @@ from who_sings_that.catalog.reconciliation import MetadataProgress, reconcile_ca
 from who_sings_that.database import create_sqlite_engine, list_tracks
 from who_sings_that.database.migration import (
     BASELINE_REVISION,
-    DECK_YEAR_REVISION,
     METADATA_REVISION,
+    PLAYER_REVISION,
     migration_config,
     open_database,
 )
@@ -43,7 +43,7 @@ def test_existing_catalog_upgrade_and_backup(tmp_path):
     assert (track.track_id, track.artist, track.title) == (1, "A", "B")
     assert track.release_year is track.sung_language is track.artist_country is None
     assert track.is_catalog_eligible and not track.problems
-    assert wxclock_backup.inventory(path)["revision"] == DECK_YEAR_REVISION
+    assert wxclock_backup.inventory(path)["revision"] == PLAYER_REVISION
     with closing(sqlite3.connect(path, autocommit=True)) as db:
         db.execute("UPDATE alembic_version SET version_num = ?", (BASELINE_REVISION,))
     with pytest.raises(wxclock_backup.Refused, match="wrong revision"):
@@ -152,7 +152,7 @@ def test_metadata_revision_upgrades_snapshot_defaults_without_rewriting_history(
             "SELECT history_hash, neither_base_score FROM completed_games ORDER BY game_id"
         ).all() == [("0"*64, None), ("1"*64, 0)]
     engine.dispose()
-    assert wxclock_backup.inventory(path)["revision"] == DECK_YEAR_REVISION
+    assert wxclock_backup.inventory(path)["revision"] == PLAYER_REVISION
 
 
 def test_retry_after_timeout_preserves_manual_fields(migrated_library, monkeypatch):

@@ -394,7 +394,7 @@ def test_archive_without_scoring_snapshot_and_settings_survive_restart(tmp_path:
 
 def test_pre_year_archive_migrates_without_changing_identity(tmp_path: Path) -> None:
     from tools import wxclock_backup
-    from who_sings_that.database.migration import DECK_YEAR_REVISION, NEITHER_REVISION
+    from who_sings_that.database.migration import NEITHER_REVISION, PLAYER_REVISION
 
     path = tmp_path / "archive.sqlite3"
     initialize_database(path)
@@ -403,6 +403,8 @@ def test_pre_year_archive_migrates_without_changing_identity(tmp_path: Path) -> 
     assert save_completed_game_history(engine, history)
     # Recreate the RC3 schema and its original hash for this fixture.
     with engine.begin() as connection:
+        for table in ("personal_tracks", "play_receipts", "player_settings", "listener_sessions", "listeners"):
+            connection.exec_driver_sql(f"DROP TABLE {table}")
         connection.exec_driver_sql("ALTER TABLE completed_game_deck_entries DROP COLUMN release_year")
         connection.exec_driver_sql("UPDATE alembic_version SET version_num = ?", (NEITHER_REVISION,))
         connection.exec_driver_sql("UPDATE completed_games SET history_hash = ?", (
@@ -421,4 +423,42 @@ def test_pre_year_archive_migrates_without_changing_identity(tmp_path: Path) -> 
     assert save_completed_game_history(engine, dated)
     assert get_completed_game_history(engine, dated.game_session_id) == dated
     engine.dispose()
-    assert wxclock_backup.inventory(path)["revision"] == DECK_YEAR_REVISION
+    assert wxclock_backup.inventory(path)["revision"] == PLAYER_REVISION
+
+
+def test_player_upgrade_preserves_0004_snapshot(tmp_path):
+    from alembic import command
+
+    from tools import wxclock_backup
+    from who_sings_that.database.migration import (
+        DECK_YEAR_REVISION,
+        PLAYER_REVISION,
+        migration_config,
+    )
+    from who_sings_that.database.playlist_composition import (
+        create_playlist_with_composition,
+    )
+
+    path = tmp_path/"production-fixture.sqlite3"
+    engine = create_sqlite_engine(path)
+    config = migration_config()
+    with engine.begin() as db:
+        config.attributes["connection"] = db
+        command.upgrade(config, DECK_YEAR_REVISION)
+    track, = import_tracks(engine, [TrackMetadata(
+        Path("Rock/Artist - Song.mp3"), "Artist", "Song", 150, 123,
+        MetadataSource.FILENAME, MetadataStatus.COMPLETE, MediaStatus.VALID,
+    )])
+    create_playlist_with_composition(engine, "Preserved", track_ids=[track.track_id])
+    assert save_completed_game_history(engine, history_snapshot())
+    engine.dispose()
+    before = wxclock_backup.inventory(path)
+    assert before["revision"] == DECK_YEAR_REVISION
+    engine = open_database(path)
+    engine.dispose()
+    after = wxclock_backup.inventory(path)
+    assert after["revision"] == PLAYER_REVISION
+    for table,digest in before["digests"].items():
+        if table != "alembic_version":
+            assert after["digests"][table] == digest
+    assert after["counts"]["listeners"] == 0

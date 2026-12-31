@@ -64,6 +64,7 @@ def test_alembic_head_creates_versioned_catalog_schema(
     database_inspector = inspect(engine)
 
     assert set(database_inspector.get_table_names()) == {
+        "listeners", "listener_sessions", "personal_tracks", "play_receipts", "player_settings",
         "alembic_version",
         "catalog_maintenance_state",
         "catalog_problem_paths",
@@ -137,7 +138,7 @@ def test_alembic_head_creates_versioned_catalog_schema(
     )} == {"uq_tracks_relative_path"}
     with engine.connect() as connection:
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-            "0004_deck_release_year"
+            "0005_player"
         )
         create_statement = connection.scalar(
             text("SELECT sql FROM sqlite_master WHERE name = 'tracks'")

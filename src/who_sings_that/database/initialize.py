@@ -50,7 +50,11 @@ def _verify_database(path: Path, scripts: ScriptDirectory, head: str) -> None:
         if database.execute("SELECT * FROM catalog_maintenance_state").fetchall() != [(1, None)]:
             raise RuntimeError("Expected initial catalog maintenance state.")
 
+        if database.execute("SELECT * FROM player_settings").fetchall() != [(1, 30)]:
+            raise RuntimeError("Expected initial player threshold.")
+
         for table in (
+            "listeners", "listener_sessions", "personal_tracks", "play_receipts",
             "tracks", "playlists", "playlist_tracks", "playlist_inclusions",
             "catalog_problems", "catalog_problem_paths", "catalog_problem_tracks",
             "completed_games", "completed_game_playlists", "completed_game_participants",

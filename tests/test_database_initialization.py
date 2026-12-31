@@ -17,7 +17,7 @@ from who_sings_that.database import initialize, migration
 from who_sings_that.database.initialize import initialize_database
 from who_sings_that.database.migration import (
     BASELINE_REVISION,
-    DECK_YEAR_REVISION,
+    PLAYER_REVISION,
     DatabaseCompatibilityError,
 )
 from who_sings_that.web import ServerSettings, create_app
@@ -77,7 +77,7 @@ def paused_initializer(path, stage):
                 process.wait(timeout=15)
 
 
-def assert_healthy(path, revision=DECK_YEAR_REVISION):
+def assert_healthy(path, revision=PLAYER_REVISION):
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as database:
         assert database.execute("SELECT version_num FROM alembic_version").fetchall() == [
             (revision,)
@@ -128,7 +128,7 @@ def test_cli_requires_a_path_and_supports_literal_special_characters(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert str(path) in result.stdout
-    assert DECK_YEAR_REVISION in result.stdout
+    assert PLAYER_REVISION in result.stdout
     assert result.stderr == ""
     assert list(tmp_path.iterdir()) == [path]
     assert_healthy(path)
@@ -360,11 +360,11 @@ async def test_recognized_future_production_upgrade_preserves_data(tmp_path, mon
     source = Path(migration.__file__).with_name("migrations")
     directory = tmp_path / "migrations"
     shutil.copytree(source, directory, ignore=shutil.ignore_patterns("__pycache__"))
-    (directory / "versions" / "0005_example.py").write_text(
+    (directory / "versions" / "0006_example.py").write_text(
         '''from alembic import op
 
-revision = "0005_example"
-down_revision = "0004_deck_release_year"
+revision = "0006_example"
+down_revision = "0005_player"
 
 def upgrade():
     op.execute("CREATE TABLE future_feature (id INTEGER PRIMARY KEY)")
@@ -382,7 +382,7 @@ def upgrade():
         async with app.router.lifespan_context(app):
             with app.state.database_engine.connect() as connection:
                 assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar_one() == 1
-    assert_healthy(database_path, revision="0005_example")
+    assert_healthy(database_path, revision="0006_example")
     with closing(sqlite3.connect(database_path)) as database:
         assert database.execute("SELECT title_base_score FROM scoring_configuration").fetchone() == (
             "42",

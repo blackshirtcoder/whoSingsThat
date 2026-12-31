@@ -36,6 +36,7 @@ RELEASE = "1.0.0"
 REVISION = "0001_wst_production_baseline"
 SCHEMA = "12bccf8170f8c573400218490d8a446e51875544f1d5b87969bcc46d888c76e2"
 SCHEMAS = {
+    "159146ac353c09d1cdd4e8e8f0740b726bb5bf45e1d997c264f41e2d804ed166": "0005_player",
     "399e84867b1506df3706310b9723af034162d378438997f80283a690409ee943": "0004_deck_release_year",
     SCHEMA: REVISION,
     "3a274f6e9de976ff5241f8475d4c5d7b3c084231e76a690c89852d519cd44f1c": "0003_neither_score",
@@ -246,6 +247,12 @@ def online(source, dest, owner, timeout):
         require(identity(source, *owner) == original, "source changed during open")
         with closing(sqlite3.connect(dest, timeout=1)) as out:
             src.backup(out, pages=128, progress=progress, sleep=0.05)
+            # Never resurrect sessions (including subsequently revoked ones).
+            out.execute("PRAGMA trusted_schema=OFF")
+            if out.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='listener_sessions'").fetchone():
+                out.execute("PRAGMA secure_delete=ON")
+                out.execute("DELETE FROM listener_sessions")
+                out.commit()
             require(
                 out.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",),
                 "sidecar dependence",

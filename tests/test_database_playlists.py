@@ -106,6 +106,7 @@ def test_playlist_migration_schema_constraints_and_indexes(tmp_path: Path) -> No
     database_inspector = inspect(engine)
 
     assert set(database_inspector.get_table_names()) == {
+        "listeners", "listener_sessions", "personal_tracks", "play_receipts", "player_settings",
         "alembic_version",
         "catalog_maintenance_state",
         "catalog_problem_paths",
