@@ -1,6 +1,9 @@
 # MP-05 — Functional music player
 
-Implemented on Steve for owner and architect review, December 31, 2026.
+**Formally accepted and closed by the owner and architect December 31, 2026.**
+The owner evaluated the functional player and confirmed satisfactory
+playback controls, seeking, repeat modes and artist navigation.
+
 The [product specification](music-player.md) governs behavior. The operational
 release, schema 0004 and separate experiment on wxclock remain unchanged.
 Development still uses [MP-04](wst-mp04.md) schema 0005_player.
@@ -154,12 +157,25 @@ PYTHONPATH="$PWD" uv run --locked --with playwright==1.56.0 python \
   loopback Caddy and a Unix socket. The test fixture stays outside the
   wheel. No new dependencies, schema, backup membership or release version.
 
-## Handoff
+## Owner feedback for MP-06
 
-Review the source picker, ordering labels, account menu and placement of
-repeat and rating controls with the owner. Start MP-06 with that feedback
-and the narrow-screen captures, then address final presentation and
-standalone installation. The current page has no install or offline layer.
+The owner requested the following presentation changes for MP-06.
+The [screenshots](#review-on-steve) show the accepted MP-05 interface.
+
+- Give each source selection card an icon and a label.
+- Group the playback ordering controls in a card.
+- Move **Skip disliked songs** to the main screen.
+- Use conventional icons for playback controls.
+- Make the rating icons larger and show them as standalone controls.
+- Pair the repeat icon with a label showing the current mode.
+- Use a conventional account icon and simplify the menu.
+- Remove the dedicated **Switch account** control. Keep account selection
+  available when signing in after signing out.
+- Keep **Administration** visible and accessible only to administrators.
+- Preserve the existing artist index behavior, including the **#** and
+  **A–Z** categories and the artist list for each initial.
+
+## Remaining integration checks
 
 Desktop automation does not verify physical Android behavior. Repeat the
 Firefox background, lock-screen, Bluetooth, notification and network

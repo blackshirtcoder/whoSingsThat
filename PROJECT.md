@@ -9,14 +9,17 @@ of both retained deployments from wxclock and the NAS.
 
 ## Personal music player
 
-**[WST-MP-05 functional player](docs/wst-mp05.md) implemented on Steve
-December 31, 2026. Owner and architect review pending.** Checkpoints
-`40352f1` and `7437e1e` add protected browsing and playback, listener-local
-queues, ratings, play credit and a disposable review server. See the
-[review procedure and screenshots](docs/wst-mp05.md#review-on-steve).
+**[WST-MP-05 functional player](docs/wst-mp05.md) formally accepted and
+closed by the owner and architect December 31, 2026.** The owner confirmed
+satisfactory playback controls, seeking, repeat modes and artist navigation.
+The [presentation feedback for MP-06](docs/wst-mp05.md#owner-feedback-for-mp-06)
+is recorded for the next assignment. MP-06 has not started.
+
+Checkpoints `40352f1` (player), `7437e1e` (disposable evaluation server and
+browser tests) and `1818ecf` ([engineering record and screenshots](docs/wst-mp05.md#review-on-steve)).
 Steve passed 1,486 Python tests, 162 JavaScript tests, all 14 existing
 Firefox runners, player checks in desktop Firefox and Chromium, and an
-offline wheel check with private loopback HTTPS. MP-06 has not started.
+offline wheel check with private loopback HTTPS.
 
 **[WST-MP-04 foundation](docs/wst-mp04.md) formally accepted and closed
 by the owner and architect December 31, 2026.** The development build uses
