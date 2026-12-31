@@ -5,6 +5,7 @@ from sqlite3 import connect
 from unittest.mock import patch
 
 import pytest
+from admin_fixture import create_app
 from fastapi.testclient import TestClient
 from sqlalchemy import event
 
@@ -18,7 +19,7 @@ from who_sings_that.catalog import (
 )
 from who_sings_that.database import get_track_by_id, import_tracks
 from who_sings_that.database.initialize import initialize_database
-from who_sings_that.web import ServerSettings, create_app
+from who_sings_that.web import ServerSettings
 from who_sings_that.web.admin import resolve_readable_music_file
 
 WIDE_ID = 9007199254740993

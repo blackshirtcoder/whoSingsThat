@@ -7,6 +7,7 @@ from threading import Thread
 from time import monotonic, sleep
 
 import pytest
+from admin_fixture import create_app
 from fastapi.testclient import TestClient
 from test_admin_api import PLAYLISTS, error, read
 from test_catalog_metadata import write_test_mp3
@@ -22,7 +23,7 @@ from who_sings_that.database import (
     save_completed_game_history,
 )
 from who_sings_that.database.initialize import initialize_database
-from who_sings_that.web import ServerSettings, create_app
+from who_sings_that.web import ServerSettings
 from who_sings_that.web import admin as admin_routes
 
 REBUILD = "/api/admin/maintenance/rebuild"

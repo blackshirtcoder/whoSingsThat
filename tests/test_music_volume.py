@@ -4,6 +4,7 @@ import os
 from time import monotonic, sleep
 
 import pytest
+from admin_fixture import create_app
 from fastapi.testclient import TestClient
 from test_catalog_metadata import write_test_mp3
 from test_reconciliation_update import dump_database
@@ -14,7 +15,7 @@ from who_sings_that.catalog.reconciliation import reconcile_catalog
 from who_sings_that.catalog.reconciliation_discovery import DiscoveryError
 from who_sings_that.database import list_tracks
 from who_sings_that.database.initialize import initialize_database
-from who_sings_that.web import ServerSettings, create_app
+from who_sings_that.web import ServerSettings
 
 pytestmark = pytest.mark.skipif(
     not os.path.isdir("/proc/self/fdinfo"), reason="requires Linux mount IDs"

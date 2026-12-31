@@ -287,6 +287,9 @@ def inventory(path):
             db.execute("PRAGMA foreign_key_check").fetchone() is None,
             "foreign key violation",
         )
+        if SCHEMAS[digest] == "0005_player":
+            require(db.execute("SELECT id FROM player_settings").fetchall() == [(1,)],
+                    "missing player settings")
         tables = {}
         for kind, name, *_ in schema:
             if kind == "table":
@@ -315,14 +318,28 @@ def archive(files):
     return stream.getvalue()
 
 
+def deployment_files(release):
+    # The TLS service and certificate lifecycle remain separately provisioned.
+    if release.startswith("1.1."):
+        return HOST_FILES + [
+            "etc/systemd/system/wst-private.socket",
+            "etc/systemd/system/wst.service.d/50-player.conf",
+            "etc/systemd/system/mp-https.service.d/ingress.conf",
+            "etc/mp-https/Caddyfile",
+        ]
+    return HOST_FILES
+
+
 def unpack(data, release=RELEASE):
     files = {}
-    current = set(ARTIFACTS[release]) | set(HOST_FILES)
+    current = set(ARTIFACTS[release]) | set(deployment_files(release))
     # Pre-DBX deployments paired the publisher with its systemd condition.
     legacy = (current - {"usr/local/sbin/sync-music"}) | {
         "usr/local/sbin/wst-music",
         "etc/systemd/system/wst.service.d/40-local-music.conf",
     }
+    if release.startswith("1.1."):
+        legacy = current
     allowed = current | legacy
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as tar:
         for item in tar:
@@ -567,7 +584,7 @@ class Backup:
                         for n, pair in unpack(previous).items()
                         if n in ARTIFACTS[RELEASE]
                     }
-                for n in HOST_FILES:
+                for n in deployment_files(RELEASE):
                     path = Path("/") / n
                     s = path.lstat()
                     require(

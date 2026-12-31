@@ -20,6 +20,7 @@ import pytest
 import pytest_asyncio
 import uvicorn
 import websockets
+from admin_fixture import create_app
 from sqlalchemy import event
 from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import ConnectionClosed
@@ -55,7 +56,7 @@ from who_sings_that.domain import (
     ScoringChoice,
     calculate_points,
 )
-from who_sings_that.web import ServerSettings, create_app
+from who_sings_that.web import ServerSettings
 
 _UNSOLICITED: dict[int, list[dict]] = {}
 

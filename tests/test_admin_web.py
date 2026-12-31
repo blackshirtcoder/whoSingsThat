@@ -4,10 +4,11 @@ import re
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
+from admin_fixture import create_app
 from fastapi.testclient import TestClient
 
 from who_sings_that.database.initialize import initialize_database
-from who_sings_that.web import ServerSettings, create_app
+from who_sings_that.web import ServerSettings
 
 
 def test_admin_page_and_assets_work_without_game_membership(tmp_path: Path) -> None:
@@ -21,6 +22,7 @@ def test_admin_page_and_assets_work_without_game_membership(tmp_path: Path) -> N
         assert page.status_code == 200
         assert page.headers["content-type"].startswith("text/html")
         assert page.headers["cache-control"] == "no-store"
+        assert page.text.count('id="open-listeners"') == 1
         assert "<h1>Who Sings That? Administration</h1>" in page.text
         assert 'aria-current="page">Playlists</a>' in page.text
         confirmation = page.text.split('<dialog id="rebuild-confirmation-dialog"', 1)[1].split("</dialog>", 1)[0]

@@ -98,7 +98,7 @@ def expect_playlist_count(page: Page, count: int) -> None:
     expect(page.locator("#playlist-heading")).to_have_text(f"Playlists ({count:,})")
     expect(
         page.get_by_role("navigation", name="Administration").get_by_role("link")
-    ).to_have_text(["Playlists", "Catalog Songs", "Catalog Problems", "Game History"])
+    ).to_have_text(["Playlists", "Catalog Songs", "Catalog Problems", "Game History", "Account"])
 
 
 def check_listing(page: Page, url: str, database: Path) -> tuple[dict[str, str], int]:
@@ -3576,6 +3576,24 @@ def run(browser: Browser, url: str, database: Path) -> None:
     page.on("request", lambda request: catalog_requests.append(request.url)
             if "/api/admin/catalog" in request.url else None)
     ids, extra_track = check_listing(page, url, database)
+    button(page, "Music Player Listeners").click()
+    listeners = page.locator("#listeners")
+    listeners.get_by_label("Google email").fill("fixture@gmail.com")
+    listeners.get_by_label("Display name").fill("Fixture")
+    page.once("dialog", lambda prompt: prompt.accept())
+    listeners.get_by_role("button", name="Add listener").click()
+    expect(listeners.locator("li")).to_contain_text("Awaiting sign-in")
+    listeners.get_by_label("Display name for fixture").fill("Updated")
+    listeners.get_by_role("button", name="Save name").click()
+    expect(listeners.get_by_role("status")).to_have_text("Display name saved.")
+    for action, result in (("Disable","Disabled"), ("Enable","Awaiting sign-in")):
+        page.once("dialog", lambda prompt: prompt.accept())
+        listeners.get_by_role("button", name=action, exact=True).click()
+        expect(listeners.locator("li")).to_contain_text(result)
+    page.once("dialog", lambda prompt: prompt.accept())
+    listeners.get_by_role("button", name="Revoke sessions").click()
+    expect(listeners.get_by_role("status")).to_have_text("Sessions revoked.")
+    listeners.get_by_role("button", name="Close").click()
 
     # Keep a real production game open in an independent browser context.
     game = browser.new_page()

@@ -435,3 +435,16 @@ def test_music_transition_archive_layouts(job, nas, monkeypatch):
     ):
         with pytest.raises(b.Refused):
             b.unpack(b.archive(files))
+
+
+def test_player_deployment_membership(monkeypatch):
+    release = "1.1.0"
+    monkeypatch.setitem(b.ARTIFACTS, release, {"bundle": b.sha(b"offline")})
+    files = dict.fromkeys(b.deployment_files(release), (0o600, b"fixture"))
+    files["bundle"] = (0o600, b"offline")
+    assert "etc/systemd/system/wst-private.socket" in files
+    assert b.unpack(b.archive(files), release) == files
+    for private in ("etc/wst-private/google.json", "run/mp-https-tls/key.pem",
+                    "var/lib/mp-auth/listeners.sqlite3"):
+        with pytest.raises(b.Refused):
+            b.unpack(b.archive(files | {private: (0o600, b"private")}), release)

@@ -913,7 +913,7 @@ body:has(#problems-workspace:not([hidden])) > main,
   accent-color: var(--focus);
 }
 
-#open-playback-scoring {
+#open-listeners, #open-playback-scoring {
   min-height: auto;
   padding: .4rem .75rem;
   color: var(--header-text);
@@ -921,7 +921,7 @@ body:has(#problems-workspace:not([hidden])) > main,
   border-color: transparent;
   font-weight: inherit;
 }
-#open-playback-scoring:hover { text-decoration: underline; }
+#open-listeners:hover, #open-playback-scoring:hover { text-decoration: underline; }
 @media (max-width: 750px) {
   .admin-header nav { gap: .2rem; font-size: .9em; }
   .admin-header nav a, #open-playback-scoring { padding-inline: .3rem; }
@@ -1049,3 +1049,23 @@ body:has(#game-history-workspace:not([hidden])) > main,
 #bulk-field, #bulk-value { width: 100%; padding: .45rem; font: inherit; color: inherit; }
 #bulk-summary { margin-top: .35rem; padding: .65rem; background: var(--raised); border-radius: .35rem; }
 #bulk-error:empty { display: none; }
+
+#listeners { padding: 1rem; width: min(50rem, 94vw); overflow-wrap: anywhere; }
+#listeners fieldset { border: 0; padding: 0; min-width: 0; }
+#listeners ul { padding: 0; list-style: none; }
+#listeners li { margin-top: 1.25rem; }
+#listeners .actions { flex-wrap: wrap; margin-top: .5rem; }
+
+/* Retain a single header row above the two-panel desktop editor. */
+@media (min-width: 751px) and (max-width: 1450px) {
+  .admin-header { column-gap: 1rem; padding-inline: 1rem; }
+  .admin-header h1 { font-size: 1.15rem; }
+  .admin-header nav { gap: .25rem; }
+  .admin-header nav a, #open-listeners, #open-playback-scoring { padding-inline: .25rem; }
+}
+.account-actions { display: flex; align-items: center; gap: inherit; }
+@media (min-width: 560px) and (max-width: 1100px) {
+  .admin-header { position: relative; }
+  .admin-header h1 { font-size: 1rem; width: 100%; }
+  .admin-header .account-actions { position: absolute; right: 1rem; top: .4rem; }
+}

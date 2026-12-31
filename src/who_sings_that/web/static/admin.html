@@ -7,6 +7,7 @@
     <link rel="icon" href="/favicon.ico">
     <link rel="stylesheet" href="/static/admin.css?v=57">
     <script type="module" src="/static/admin.js?v=57"></script>
+    <script type="module" src="/static/admin-listeners.js?v=57"></script>
   </head>
   <body>
     <header class="admin-header">
@@ -17,6 +18,10 @@
         <a id="problems-tab" href="#problems-workspace">Catalog Problems</a>
         <a id="game-history-tab" href="#game-history-workspace">Game History</a>
         <button id="open-playback-scoring" type="button" aria-haspopup="dialog">Playback and Scoring</button>
+        <span class="account-actions">
+          <button id="open-listeners" type="button" aria-haspopup="dialog">Music Player Listeners</button>
+          <a href="/">Account</a>
+        </span>
       </nav>
     </header>
 
@@ -1130,5 +1135,20 @@
       </footer>
     </dialog>
 
+    <dialog id="listeners" aria-labelledby="listeners-heading">
+      <div class="toolbar">
+        <h2 id="listeners-heading">Music Player Listeners</h2>
+        <form method="dialog"><button>Close</button></form>
+      </div>
+      <p role="status" class="admin-message"></p>
+      <fieldset>
+        <form id="add-listener" class="actions">
+          <label>Google email <input type="email" name="email" required></label>
+          <label>Display name <input name="display" required maxlength="80" pattern=".*\S.*"></label>
+          <button>Add listener</button>
+        </form>
+        <ul></ul>
+      </fieldset>
+    </dialog>
   </body>
 </html>

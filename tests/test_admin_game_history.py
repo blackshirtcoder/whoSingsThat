@@ -4,6 +4,7 @@ from dataclasses import replace
 from uuid import UUID
 
 import pytest
+from admin_fixture import create_app
 from fastapi.testclient import TestClient
 from sqlalchemy import event
 from test_admin_api import PLAYLISTS, create, read, save
@@ -21,7 +22,7 @@ from who_sings_that.database import (
     save_completed_game_history,
 )
 from who_sings_that.database.initialize import initialize_database
-from who_sings_that.web import ServerSettings, create_app
+from who_sings_that.web import ServerSettings
 
 HISTORY = "/api/admin/game-history"
 

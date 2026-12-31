@@ -6,6 +6,7 @@ from sqlite3 import connect
 from uuid import uuid4
 
 import pytest
+from admin_fixture import create_app
 from fastapi.testclient import TestClient
 from sqlalchemy import event
 
@@ -19,7 +20,7 @@ from who_sings_that.catalog import (
 )
 from who_sings_that.database import import_tracks
 from who_sings_that.database.initialize import initialize_database
-from who_sings_that.web import ServerSettings, create_app
+from who_sings_that.web import ServerSettings
 
 ADMIN = "/api/admin"
 PLAYLISTS = f"{ADMIN}/playlists"
@@ -455,7 +456,7 @@ def test_deletion_confirmation_recomputes_impact_and_preserves_other_records(cli
     assert client.delete(path).status_code == 405
     assert client.get(f"{path}/delete").status_code == 405
     assert read(client.get(path)) == target
-    assert "delete" not in client.get("/openapi.json").json()["paths"][f"{PLAYLISTS}/{{playlist_id}}"]
+    assert not any(path.startswith(("/api/admin", "/api/player")) for path in client.get("/openapi.json").json()["paths"])
 
     def confirm(impact):
         return client.post(f"{path}/delete", json={"confirmed_fingerprint": impact["fingerprint"]})

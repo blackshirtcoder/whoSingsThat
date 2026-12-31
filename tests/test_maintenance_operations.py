@@ -7,6 +7,7 @@ from time import monotonic, sleep
 from uuid import uuid4
 
 import pytest
+from admin_fixture import create_app
 from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import event
@@ -47,7 +48,7 @@ from who_sings_that.database import (
 )
 from who_sings_that.database.initialize import initialize_database
 from who_sings_that.domain import GameState
-from who_sings_that.web import ServerSettings, create_app
+from who_sings_that.web import ServerSettings
 
 STATUS = "/api/admin/maintenance"
 START = f"{STATUS}/reconcile"

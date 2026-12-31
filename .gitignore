@@ -48,3 +48,7 @@ discogs-token
 onlineLookupCache.json
 onlineLookupCache.json.lock
 .onlineLookupCache.*.tmp
+
+# Private Google web client files
+google.json
+client_secret*.json

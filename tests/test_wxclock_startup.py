@@ -31,6 +31,10 @@ def test_base_units_without_publication_drop_in(tmp_path):
             assert "ExecCondition" not in unit and "music-" not in unit
         # Offline unit verification only. Host executables need not be installed.
         (tmp_path / name).write_text(unit.replace(executable, "/bin/true"))
+    player = Path("deploy/wxclock/player")
+    (tmp_path / "wst.service.d").mkdir()
+    shutil.copy(player / "50-player.conf", tmp_path / "wst.service.d")
+    shutil.copy(player / "wst-private.socket", tmp_path)
     if shutil.which("systemd-analyze"):
         subprocess.run(
             [
@@ -38,6 +42,7 @@ def test_base_units_without_publication_drop_in(tmp_path):
                 "verify",
                 "--man=no",
                 tmp_path / "wst.service",
+                tmp_path / "wst-private.socket",
                 tmp_path / "wst-input.service",
             ],
             check=True,
@@ -50,4 +55,4 @@ def test_startup_without_nas_or_manifest(tmp_path):
     database = tmp_path / "disposable.sqlite3"
     initialize_database(database)
     with TestClient(create_app(ServerSettings(database, music))) as client:
-        assert client.get("/api/admin/catalog").status_code == 200
+        assert client.get("/api/admin/catalog").status_code == 404

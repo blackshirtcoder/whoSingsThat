@@ -1,6 +1,7 @@
 """Importable FastAPI application and lifespan construction."""
 
 import logging
+import os
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from html import escape
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import segno
 from fastapi import FastAPI, Request, WebSocket
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import Engine
 
@@ -23,13 +24,22 @@ from who_sings_that.database.playback_preferences import (
     load_playback_preferences,
 )
 
-from .admin import router as admin_router
+from .auth import ORIGIN
 from .config import ServerSettings
 from .media import media_response
+from .private import serve_private
 from .transport import WebSocketTransport
 
 ControllerFactory = Callable[[Engine, ServerSettings], GameController]
 _STATIC_DIRECTORY = Path(__file__).with_name("static")
+
+
+class GameFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        # Check the normalized path StaticFiles actually opens, including dot segments.
+        if os.path.normpath(path).startswith(("..", "admin", "google.svg", "player")):
+            return JSONResponse({}, 404)
+        return await super().get_response(path, scope)
 
 
 def create_app(
@@ -83,7 +93,8 @@ def create_app(
                 application.state.websocket_transport = transport
                 try:
                     await controller.start()
-                    yield
+                    async with serve_private(application.state):
+                        yield
                 finally:
                     try:
                         await maintenance.shutdown()
@@ -98,7 +109,6 @@ def create_app(
     application = FastAPI(
         title="Who Sings That?", version=version("whosingsthat"), lifespan=lifespan
     )
-    application.include_router(admin_router)
 
     @application.get("/", include_in_schema=False)
     async def production_page() -> HTMLResponse:
@@ -121,19 +131,10 @@ def create_app(
             headers={"Cache-Control": "no-store"},
         )
 
-    @application.get("/admin", include_in_schema=False)
-    async def admin_page() -> FileResponse:
-        return FileResponse(
-            _STATIC_DIRECTORY / "admin.html",
-            headers={"Cache-Control": "no-store"},
-        )
-
-    @application.get("/admin/preview", include_in_schema=False)
-    async def admin_preview_page() -> FileResponse:
-        return FileResponse(
-            _STATIC_DIRECTORY / "admin-preview.html",
-            headers={"Cache-Control": "no-store"},
-        )
+    @application.api_route("/admin", methods=["GET", "HEAD"], include_in_schema=False)
+    @application.api_route("/admin/", methods=["GET", "HEAD"], include_in_schema=False)
+    async def admin_bookmark():
+        return RedirectResponse(ORIGIN + "/admin", 307)
 
     @application.get("/api/playlists", include_in_schema=False)
     def playlist_metadata(request: Request) -> JSONResponse:
@@ -185,7 +186,7 @@ def create_app(
 
     application.mount(
         "/static",
-        StaticFiles(directory=_STATIC_DIRECTORY),
+        GameFiles(directory=_STATIC_DIRECTORY),
         name="static",
     )
 

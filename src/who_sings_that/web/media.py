@@ -50,6 +50,11 @@ async def media_response(request: Request, opaque_capability: str):
         )
     if track is None:
         return _unavailable_response()
+    return await recording_response(request, music_root, track)
+
+
+async def recording_response(request, music_root, track):
+    """Detached catalog row. No database transaction while reading audio."""
     try:
         path, stat_result = await run_in_threadpool(
             resolve_readable_music_file,

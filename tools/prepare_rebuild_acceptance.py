@@ -8,6 +8,7 @@ from time import monotonic, sleep
 
 import uvicorn
 
+from tests.admin_fixture import create_app
 from who_sings_that.application.maintenance import MaintenanceOperationController
 from who_sings_that.catalog.reconciliation import DiscoveryProgress, reconcile_catalog
 from who_sings_that.catalog.reconciliation_discovery import InspectionProgress
@@ -17,7 +18,7 @@ from who_sings_that.database import (
     list_tracks,
 )
 from who_sings_that.database.initialize import initialize_database
-from who_sings_that.web import ServerSettings, create_app
+from who_sings_that.web import ServerSettings
 
 MARKER = ".wst-rebuild-fixture"
 

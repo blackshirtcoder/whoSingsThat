@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from admin_fixture import create_app
 from fastapi.testclient import TestClient
 from sqlalchemy import event
 from sqlalchemy.orm import Session
@@ -23,7 +24,7 @@ from who_sings_that.database.catalog_problems import (
 )
 from who_sings_that.database.initialize import initialize_database
 from who_sings_that.database.types import CatalogProblemType as Kind
-from who_sings_that.web import ServerSettings, create_app
+from who_sings_that.web import ServerSettings
 
 PROBLEMS = "/api/admin/catalog-problems"
 WIDE_ID = 9007199254740993

@@ -1,7 +1,6 @@
 """Portable playlist documents and transactional SQLite import and export."""
 
 import json
-import re
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -10,13 +9,13 @@ from hashlib import sha256
 from hmac import compare_digest, digest
 from itertools import batched
 from time import monotonic
-from unicodedata import category, decimal, normalize
 from uuid import uuid4
 
 from sqlalchemy import Engine, delete, insert, select
 from sqlalchemy.orm import Session
 
 from who_sings_that.catalog.fingerprint import normalize_recording_text
+from who_sings_that.catalog.order import natural as _natural
 
 from .catalog import _stored_track_from_row
 from .models import PlaylistInclusionRow, PlaylistRow, PlaylistTrackRow, TrackRow
@@ -44,24 +43,6 @@ class PortablePlaylistError(ValueError):
         super().__init__(message)
         self.code = code
         self.status = status
-
-
-def _natural(value: str) -> tuple:
-    folded = "".join(
-        char
-        for char in normalize("NFD", value.casefold())
-        if not category(char).startswith("M")
-    )
-    # Compare digit runs by magnitude without converting arbitrary input to integers.
-    parts = re.split(r"(\d+)", folded)
-    key = []
-    for index, part in enumerate(parts):
-        if index % 2:
-            digits = "".join(str(decimal(char)) for char in part).lstrip("0")
-            key.append((len(digits), digits))
-        else:
-            key.append((part,))
-    return tuple(key)
 
 
 def _name_order(name: str) -> tuple:

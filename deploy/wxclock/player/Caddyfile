@@ -1,0 +1,34 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+	log default {
+		exclude http.log.error http.log.access
+	}
+	servers {
+		protocols h1 h2
+		strict_sni_host on
+	}
+}
+
+https://:443 {
+	bind 192.168.1.49 100.126.165.88
+	tls {$CREDENTIALS_DIRECTORY}/chain.pem {$CREDENTIALS_DIRECTORY}/key.pem
+	header {
+		-Server
+		Cache-Control "no-store"
+		Content-Security-Policy "default-src 'none'; script-src 'self'; connect-src 'self'; media-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+		X-Content-Type-Options nosniff
+	}
+	@private {
+		host wxclock-ts.tail0ef8e2.ts.net
+		method GET HEAD POST PUT PATCH
+		path / /player /static/player.css /denied /favicon.ico /admin /admin/preview /auth/start /auth/callback /auth/logout /auth/switch /static/admin* /static/presentation-order.js /api/admin/* /api/player/*
+	}
+	handle @private {
+		reverse_proxy unix//run/wst-private.sock
+	}
+	handle {
+		respond "Not found" 404
+	}
+}

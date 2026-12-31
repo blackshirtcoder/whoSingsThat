@@ -2,6 +2,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from admin_fixture import create_app
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from starlette.testclient import WebSocketTestSession
@@ -13,7 +14,7 @@ from who_sings_that.database.scoring_configuration import (
     load_scoring_configuration,
 )
 from who_sings_that.domain.scoring import ScoringConfiguration
-from who_sings_that.web import ServerSettings, create_app
+from who_sings_that.web import ServerSettings
 
 
 def send(
