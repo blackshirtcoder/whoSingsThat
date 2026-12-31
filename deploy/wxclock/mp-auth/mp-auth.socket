@@ -1,0 +1,9 @@
+[Unit]
+Description=Private socket for the WST Google sign-in experiment
+
+[Socket]
+ListenStream=/run/mp-auth.sock
+SocketUser=root
+SocketGroup=mp-ingress
+SocketMode=0660
+RemoveOnStop=yes

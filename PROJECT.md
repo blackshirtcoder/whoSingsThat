@@ -12,8 +12,11 @@ of both retained deployments from wxclock and the NAS.
 [MP-01 is accepted](docs/wst-mp01.md) for v1.1.0 planning with the revised
 recording lifecycle. **[MP-02A](docs/wst-mp02a.md) accepted and closed
 December 31, 2026.** All five physical checks passed. The isolated HTTPS
-diagnostic remains operational on wxclock for subsequent feasibility work.
-WST remains at v1.0.0 on schema 0004.
+ingress now serves the [MP-02B Google sign-in proof](docs/wst-mp02b.md).
+
+**MP-02B accepted and closed December 31, 2026.** Charlie and the architect
+selected Google OIDC on the existing private HTTPS hostname. Retain the
+operational prototype for MP-03. WST remains at v1.0.0 on schema 0004.
 
 ## Acceptance history through DBX-16
 

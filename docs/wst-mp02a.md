@@ -5,7 +5,9 @@ formally accepted MP-02A. Retain the isolated diagnostic on wxclock for
 subsequent feasibility work. [MP-01](wst-mp01.md) defines the future player
 boundaries.
 
-Open <https://wxclock-ts.tail0ef8e2.ts.net/>. Expect **WST HTTPS works**,
+The [MP-02B diagnostic](wst-mp02b.md) now uses the same ingress.
+The instructions below describe the accepted MP-02A rollback configuration.
+For that configuration open <https://wxclock-ts.tail0ef8e2.ts.net/>. Expect **WST HTTPS works**,
 the receiving network (LAN or Tailscale), HTTP and TLS versions. Use a
 fresh navigation for each test. No certificate exception should be needed.
 
@@ -194,7 +196,7 @@ timer, firewall and diagnostic recover automatically. Neither event was
 forced or observed during MP-02A. Both are routine follow-up observations
 and MP-02A is closed.
 
-## Google callback question for MP-02B
+## Google callback outcome
 
 [Google's web flow](https://developers.google.com/identity/protocols/oauth2/web-server)
 uses an exact registered HTTPS redirect reached by the browser.
@@ -202,7 +204,6 @@ uses an exact registered HTTPS redirect reached by the browser.
 requires an owned or authorized domain. The [public suffix list](https://publicsuffix.org/list/public_suffix_list.dat)
 includes ts.net. If [brand verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/brand-verification)
 requires proof for the registrable tailnet domain, a certificate for the
-machine alone does not establish that proof. Personal-use exceptions may
-apply. Actual registration and callback behavior remain untested. No
-Google resources were created. Return to the owner and architect before
-switching to local authentication or music.kogr.net.
+machine alone does not establish that proof. [MP-02B](wst-mp02b.md)
+subsequently confirmed registration and successful Google sign-in on
+the existing hostname for both household listeners.

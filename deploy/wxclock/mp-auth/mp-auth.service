@@ -1,0 +1,27 @@
+[Unit]
+Description=WST isolated Google sign-in test
+Requires=mp-auth.socket
+After=mp-auth.socket
+
+[Service]
+DynamicUser=yes
+User=mp-auth
+StateDirectory=mp-auth
+StateDirectoryMode=0700
+UMask=0077
+LoadCredential=google.json:/etc/mp-auth/google.json
+WorkingDirectory=/opt/mp-auth
+ExecStart=/opt/mp-auth/env/bin/python -IB -m uvicorn app:factory --app-dir /opt/mp-auth --factory --fd 3 --no-proxy-headers --no-access-log --no-server-header --ws none --log-level error
+StandardOutput=null
+StandardError=null
+LimitCORE=0
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+InaccessiblePaths=-/var/lib/wst -/srv/wst -/etc/wst -/var/lib/tailscale -/run/tailscale -/run/mp-https-tls
+Restart=on-failure
+RestartSec=5

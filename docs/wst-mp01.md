@@ -49,10 +49,10 @@ plaintext backup classes.
 ## Feasibility gates
 
 - [MP-02A](wst-mp02a.md) proves private trusted HTTPS separately from WST.
-- MP-02B should try Google OIDC with minimal identity scopes, explicit
-  account approval and revocable persistent application sessions. Keep
-  local authentication as a fallback. Preserve the same listener when
-  credentials change.
+- [MP-02B](wst-mp02b.md) established Google OIDC on the accepted private
+  hostname with minimal identity scopes, explicit account approval and
+  revocable persistent application sessions. Preserve the same listener
+  when credentials change.
 - MP-03 should test real multi-track progression while locked, backgrounded
   and changing networks on both Pixels in Chrome and Firefox. Include
   notification and Bluetooth actions. Consider Media3 for Android if

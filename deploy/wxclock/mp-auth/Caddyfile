@@ -1,0 +1,55 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+	log default {
+		exclude http.log.error http.log.access
+	}
+	servers {
+		protocols h1 h2
+		strict_sni_host on
+	}
+}
+
+https://:443 {
+	bind 192.168.1.49 100.126.165.88
+	tls {$CREDENTIALS_DIRECTORY}/chain.pem {$CREDENTIALS_DIRECTORY}/key.pem
+	header {
+		-Server
+		Cache-Control "no-store"
+		Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+		X-Content-Type-Options nosniff
+	}
+	@read {
+		host wxclock-ts.tail0ef8e2.ts.net
+		method GET HEAD
+		path / /denied /protected
+		expression `{http.request.orig_uri} in ["/", "/denied", "/protected"]`
+	}
+	@action {
+		host wxclock-ts.tail0ef8e2.ts.net
+		method POST
+		path /auth/start /auth/logout /auth/switch
+		expression `{http.request.orig_uri} in ["/auth/start", "/auth/logout", "/auth/switch"]`
+	}
+	@callback {
+		host wxclock-ts.tail0ef8e2.ts.net
+		method GET
+		path /auth/callback
+		expression `{http.request.orig_uri}.startsWith("/auth/callback?")`
+	}
+	handle @read {
+		header Referrer-Policy same-origin
+		reverse_proxy unix//run/mp-auth.sock
+	}
+	handle @action {
+		reverse_proxy unix//run/mp-auth.sock
+	}
+	handle @callback {
+		header Referrer-Policy no-referrer
+		reverse_proxy unix//run/mp-auth.sock
+	}
+	handle {
+		respond "Not found" 404
+	}
+}
