@@ -2,10 +2,11 @@
 
 **Accepted and closed December 31, 2026.** Charlie and the architect
 formally accepted MP-02A. Retain the isolated diagnostic on wxclock for
-subsequent feasibility work. [MP-01](wst-mp01.md) defines the future player
-boundaries.
+subsequent feasibility work. [MP-01](wst-mp01.md) records the initial
+boundaries. The [product specification](music-player.md) governs v1.1.0.
 
-The [MP-02B diagnostic](wst-mp02b.md) now uses the same ingress.
+The [MP-02B diagnostic](wst-mp02b.md) and its [MP-03 player extension](wst-mp03.md)
+use the same ingress.
 The instructions below describe the accepted MP-02A rollback configuration.
 For that configuration open <https://wxclock-ts.tail0ef8e2.ts.net/>. Expect **WST HTTPS works**,
 the receiving network (LAN or Tailscale), HTTP and TLS versions. Use a

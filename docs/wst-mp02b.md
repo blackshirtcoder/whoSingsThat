@@ -9,6 +9,9 @@ The operational game and its administrators have no new identity or access.
 
 [MP-03](wst-mp03.md) now extends this diagnostic. Use its rollback steps
 first to restore the accepted sign-in page from `c004f16`.
+The disposable store, fixed enrollment configuration and exclusion of
+administration below describe the prototype. The [v1.1.0 specification](music-player.md)
+adds durable listener management and separately authorized HTTPS administration.
 
 ## Registration outcome
 

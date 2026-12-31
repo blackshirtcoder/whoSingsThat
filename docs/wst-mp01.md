@@ -1,5 +1,11 @@
 # WST-MP-01 — Accepted player direction
 
+> **Historical feasibility record.** The [approved specification](music-player.md)
+> supersedes the preliminary source choices, administration access model,
+> ordering terminology, dislike preference and counted-play proposals below.
+> MP-04 now covers the production foundation. The withdrawn investigation
+> remains out of scope.
+
 Target v1.1.0. Steve remains development-only. Keep wxclock as the single
 operational host. No change to the accepted v1.0.0 game, identities,
 administrative access, scoring, previews or catalog workflows is implied.

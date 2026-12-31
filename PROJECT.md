@@ -9,22 +9,28 @@ of both retained deployments from wxclock and the NAS.
 
 ## Personal music player planning
 
-[MP-01 is accepted](docs/wst-mp01.md) for v1.1.0 planning with the revised
-recording lifecycle. **[MP-02A](docs/wst-mp02a.md) accepted and closed
-December 31, 2026.** All five physical checks passed.
+**WST-MP-DESIGN · December 31, 2026.** The owner and architect approved
+the [v1.1.0 product specification](docs/music-player.md). MP-04 has not
+started. The isolated experimental player remains on wxclock alongside
+WST v1.0.0. Production administration still uses the v1.0.0 access model.
 
-**[MP-02B](docs/wst-mp02b.md) accepted and closed December 31, 2026.**
-Charlie and the architect selected Google OIDC on the private HTTPS hostname.
+[MP-01 architecture](docs/wst-mp01.md), [MP-02A private HTTPS](docs/wst-mp02a.md),
+[MP-02B Google OIDC](docs/wst-mp02b.md) and [MP-03 mobile playback](docs/wst-mp03.md)
+are accepted and closed. MP-02A passed all five physical checks. MP-02A,
+MP-02B and MP-03 closed December 31, 2026. Firefox is the supported Android
+reference browser. Native Android development is no longer planned.
 
-**[MP-03 mobile playback](docs/wst-mp03.md) accepted and closed December 31,
-2026.** Firefox is the supported Android reference browser. Native Android
-development is no longer planned. Retain the isolated experimental player
-on wxclock. WST remains at v1.0.0 on schema 0004.
+The specification replaces the proposed All Music and directory sources
+with Collection, Playlist, Artist and Search. It adds authenticated
+administration, settles the dislike and play-count defaults and moves
+personal metadata-driven curation to v1.2.0. The fixed queue and separate
+store belong to the prototype.
 
-**v1.1.0 requires an installable progressive web app (PWA).** Its home-screen
-icon must launch the player in standalone mode without browser navigation.
-Verify [installed authentication and playback](docs/wst-mp03.md#v110-pwa-requirement)
-during development. Offline music caching is not required.
+**[Implementation roadmap](docs/music-player.md#implementation-roadmap).**
+MP-04 production foundation and authenticated administration, MP-05 player
+functionality, MP-06 presentation and standalone PWA, MP-07 integrated
+acceptance, MP-08 release. MP-04 replaces the withdrawn preservation study.
+See [decisions still open](docs/music-player.md#questions-for-owner-and-architect-review).
 
 ## Acceptance history through DBX-16
 
@@ -189,8 +195,9 @@ and [recovery runbook](docs/wxclock-recovery.md). The feature freeze continues.
 ## Status
 
 v1.0.0 completes the game and administration work, including expanded
-catalog metadata. Personal music playback and curation are planned for
-v1.1.0. Genre classification remains deferred.
+catalog metadata. The [music player specification](docs/music-player.md)
+governs the next releases. Cross-device listening-session resumption and
+genre classification remain future enhancements subject to approval.
 The current database initialization policy is in roadmap Assignment E.
 
 This document describes the current web game and its architectural invariants.
@@ -214,7 +221,8 @@ administrative song preview.
 | v1.0.0-rc.2 | Playlist preparation fix | Released 2026-12-21 |
 | v1.0.0-rc.3 | Administration and gameplay enhancements | Published December 28, 2026. See [RC3](docs/release-notes-v1.0.0-rc.3.md). |
 | v1.0.0 | Game, administration and expanded metadata | Released and deployed December 30, 2026 Pacific. See [REL-01](docs/wst-rel01.md). |
-| v1.1.0 | Personal music playback and curation | Planned |
+| v1.1.0 | Personal player, Google OIDC, listener management, authenticated WST administration, standalone PWA, ratings and listening statistics | Specification approved |
+| v1.2.0 | Personal ratings and listening statistics in catalog and playlist curation | Planned |
 
 The annotated `v0.2.0` tag points to release commit
 `af0856824689d86878bcdc5836221d742dc5d769`. The release completes playlist

@@ -13,7 +13,9 @@ and the standalone MusicBrainz lookup on wxclock.
 
 Use the [recovery guide](docs/wxclock-recovery.md) for deployment backups
 and rollback. Find the approved
-roadmap and acceptance records in [PROJECT.md](PROJECT.md#68-approved-v100-development-roadmap).
+roadmap and acceptance records in [PROJECT.md](PROJECT.md).
+The [music player specification](docs/music-player.md) describes the plans
+for v1.1.0 and v1.2.0.
 The published [v0.3.0 release notes](docs/release-notes-v0.3.0.md) remain
 available for that release.
 
@@ -97,7 +99,7 @@ release. See the
 The server defaults to loopback. For other devices, set `WST_HOST` to a
 reachable LAN interface. Players open the server's LAN URL. Set
 `WST_PUBLIC_URL` to that URL to enable the invitation QR code. Administration
-has no authentication. Run one server process on a trusted LAN.
+in v1.0.0 has no authentication. Run one server process on a trusted LAN.
 
 See the [development and verification guide](docs/development.md) for verified
 tool versions, installed-version checks, package contents, and test commands.

@@ -44,3 +44,7 @@ See [RC1](release-notes-v1.0.0-rc.1.md), [RC2](release-notes-v1.0.0-rc.2.md)
 and [RC3](release-notes-v1.0.0-rc.3.md) for the candidate history.
 Personal music playback and curation are planned for v1.1.0.
 Genre classification remains deferred.
+
+> **Roadmap update, December 31, 2026.** The [approved player specification](music-player.md)
+> supersedes the release-time forecast above. Playback, ratings and listening
+> statistics target v1.1.0. Personal metadata in curation targets v1.2.0.
