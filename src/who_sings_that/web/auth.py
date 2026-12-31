@@ -1,14 +1,13 @@
 """Private sign-in using Authlib and one-use server-side login attempts."""
 
 import time
-from html import escape
 from pathlib import Path
 from secrets import token_urlsafe
 
 from authlib.integrations.starlette_client import OAuth
 from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
 from who_sings_that.database import listeners
 from who_sings_that.database.listeners import ISSUER
@@ -68,15 +67,8 @@ def install(app, config, clock=time.time):
         return RedirectResponse("/player", 303)
 
     @app.get("/player")
-    async def account(request: Request):
-        row = request.state.listener
-        admin = '<a href="/admin">Administration</a>' if row.administrator else ""
-        return page(
-            '<link rel="stylesheet" href="/static/player.css">'
-            f"<h1>WST Music Player</h1><p>Signed in as {escape(row.name)}</p>{admin}"
-            + button("switch", "Switch account")
-            + button("logout", "Sign out")
-        )
+    async def account():
+        return FileResponse(Path(__file__).with_name("static") / "player.html")
 
     @app.post("/auth/start")
     @app.post("/auth/logout")

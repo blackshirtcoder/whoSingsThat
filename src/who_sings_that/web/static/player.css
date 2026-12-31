@@ -1,3 +1,76 @@
-/* Account landing page. Playback controls belong to MP-05. */
-h1 { color: #ffd166; }
-a { display: inline-block; margin-bottom: 1rem; }
+:root {
+  color-scheme: dark;
+  font: 1rem/1.4 system-ui, sans-serif;
+  --gold: #ffd166;
+  --muted: #bacde8;
+  background: #0b1933;
+  color: #f5f8ff;
+  accent-color: var(--gold);
+}
+* { box-sizing: border-box; }
+body { margin: auto; width: min(100%, 38rem); padding: clamp(.65rem, 3vw, 1.4rem); }
+h1, h2, h3, p, form { margin: 0; }
+h1 { color: var(--gold); font-size: clamp(1.05rem, 4vw, 1.4rem); }
+h1 span { color: white; font-weight: 500; }
+a { color: var(--gold); }
+button, input, label { font: inherit; cursor: pointer; }
+button, #query {
+  min-height: 2.85rem;
+  padding: .4rem .8rem;
+  color: inherit;
+  background: #203d6a;
+  border: 1px solid #3b5c8d;
+  border-radius: .7rem;
+}
+button { font-weight: 600; }
+button:hover:enabled { border-color: var(--gold); }
+button:disabled { opacity: .52; cursor: default; }
+:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+header, .line, fieldset { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+header { margin-bottom: 1.2rem; }
+#account { max-width: 44%; overflow-wrap: anywhere; }
+nav, .controls { display: grid; grid-template-columns: repeat(4, 1fr); gap: .45rem; }
+nav button { padding-inline: .15rem; font-size: clamp(.78rem, 3.65vw, 1rem); }
+fieldset { border: 0; padding: .35rem; margin: 0; font-size: clamp(.8rem, 3.8vw, 1rem); }
+fieldset label, #settings label { display: flex; gap: .35em; align-items: center; min-height: 2.8rem; }
+legend { position: absolute; clip-path: inset(50%); }
+input { margin: 0; }
+input[type=radio], input[type=checkbox] { width: 1.15em; height: 1.15em; }
+.deck, dialog { background: #132b51; border: 1px solid #304e77; border-radius: 1rem; padding: clamp(.8rem, 4vw, 1.5rem); }
+.deck { text-align: center; }
+.line, .song p, #status, #settings p, small { color: var(--muted); }
+.line { font-size: .93rem; }
+#source, #listener, .song, #results { overflow-wrap: anywhere; }
+#source { color: var(--gold); text-align: left; }
+#count, .times span { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.song { display: grid; align-content: center; min-height: clamp(7rem, 23vh, 13rem); padding: 1rem 0; }
+.song h2 { line-height: 1.18; font-size: clamp(1.5rem, 6vw, 2.2rem); }
+.song p { margin-top: .6rem; font-size: 1.15rem; }
+#seek { width: 100%; min-width: 0; height: 2.8rem; }
+.controls { margin-top: .8rem; grid-template-columns: 1fr 1.3fr 1fr; }
+.controls button { min-height: 3.4rem; padding: .35rem .1rem; }
+#toggle, [aria-pressed=true] { background: var(--gold); color: #102444; border-color: var(--gold); }
+#toggle { font-size: 1.2rem; }
+.secondary button { background-color: transparent; min-height: 2.9rem; }
+.secondary [aria-pressed=true] { background-color: #75501c; box-shadow: inset 0 0 0 1px var(--gold); }
+#status { min-height: 1.3em; margin-top: 1rem; font-size: .9rem; }
+[role=alert] { color: var(--gold); margin-top: .75rem; }
+dialog { width: min(94%, 35rem); max-height: 85dvh; color: white; }
+dialog::backdrop { background: #030d21c9; }
+dialog[open] { display: flex; flex-direction: column; gap: .75rem; }
+dialog h2 { color: white; font-size: 1.2rem; }
+#settings form[method=post] button, #query, #results button { width: 100%; }
+#settings label { margin-bottom: -.75rem; }
+#query { cursor: text; }
+#results { overflow-y: auto; min-height: 0; }
+#results button { display: block; background: transparent; text-align: left; border: 0; border-radius: 0; border-bottom: 1px solid #365481; }
+#results button:hover:enabled { background: #203d6a; }
+#results button:focus-visible { outline-offset: -3px; }
+small { display: block; font-weight: normal; font-size: .9rem; }
+#results h3 { margin: .7rem 0 .4rem; color: var(--gold); font-size: .95rem; }
+.alphabet { display: grid; grid-template-columns: repeat(6, 1fr); }
+#results .alphabet button { text-align: center; padding-inline: 0; }
+@media (max-height: 650px) {
+  header { margin-bottom: .5rem; }
+  .song { min-height: 6rem; }
+}

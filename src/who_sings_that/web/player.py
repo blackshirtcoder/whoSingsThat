@@ -31,6 +31,12 @@ class Preferences(Input):
     skip_disliked: bool
 
 
+class PreferenceChange(Input):
+    ordering: Literal["sequential", "shuffle", "lrh"] | None = None
+    repeat: Literal["off", "one", "all"] | None = None
+    skip_disliked: bool | None = None
+
+
 class Rating(Input):
     rating: Literal["liked", "disliked", "unrated"]
 
@@ -67,6 +73,26 @@ def preferences(request: Request, body: Preferences):
             (body.ordering, body.repeat, body.skip_disliked, request.state.listener.id),
         )
     return body
+
+
+@router.patch("/preferences")
+def change_preferences(request: Request, body: PreferenceChange):
+    """Leave settings changed on other devices untouched."""
+    if (
+        not body.model_fields_set
+        or None in body.model_dump(exclude_unset=True).values()
+    ):
+        raise HTTPException(422)
+    with request.app.state.database_engine.begin() as db:
+        row = db.exec_driver_sql(
+            """UPDATE listeners SET ordering=coalesce(?,ordering), repeat=coalesce(?,repeat),
+               skip_disliked=coalesce(?,skip_disliked) WHERE id=?
+               RETURNING ordering,repeat,skip_disliked""",
+            (body.ordering, body.repeat, body.skip_disliked, request.state.listener.id),
+        ).one()
+    return Preferences(
+        ordering=row.ordering, repeat=row.repeat, skip_disliked=bool(row.skip_disliked)
+    )
 
 
 @router.get("/library")

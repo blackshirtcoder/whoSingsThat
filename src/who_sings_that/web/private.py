@@ -20,6 +20,13 @@ from .listener_admin import router as listener_router
 from .player import router as player_router
 
 STATIC = Path(__file__).with_name("static")
+PLAYER_ASSETS = {
+    "/static/player.css",
+    "/static/player.js",
+    "/static/player-queue.js",
+    "/static/player-audio.js",
+    "/static/player-browser.js",
+}
 PUBLIC = {
     "/",
     "/denied",
@@ -58,13 +65,13 @@ def private_app(state, config, clock=time.time):
     async def favicon():
         return FileResponse(STATIC / "favicon.ico")
 
-    @app.get("/static/player.css")
-    async def player_style():
-        return FileResponse(STATIC / "player.css")
-
     @app.get("/static/{asset}")
     async def asset(asset: str):
-        if asset.startswith("admin") or asset == "presentation-order.js":
+        if (
+            f"/static/{asset}" in PLAYER_ASSETS
+            or asset.startswith("admin")
+            or asset == "presentation-order.js"
+        ):
             file = STATIC / asset
             if file.is_file():
                 return FileResponse(file)
@@ -92,6 +99,14 @@ def private_app(state, config, clock=time.time):
                 request.cookies.get(auth.SESSION),
                 int(clock()),
             )
+        # A second tab can replace the session cookie under a running player.
+        # This optional precondition never authorizes a request.
+        if (
+            row
+            and path.startswith("/api/player/")
+            and headers.get("x-wst-listener", row.id) != row.id
+        ):
+            return JSONResponse({}, 401)
         request.state.listener = row
         if path not in PUBLIC and not row:
             response = (
@@ -101,7 +116,8 @@ def private_app(state, config, clock=time.time):
             )
         elif (
             path not in PUBLIC
-            and path not in {"/player", "/static/player.css"}
+            and path != "/player"
+            and path not in PLAYER_ASSETS
             and not path.startswith("/api/player/")
             and not row.administrator
         ):

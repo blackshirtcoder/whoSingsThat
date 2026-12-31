@@ -502,7 +502,9 @@ def test_play(provider, admin, val, music, job, nas):
     job.replicate(wxclock_backup.DB)
     day = wxclock_backup.day()
     backup = job.restore(wxclock_backup.DB, day, True)
-    assert backup.read_bytes() == job.restore(wxclock_backup.DB, day, False).read_bytes()
+    assert (
+        backup.read_bytes() == job.restore(wxclock_backup.DB, day, False).read_bytes()
+    )
     assert val.cookies[app.SESSION].encode() not in backup.read_bytes()
     assert val.get(ME).status_code == 200
     assert wxclock_backup.inventory(backup)["counts"]["listener_sessions"] == 0
@@ -652,3 +654,28 @@ def test_stream_releases_database_during_game(provider, val, music, monkeypatch)
         finally:
             release.set()
         assert transfer.result().content == b"abcdefghij"
+
+
+def test_player_modules_and_listener_precondition(provider, admin, val):
+    anon = provider.client()
+    for name in ("player", "player-browser", "player-queue", "player-audio"):
+        path = f"/static/{name}.js"
+        assert provider.game.get(path).status_code == 404
+        assert anon.get(path).status_code == 401
+        assert val.get(path).status_code == 200
+    assert val.get("/static/player.html").status_code == 403
+    assert admin.get("/static/player.html").status_code == 404
+    assert 'src="/static/player.js"' in val.get("/player").text
+    path = "/api/player/preferences"
+    assert val.patch(path, json={"ordering": "shuffle"}).status_code == 200
+    assert val.patch(path, json={"skip_disliked": False}).json() == {
+        "ordering": "shuffle",
+        "repeat": "off",
+        "skip_disliked": False,
+    }
+    for bad in ({}, {"repeat": None}, {"ordering": "other"}, {"skip_disliked": 1}):
+        assert val.patch(path, json=bad).status_code == 422
+    stale = {"X-WST-Listener": admin.get(ME).json()["id"]}
+    assert val.patch(path, headers=stale, json={"repeat": "one"}).status_code == 401
+    assert val.get(ME, headers=stale).status_code == 401
+    assert val.get(ME).json()["preferences"]["repeat"] == "off"

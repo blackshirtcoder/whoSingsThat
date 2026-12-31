@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WST Music Player</title>
+  <link rel="stylesheet" href="/static/player.css">
+  <script type="module" src="/static/player.js"></script>
+</head>
+<body>
+  <section id="login" hidden>
+    <p id="reason">Your session ended or your account changed.</p>
+    <a href="/">Return to sign in</a>
+  </section>
+  <main id="app" hidden>
+    <header>
+      <h1>WST <span>Music Player</span></h1>
+      <button id="account" aria-label="Account and preferences" aria-haspopup="dialog"><span id="listener"></span> ▾</button>
+    </header>
+    <nav aria-label="Choose music">
+      <button data-source="collection">Collection</button>
+      <button data-source="playlist">Playlist</button>
+      <button data-source="artist">Artist</button>
+      <button data-source="search">Search</button>
+    </nav>
+    <fieldset>
+      <legend>Playback order</legend>
+      <label><input type="radio" name="order" id="sequential"> Sequential</label>
+      <label><input type="radio" name="order" id="shuffle"> Shuffle</label>
+      <label title="Least Recently Heard"><input type="radio" name="order" id="lrh"> LRH</label>
+    </fieldset>
+    <section class="deck" aria-label="Now playing">
+      <div class="line"><strong id="source">No source selected</strong><span id="count"></span></div>
+      <div class="song" aria-live="polite">
+        <h2 id="title">Choose music</h2>
+        <p id="artist">Select a source above to begin</p>
+      </div>
+      <div class="line times">
+        <span id="elapsed">0:00</span>
+        <input type="range" min="0" max="1" step="0.1" value="0" id="seek" aria-label="Playback position" disabled>
+        <span id="duration">0:00</span>
+      </div>
+      <div class="controls">
+        <button id="previous" disabled>Previous</button>
+        <button id="toggle" disabled>Play</button>
+        <button id="next" disabled>Next</button>
+      </div>
+      <div class="controls secondary">
+        <button id="disliked" aria-label="Dislike" aria-pressed="false" disabled>👎</button>
+        <button id="repeat">Repeat Off</button>
+        <button id="liked" aria-label="Like" aria-pressed="false" disabled>👍</button>
+      </div>
+      <p id="status" role="status"></p>
+    </section>
+    <div role="alert"><p id="storage"></p><p id="network"></p><p id="notice"></p></div>
+    <audio preload="metadata" id="audio"></audio>
+  </main>
+  <dialog id="browse" aria-labelledby="browse-title">
+    <div class="line"><h2 id="browse-title">Choose music</h2>
+      <form method="dialog"><button>Cancel</button></form>
+    </div>
+    <button id="back" hidden>All initials</button>
+    <input type="search" id="query" aria-label="Search music" placeholder="Artist or song title" maxlength="256" hidden>
+    <p role="status" id="browse-message"></p>
+    <div id="results"></div>
+  </dialog>
+  <dialog id="settings" aria-labelledby="settings-title">
+    <div class="line"><h2 id="settings-title">Account</h2><form method="dialog"><button>Close</button></form></div>
+    <label><input id="skip" type="checkbox"> Skip disliked songs</label>
+    <p>Applies to new queues, including Repeat All.</p>
+    <a href="/admin" id="admin" hidden>Administration</a>
+    <form method="post" action="/auth/switch"><button>Switch account</button></form>
+    <form method="post" action="/auth/logout"><button>Sign out</button></form>
+  </dialog>
+</body>
+</html>
