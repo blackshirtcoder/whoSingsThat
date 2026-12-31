@@ -187,8 +187,10 @@ def run_workflow(browser, url, root, screenshots):
     prior_history, prior_settings = history_and_settings(database)
     (old_game,) = prior_history["completed_games"]
     assert prior_settings["playback_preferences"]
-    assert prior_settings["scoring_configuration"][0][-1] == "1.7"
     with connect(database) as connection:
+        assert connection.execute(
+            "SELECT maximum_score_multiplier FROM scoring_configuration WHERE id = 1"
+        ).fetchone() == ("1.7",)
         assert connection.execute(
             "SELECT COUNT(*) FROM completed_game_deck_entries WHERE outcome = 'completed'"
         ).fetchone() == (1,)
