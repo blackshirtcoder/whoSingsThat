@@ -417,6 +417,15 @@ and the last-heard time was unchanged. The owner confirmed the restored
 queue position was 6 of 15. The standalone window showed the Android
 notification bar without Firefox's address bar or navigation controls.
 
+### Pixel 11 evaluation, January 1
+
+The owner installed the PWA on Val's Pixel 11 and confirmed standalone
+launch, Val's account with no Administration option and no music selected.
+At 09:29:11 PST the evaluation database had one valid session each for
+Charlie and Val. Only Charlie had administrator privileges. Both listeners
+had Sequential, Repeat Off and Skip disliked songs enabled. Val had zero
+counted plays and Charlie had eight before the simultaneous playback test.
+
 ### Evaluation closeout
 
 1. **Before normal rollback**, pause and close the installed window and
