@@ -55,7 +55,9 @@ each source selection. Use the commands below only after installation.
    visibility without editing them. Catalog changes are a separate manual
    WST Administration operation. A copied track need not appear in WST yet.
 
-After a successful sync, use **Administration → Catalog Songs → Reconcile Catalog**
+Sign in to [Administration](https://wxclock-ts.tail0ef8e2.ts.net/admin) as an administrator.
+Back up before removing tracks or rebuilding. Associated ratings and listening
+statistics can be lost. After a successful sync, use **Administration → Catalog Songs → Reconcile Catalog**
 to refresh the catalog and fill missing metadata in all four collections. This
 [second phase](wst-dbx16.md) retries gaps even on unchanged recordings.
 Allow a maintenance window before playing. Cancel during enrichment to stop

@@ -1,8 +1,10 @@
 # Who Sings That? — PROJECT.md
 
+**MP-08 underway.** Preparing [v1.1.0](docs/release-notes-v1.1.0.md) from the accepted MP-07 implementation. Production verification and joint acceptance pending.
+
 **WST-REL-01 closed December 31, 2026 — [v1.0.0 released](docs/release-notes-v1.0.0.md).**
 Charlie and the architect concluded candidate evaluation after DBX-16.
-Wxclock alone runs `1.0.0` on schema 0004. Steve is for development only.
+At REL-01 close wxclock alone ran `1.0.0` on schema 0004. Steve is for development only.
 The [release and deployment record](docs/wst-rel01.md) covers the tagged
 source, automated acceptance, live data preservation and verified restores
 of both retained deployments from wxclock and the NAS.
@@ -20,7 +22,7 @@ counted once. The live administrator check and scoped cleanup passed.
 MP-03 is restored on private HTTPS. The temporary evaluator is gone.
 The [engineering record](docs/wst-mp07.md#verification-identity) retains
 the accepted automated and physical evidence for MP-08.
-Production WST remains on 1.0.0 and schema 0004. MP-08 has not started.
+Production at MP-07 close was 1.0.0 on schema 0004.
 
 **[WST-MP-06 presentation and PWA installation](docs/wst-mp06.md)
 formally accepted and closed by the owner and architect January 1, 2027.**

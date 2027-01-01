@@ -42,8 +42,8 @@ node --version
 ffmpeg -hide_banner -encoders 2>/dev/null | grep libmp3lame
 ```
 
-The installed distribution is `whosingsthat`. For v1.0.0, it reports
-`1.0.0`, which should match `pyproject.toml`, the project entry in
+The installed distribution is `whosingsthat`. For v1.1.0, it reports
+`1.1.0`, which should match `pyproject.toml`, the project entry in
 `uv.lock`, and the `info.version` field at `/openapi.json` on the running
 server. A retained editable environment can report older metadata until
 synchronized.

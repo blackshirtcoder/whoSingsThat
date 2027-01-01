@@ -4,9 +4,13 @@ Who Sings That? (WST) is a music-identification party game for a trusted local
 network. The server manages gameplay, music playback coordination, playlists,
 scoring, and completed-game history. Players join in their browsers.
 
-[**v1.0.0**](docs/release-notes-v1.0.0.md) packages the game and administration
-features accepted through [DBX-16](docs/wst-dbx16.md). Wxclock is the sole
-operational host. See the [deployment and verification record](docs/wst-rel01.md).
+[**v1.1.0**](docs/release-notes-v1.1.0.md) adds a personal
+[music player](https://wxclock-ts.tail0ef8e2.ts.net/) and authenticated
+[administration](https://wxclock-ts.tail0ef8e2.ts.net/admin) on wxclock.
+Open the player in Firefox on Android, choose Install, launch the icon
+and sign in with an approved Google account. The
+[LAN game](http://wxclock.local:8000/) remains open to participants.
+Wxclock is the sole operational host.
 Use [wxclock over Tailscale](http://100.126.165.88:8000/) when traveling.
 [DBX-05](docs/wst-dbx05.md) covers Steve’s retirement, isolated development
 and the standalone MusicBrainz lookup on wxclock.
@@ -14,8 +18,7 @@ and the standalone MusicBrainz lookup on wxclock.
 Use the [recovery guide](docs/wxclock-recovery.md) for deployment backups
 and rollback. Find the approved
 roadmap and acceptance records in [PROJECT.md](PROJECT.md).
-The [music player specification](docs/music-player.md) describes the plans
-for v1.1.0 and v1.2.0.
+The [music player specification](docs/music-player.md) covers v1.1.0 and future scope.
 The published [v0.3.0 release notes](docs/release-notes-v0.3.0.md) remain
 available for that release.
 
@@ -38,7 +41,7 @@ This development checkout upgrades earlier supported schemas to
 to a private HTTPS backend. Local TCP startup serves gameplay. Use only
 disposable fixtures and the [development suites](docs/development.md)
 for local administration checks. The old /admin bookmark redirects to
-wxclock, which still runs the separate prototype and v1.0.0 game.
+the permanent private HTTPS origin on wxclock.
 
 From the checkout root, install the locked dependencies with Python 3.14 or
 newer and uv. Create a writable parent directory for the SQLite database and
@@ -78,9 +81,9 @@ checkout. Keep those databases and backups for use with their matching
 release. See the
 [initializer and recovery guide](docs/development.md#database-initialization).
 
-The following workflow describes the released v1.0.0 installation.
+## Set up a game on wxclock
 
-1. Open its administration page. In **Catalog Songs**, choose
+1. Sign in to Administration as an administrator. In **Catalog Songs**, choose
    **Reconcile Catalog** to scan the configured music root and add healthy songs.
    In this checkout, the same operation then [fills missing recording
    metadata](docs/wst-dbx16.md) across all four collections with the local provider and online fallback.
@@ -90,13 +93,13 @@ The following workflow describes the released v1.0.0 installation.
    Use File columns for path and size.
    **Rebuild Catalog** is a
    destructive alternative that replaces catalog records and problems and
-   deletes saved playlists. It leaves the physical music files intact.
+   deletes saved playlists and recording-linked player data. It leaves the physical music files intact.
 2. In **Playlists**, create and save a playlist containing at least one
    playable song, or use **Import Playlists** to import a portable playlist and
    resolve any issues against the populated catalog. In **Source → Songs**,
    [filter by release year or range, sung language and artist country](docs/wst-dbx08.md).
    **Clear Filters** resets all Source song filters.
-3. Open `http://127.0.0.1:8000/`, choose **Connect to Game**, enter a name,
+3. Open `http://wxclock.local:8000/`, choose **Connect to Game**, enter a name,
    and choose **Create Game**. Other players can connect and choose **Join Game**
    from their browsers. As Songmaster, select the playlist in **Controls**,
    return to the lobby, and choose **Start Game**. On a player device, enable
@@ -105,8 +108,7 @@ The following workflow describes the released v1.0.0 installation.
 
 The server defaults to loopback. For other devices, set `WST_HOST` to a
 reachable LAN interface. Players open the server's LAN URL. Set
-`WST_PUBLIC_URL` to that URL to enable the invitation QR code. Administration
-in v1.0.0 has no authentication. Run one server process on a trusted LAN.
+`WST_PUBLIC_URL` to that URL to enable the invitation QR code. Keep administration behind private HTTPS. Run one server process on a trusted LAN.
 
 See the [development and verification guide](docs/development.md) for verified
 tool versions, installed-version checks, package contents, and test commands.
