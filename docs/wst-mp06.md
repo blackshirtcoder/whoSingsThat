@@ -354,6 +354,25 @@ and avoids a redundant pause and a premature queue completion announcement.
 The browser regression checks for both playing events and a single final
 stop. A physical retest is required to evaluate the effect on Android.
 
+### Evaluation update, January 1 at 09:02 PST
+
+After the second locked interruption the disposable application received
+`player.html`, `player.js` and `player-audio.js` from `b294a29`, including
+the warning correction in `5a2ad66`. The original wheel and installed
+backend stayed in place. Only the evaluator's static files changed.
+The original three files and before/after checksums are under
+`/opt/mp-eval/protected/handoff` for reversal within this window. Normal
+rollback removes these along with the evaluation tree. The systemd
+deadline and original ingress configuration are unchanged.
+
+Steve passed 162 JavaScript tests, 28 focused Python tests, Ruff,
+the desktop Firefox and Chromium player scenarios and standalone
+Chromium installation. The running evaluation identity verified all
+three replacement hashes. LAN and Tailscale HTTPS checks passed,
+including denial of anonymous access to both scripts, media and APIs.
+No services restarted. Close and reopen the installed player to load
+the new assets. The previous paused position was 2:11 on Venus.
+
 ### Evaluation closeout
 
 1. **Before normal rollback**, pause and close the installed window and
