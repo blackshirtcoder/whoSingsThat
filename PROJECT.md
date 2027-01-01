@@ -9,11 +9,21 @@ of both retained deployments from wxclock and the NAS.
 
 ## Personal music player
 
+**[WST-MP-06 presentation and PWA](docs/wst-mp06.md) ready for presentation
+review on Steve, December 31, 2026.** Checkpoints `8e32770` (player, icon
+assets and manifest) and `75d4a7b` (browser and install verification).
+See the [review screenshots](docs/wst-mp06.md#presentation-review).
+Desktop Firefox and Chromium passed the player scenarios. An isolated
+Chromium installation passed standalone launch, resume and playback.
+Owner presentation acceptance, separate authorization for any temporary
+HTTPS change and physical Firefox checks on both phones remain pending.
+The prototype and production installation are unchanged. MP-07 has not started.
+
 **[WST-MP-05 functional player](docs/wst-mp05.md) formally accepted and
 closed by the owner and architect December 31, 2026.** The owner confirmed
 satisfactory playback controls, seeking, repeat modes and artist navigation.
 The [presentation feedback for MP-06](docs/wst-mp05.md#owner-feedback-for-mp-06)
-is recorded for the next assignment. MP-06 has not started.
+guided the MP-06 review build.
 
 Checkpoints `40352f1` (player), `7437e1e` (disposable evaluation server and
 browser tests) and `1818ecf` ([engineering record and screenshots](docs/wst-mp05.md#review-on-steve)).

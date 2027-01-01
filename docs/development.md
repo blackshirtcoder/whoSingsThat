@@ -166,8 +166,9 @@ acceptance. Preserve pending-command suppression and authoritative recovery.
 
 ## Firefox regressions
 
-For MP-05 also run the [separate Firefox and Chromium player tests](wst-mp05.md#verification-on-steve).
-The same guide covers interactive review using generated audio over loopback TLS.
+For the music player also run the [Firefox, Chromium and standalone installation
+checks](wst-mp06.md#verification-on-steve). Use the [disposable HTTPS review
+server](wst-mp06.md#presentation-review) for interactive evaluation.
 
 The server subprocesses and fixture seeders expect the default POSIX
 `.venv/bin/python` created at the checkout root. Keep that environment even
