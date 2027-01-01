@@ -1,7 +1,8 @@
 # MP-07 integrated engineering review
 
-**Open, January 1, 2027.** Release readiness awaits field acceptance,
-verified evaluation retirement and review by Charlie and the architect.
+**Engineering verification complete, January 1, 2027.** The sustained
+Pixel test and restoration passed. Formal acceptance remains with
+Charlie and the architect.
 No release, version change, production migration or MP-08 work.
 
 ## Baseline and scope
@@ -196,27 +197,78 @@ Armed independent rollback before switching private HTTPS at approximately
 addresses, installation assets, login initiation with account selection
 and S256, invalid Origin denial, protected operations, excluded game,
 docs and prototype routes and continuing v1.0.0 HTTP access. The HTTP
-admin redirect belongs to the candidate only. Port 8000 still serves
-the previous release during this test.
+admin redirect belongs to the candidate only. Port 8000 continued to serve
+v1.0.0 throughout.
 
-At 10:57 PST both profiles were still unbound with zero sessions and
-zero credits. The timer and services were active. Charlie was notified
-to use Sequential and Repeat Off from track 1 on the installed Firefox
-PWA. Keep the original timer deadline even if no phone is available.
+### Pixel 6 Pro listening evidence
 
-**Pending** — Charlie's sustained locked Pixel 6 Pro report, evaluation
-credit correlation and live administrator confirmation. Follow the
-[scoped cleanup and rollback procedure](wst-mp06.md#procedure-used-for-the-isolated-window)
-before recording restoration. Do not clear the entire origin.
+January 1, 2027, PST. Charlie installed the PWA with Firefox 162 on
+the Pixel 6 Pro and loaded the test playlist. The evaluator had no sessions
+or credits at 10:57. At 11:20 Charlie had one session, the bound
+administrator identity, Sequential, Repeat Off and the standard
+30-second threshold. Val had no session. The live evaluation identifier
+matched the reviewed commit.
+
+Read-only checks of the disposable database found one credit at 11:20,
+three at 11:27, eight at 11:45 and 15 at 12:10:57. Every track received
+one credit, with 15 distinct receipts in the expected sequence. The
+first credit was at 11:19:20.406 and the last at 12:10:55.867.
+For each of the 14 transitions, the difference between consecutive
+qualification times exceeded the preceding track's duration by 0.30
+to 1.08 seconds. Neither the evaluator nor Caddy restarted during those
+checks. No extra tracking was installed.
+
+At 12:15:04 PST there were still exactly 15 plays, one per track.
+Integrity and foreign keys passed. Charlie kept the Pixel locked until
+the apparent end and then confirmed “Queue finished” below the rating
+controls and 15 of 15 on Listening test. Charlie reported continuous
+audible playback without intervention. This confirms approximately
+55 minutes of locked playback across 14 natural transitions, including
+the final recording through queue exhaustion. The sustained listening
+requirement passed. This does not establish the cause of the original
+MP-06 interruptions.
+
+Charlie also confirmed that Administration opened on the Pixel 6 Pro
+and Music Player Listeners showed the correct administrator and listener
+roles. Val's phone was not needed. Retain MP-06's physical listener
+evidence and the independent API denials above.
+
+### Cleanup and restoration
+
+Charlie confirmed the [scoped cleanup](wst-mp06.md#procedure-used-for-the-isolated-window)
+returned to sign-in, removed the evaluation app and closed the WST tabs.
+Before rollback the disposable database had zero sessions, 15 plays
+across 15 recordings, successful integrity checks and no FK violations.
+
+The rollback service finished by **12:21:09 PST** on January 1.
+The restored Caddyfile matched both the protected original and SHA-256
+`39bf66bfa14c589fd4a9a3e84351362631eb029ac115f420cd416935878e131a`.
+WST and MP-03 kept their original backend processes. Production remained
+at 1.0.0 with revision `0004_deck_release_year`. Only private ingress
+needed a restart.
+
+* Steve verified the MP-03 sign-in page over LAN and Tailscale. The
+  prototype script and all 15 audio endpoints required authentication.
+  Evaluation API, player, manifest, cleanup and HTTPS administration
+  returned 404. HTTP game and v1.0.0 administration returned 200.
+* All 15 prototype mounts were read-only. The installed media handler
+  returned HTTP 206 and matched 1,024 middle bytes of every original.
+  The check required the service's supplementary wst group and an ASGI
+  receive callback. Both corrections were confined to the test harness.
+  No new phone session was used for this restoration check.
+* By **12:21:52 PST** the four runtime units including the fallback timer
+  were absent. Verified removal of the temporary override, staging,
+  socket, runtime credential directory, application, music copies and
+  state. The active ingress had only the original auth.conf drop-in.
 
 ## Readiness assessment
 
-The reviewed tree passed repository and installed-artifact checks.
-No known software defect currently blocks release. The field gate remains
-open. Do not advance to release until the remaining evidence is reviewed
-and accepted. If the timer fires first, verify actual rollback and residual
-files, record any remaining device cleanup and keep the listening gate
-open. Do not substitute a credit count for the phone report.
+The reviewed application passed repository, installed-artifact, recovery
+and field checks. No known release-blocking defect remains. Recommend
+MP-07 acceptance by Charlie and the architect. Their approval is still
+required for formal closure. The operational installation and verification
+of the newly versioned release belong to MP-08. Healthy-signal cellular
+streaming and the next actual certificate renewal remain observations.
 
 ## Recommended MP-08 sequence after acceptance
 

@@ -9,13 +9,15 @@ of both retained deployments from wxclock and the NAS.
 
 ## Personal music player
 
-**[WST-MP-07 integrated review](docs/wst-mp07.md) open January 1, 2027.**
-Candidate `c41f8e7` corrects duplicate credit across conflicting tabs
-and stale pass refreshes. The protected 0004 migration and recovery
-rehearsal passed. MP-07 temporarily routes private HTTPS to the isolated
-evaluator. The 48-hour rollback deadline is January 3 at 10:51:33 PST.
-Production WST remains on 1.0.0 and schema 0004. Field results, restoration
-and owner and architect acceptance remain outstanding.
+**[WST-MP-07 integrated review](docs/wst-mp07.md) ready for owner and
+architect acceptance January 1, 2027.** Candidate `c41f8e7` corrects
+conflicting play credits and stale pass refreshes. Repository checks,
+installed-wheel verification and protected migration and recovery passed.
+Charlie confirmed continuous locked playback through 15 recordings and
+14 automatic transitions on his Pixel 6 Pro with Firefox 162. Each song
+counted once. The live administrator check and scoped cleanup passed.
+MP-03 is restored on private HTTPS. The temporary evaluator is gone.
+Production WST remains on 1.0.0 and schema 0004. MP-08 has not started.
 
 **[WST-MP-06 presentation and PWA installation](docs/wst-mp06.md)
 formally accepted and closed by the owner and architect January 1, 2027.**
