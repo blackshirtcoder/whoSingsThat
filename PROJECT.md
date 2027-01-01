@@ -9,14 +9,17 @@ of both retained deployments from wxclock and the NAS.
 
 ## Personal music player
 
-**[WST-MP-07 integrated review](docs/wst-mp07.md) ready for owner and
-architect acceptance January 1, 2027.** Candidate `c41f8e7` corrects
+**[WST-MP-07 integrated review](docs/wst-mp07.md) formally accepted
+without reservation by Charlie and the architect and closed January 1, 2027.**
+Verified application checkpoint `c41f8e7` corrects
 conflicting play credits and stale pass refreshes. Repository checks,
 installed-wheel verification and protected migration and recovery passed.
 Charlie confirmed continuous locked playback through 15 recordings and
 14 automatic transitions on his Pixel 6 Pro with Firefox 162. Each song
 counted once. The live administrator check and scoped cleanup passed.
 MP-03 is restored on private HTTPS. The temporary evaluator is gone.
+The [engineering record](docs/wst-mp07.md#verification-identity) retains
+the accepted automated and physical evidence for MP-08.
 Production WST remains on 1.0.0 and schema 0004. MP-08 has not started.
 
 **[WST-MP-06 presentation and PWA installation](docs/wst-mp06.md)

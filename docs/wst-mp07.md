@@ -1,8 +1,9 @@
 # MP-07 integrated engineering review
 
-**Engineering verification complete, January 1, 2027.** The sustained
-Pixel test and restoration passed. Formal acceptance remains with
-Charlie and the architect.
+**Formally closed January 1, 2027.** Charlie and the architect accepted
+WST-MP-07 without reservation. The accepted baseline includes the fixes
+and regressions in `c41f8e7`, the integrated review and recovery rehearsal
+in `34bd269`, and the Pixel 6 Pro and restoration evidence in `a21c328`.
 No release, version change, production migration or MP-08 work.
 
 ## Baseline and scope
@@ -264,9 +265,9 @@ needed a restart.
 ## Readiness assessment
 
 The reviewed application passed repository, installed-artifact, recovery
-and field checks. No known release-blocking defect remains. Recommend
-MP-07 acceptance by Charlie and the architect. Their approval is still
-required for formal closure. The operational installation and verification
+and field checks. No known release-blocking defect remains. Carry the
+accepted automated results, artifact identity, recovery rehearsal and
+physical evidence forward to MP-08. The operational installation and verification
 of the newly versioned release belong to MP-08. Healthy-signal cellular
 streaming and the next actual certificate renewal remain observations.
 
