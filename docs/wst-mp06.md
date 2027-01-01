@@ -404,6 +404,9 @@ restarted Animal. A second Previous within the first three seconds
 returned to Bon Jovi's It's My Life. At 09:15:35 PST Animal had no
 credited plays and It's My Life had two, consistent with a short visit
 to Animal and a qualifying replay after returning to Bon Jovi.
+The owner paused It's My Life using the earbuds for about 20 seconds
+and resumed from the same position. At 09:17:04 PST the play count was
+still two and the qualification timestamp was unchanged.
 
 ### Evaluation closeout
 
