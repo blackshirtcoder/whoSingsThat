@@ -31,8 +31,9 @@ the next song. Bluetooth earbuds passed Pause, Resume, Next and both
 Previous behaviors. Standalone relaunch retained the session and restored
 song 6 of 15 paused at 2:01 without duplicate credit.
 Val's Pixel 11 launched standalone with an empty queue and ordinary
-listener access. Simultaneous playback and the Pixel 11 locked transition
-and resume checks remain open.
+listener access. The two listeners had independent preferences and play
+counts. Pausing the Pixel 6 Pro left the Pixel 11 playing. The Pixel 11
+locked transition and resume checks remain open.
 Restore MP-03 after phone testing
 and [device cleanup](docs/wst-mp06.md#evaluation-closeout). Automatic
 rollback is scheduled for January 3 at 08:18:57 PST. MP-07 has not started.

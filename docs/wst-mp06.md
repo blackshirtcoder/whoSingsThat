@@ -426,6 +426,12 @@ Charlie and Val. Only Charlie had administrator privileges. Both listeners
 had Sequential, Repeat Off and Skip disliked songs enabled. Val had zero
 counted plays and Charlie had eight before the simultaneous playback test.
 
+With both phones unlocked, the owner paused the Pixel 6 Pro and Val's
+Pixel 11 continued playing. At 09:32:11 PST Skip disliked songs was
+off for Val and still on for Charlie. Val had one play of Al Stewart's
+On the Border. Charlie still had eight total plays, including two for
+Bon Jovi. Both sessions remained active.
+
 ### Evaluation closeout
 
 1. **Before normal rollback**, pause and close the installed window and
