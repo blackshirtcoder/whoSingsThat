@@ -392,6 +392,13 @@ the owner woke the screen and resumed from the card without unlocking.
 Playback continued normally. At 09:10:59 PST the recording still had
 one credit with the original qualification time.
 
+The owner unlocked the Pixel 6 Pro, returned to the home screen and
+opened another app. Playback continued in the background. Pause and
+Resume in the notification shade worked during Big Bad Voodoo Daddy.
+The owner then heard the automatic transition to Bon Jovi, and the
+open notification shade updated to It's My Life with the correct artist.
+At 09:13:51 PST the evaluation database showed one play for each song.
+
 ### Evaluation closeout
 
 1. **Before normal rollback**, pause and close the installed window and

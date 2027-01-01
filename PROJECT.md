@@ -24,8 +24,10 @@ passed the LAN and Tailscale checks. On the Pixel 6 Pro the first two
 locked transitions fell silent within seconds, while the foreground test passed.
 The [updated evaluator](docs/wst-mp06.md#evaluation-update-january-1-at-0902-pst)
 includes `5a2ad66` and `b294a29`. The owner heard two consecutive
-automatic transitions during the locked retest. Each new song received
-one play credit.
+automatic transitions during the locked retest and a third with another
+app open. Each new song received one play credit. Lock-screen and
+notification Pause and Resume worked, and the notification updated to
+the next song.
 Restore MP-03 after phone testing
 and [device cleanup](docs/wst-mp06.md#evaluation-closeout). Automatic
 rollback is scheduled for January 3 at 08:18:57 PST. MP-07 has not started.
