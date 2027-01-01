@@ -1,5 +1,13 @@
 # Who Sings That? — PROJECT.md
 
+**[WST-MAINT-02 playlist collection filter investigation](docs/wst-maint02.md)
+accepted by Charlie and the architect and closed January 1, 2027.**
+Local Firefox and API checks found no defect. Source → Songs → Directory
+controls playlist additions independently of Catalog Songs and Destination
+filters. The historical cause remains unknown. The [Firefox regression
+suite](docs/development.md#firefox-regressions) now covers nine collection
+workflows. No application change or deployment was required.
+
 **[MP-08 release and deployment](docs/wst-mp08.md) · January 1, 2027.**
 Wxclock runs [v1.1.0](docs/release-notes-v1.1.0.md) on `0005_player`.
 The [player](https://wxclock-ts.tail0ef8e2.ts.net/) and

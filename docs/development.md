@@ -134,7 +134,7 @@ git diff --check
 
 The Node command reports individual test cases. [DBX-11](wst-dbx11.md) covers signed scoring and surrender. The accepted H2 baseline
 was 1,360 Python tests and 145 JavaScript cases across 18 files, and all
-13 Firefox runners below passed.
+13 Firefox runners at that checkpoint passed.
 Python HTTP and WebSocket tests explicitly initialize disposable databases
 and can require ephemeral loopback sockets.
 
@@ -212,6 +212,7 @@ wst_browser run_gameplay_enhancements --screenshots "$wst_browser_output/gamepla
 wst_browser run_game_history_regressions --screenshots "$wst_browser_output/history"
 wst_browser run_live_lifecycle
 wst_browser run_playback_scoring_regressions --screenshots "$wst_browser_output/scoring"
+wst_browser run_playlist_collection_regressions
 wst_browser run_playlist_sort_regressions "$wst_browser_output/playlist-sort"
 wst_browser run_portable_playlist_regressions
 .venv/bin/python tests/browser/run_presentation_sort_regressions.py \
