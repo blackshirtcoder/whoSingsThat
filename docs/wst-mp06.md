@@ -446,6 +446,14 @@ original session remained active, Skip disliked songs was still off in
 the database and both play counts were unchanged. Charlie's session,
 preference and eight credited plays were unaffected.
 
+The owner confirmed the restored Listening test queue showed 2 of 15
+and Skip disliked songs remained unchecked. Play resumed at 1:22 and
+the owner paused again at 1:32. At 09:37:59 PST Val still had exactly
+one play of each recording, with the same last-heard times. Charlie
+still had eight credits and Skip disliked songs enabled. This completes
+the planned phone checks. Device cleanup, restoration and formal review
+remain outstanding.
+
 ### Evaluation closeout
 
 1. **Before normal rollback**, pause and close the installed window and

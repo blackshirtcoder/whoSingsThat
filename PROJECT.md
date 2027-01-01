@@ -34,9 +34,10 @@ Val's Pixel 11 launched standalone with an empty queue and ordinary
 listener access. The two listeners had independent preferences and play
 counts. Pausing the Pixel 6 Pro left the Pixel 11 playing. On the Pixel 11
 the next song played audibly for 75 seconds while locked. Relaunch
-retained Val's session and restored the same song paused at 1:22.
-Restore MP-03 after phone testing
-and [device cleanup](docs/wst-mp06.md#evaluation-closeout). Automatic
+retained Val's session and preference, restored song 2 of 15 paused at
+1:22 and resumed there without duplicate credit. The planned phone
+checks are complete. Restore MP-03 after
+[device cleanup](docs/wst-mp06.md#evaluation-closeout). Automatic
 rollback is scheduled for January 3 at 08:18:57 PST. MP-07 has not started.
 
 **[WST-MP-05 functional player](docs/wst-mp05.md) formally accepted and
