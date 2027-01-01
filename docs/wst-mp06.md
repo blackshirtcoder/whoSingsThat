@@ -271,20 +271,35 @@ recording to shorten the wait for a natural transition.
 
 ### Initial phone observation, January 1
 
-The owner installed the PWA, launched it from the Android home screen,
+The owner installed the PWA on a Pixel 6 Pro, launched it from the Android home screen,
 signed in with Google and started the Listening test playlist. After
 seeking to about 20 seconds before the first song ended and locking
 the phone, the owner heard the transition and about 3–5 seconds of the
 second song, followed by silence. This transition does not establish
-sustained locked playback.
+sustained locked playback. The launch icon had a Firefox badge and Firefox
+was the default browser. The exact browser and version were not measured.
 
 Before unlock, HTTPS and the evaluation worker were active with no
 restarts. Only the first sequential recording had a credited play.
 The second evaluation copy decoded locally for 217.44 seconds. Each
-of the first 45 seconds contained audio. Neither the credit count nor
-the server checks identify what happened on the phone. This build has
-no MP-03 event trace. Check the lock-screen media card, player position
-and response to wake and unlock before changing playback.
+of the first 45 seconds contained audio, as did seconds 58–68.
+
+The lock-screen card showed the second song and roughly 20% progress.
+After unlock the player showed **Retry**, a stationary 1:02 and
+“Recording unavailable. Check your connection, then retry.” One tap
+restored sound immediately on Undercover Angel by Alan O’Day. The owner
+paused at 1:49 and observed “A play could not be saved.” The second
+song still had zero credited plays. Elapsed time on a display alone
+cannot establish audible playback or the time the warning appeared.
+
+In a disposable fixture on Steve, a pause followed by a simulated media
+error at 1:02 reproduced the same Retry state. Desktop Firefox and Chromium
+both resumed the same occurrence and credited it once with the accelerated
+threshold. In a separate Firefox run, blocking all four credit submissions
+produced the save warning before Pause. Reconnection after exhaustion did
+not resubmit the credit. This is one way to produce the warning. The
+phone's media error code and request outcomes remain unknown because the
+evaluation build has no MP-03 event trace.
 
 ### Evaluation closeout
 
