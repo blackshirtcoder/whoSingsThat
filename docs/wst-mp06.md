@@ -1,7 +1,9 @@
 # MP-06 — Player presentation and standalone installation
 
-**Steve review build, December 31, 2026. Presentation acceptance and
-physical evaluation pending.** The [v1.1.0 specification](music-player.md)
+**Presentation formally accepted by the owner and architect on December 31,
+2026.** All supplied screenshots and icon variants are approved. No further
+presentation changes were requested. MP-06 remains open pending physical
+acceptance. The [v1.1.0 specification](music-player.md)
 and [owner feedback](wst-mp05.md#owner-feedback-for-mp-06) guide this work.
 Wxclock still serves v1.0.0 on schema 0004 and the independent MP-03 prototype.
 
@@ -127,38 +129,68 @@ PYTHONPATH="$PWD" uv run --locked --with playwright==1.56.0 python \
 
 ## Proposed physical evaluation and rollback
 
-**Proposal only.** Obtain presentation acceptance first. Before any host
-change, confirm the installed units and files, present the exact change
-and rollback procedure and obtain separate owner authorization. No phone
-installation or live Google test has occurred in MP-06.
+**Awaiting separate owner authorization.** This is a proposed two-hour
+window starting at HTTPS cutover. The plan uses the repository records
+for [private ingress](wst-mp02a.md), [Google sign-in](wst-mp02b.md) and
+[the experimental player](wst-mp03.md#isolation). Confirm actual host
+state before staging. No MP-06 host change or physical test has occurred.
 
-1. Reserve a short window for the private HTTPS origin. Save the current
-   `/etc/mp-https/Caddyfile`, verify its checksum and validate a rollback
-   copy. Keep `mp-auth.service`, `mp-auth.socket`, `/run/mp-auth.sock`,
-   the existing `auth.conf` dependency, `/opt/mp-auth` and `/var/lib/mp-auth`
-   intact. Keep certificate renewal, DNS, binds and firewall rules unchanged.
-2. Stage a separate evaluation wheel and environment, a temporary
-   `mp-eval.service` and `mp-eval.socket` on `/run/mp-eval.sock` with
-   `mp-ingress` access. Serve the private application only. Use a separate
-   user, fresh 0005 database, explicitly authorized test listeners, isolated
-   audio copies and a systemd credential from the existing approved Google
-   registration. Deny access to live WST storage, prototype state and backups.
-   Do not run the synthetic login fixture on wxclock.
-3. Validate a temporary Caddyfile using the MP-06 allowlist and evaluation
-   socket. A controlled restart of `mp-https.service` would temporarily
-   replace the prototype on the same hostname. Root, denial and auth routes
-   would reach the evaluation app. Prototype `/protected`, `/player.js`,
-   `/audio/1` through `/audio/15` and `/events` would be unavailable.
-   The integrated player, installation assets, protected administration
-   and APIs would use disposable data. No changes to the production service,
-   port 8000, OTT, KOGR or Google registration.
-4. On any access or isolation failure, or at window end, restore the saved
-   Caddyfile, validate it, restart the HTTPS service and verify prototype
-   sign-in and playback. Confirm the evaluation routes are gone and check
-   existing service access. Stop and remove only the temporary units,
-   socket, environment and disposable data. Remove the evaluation home
-   screen app and sign out before rollback. Preserve prototype cookies,
-   diagnostics and local storage. Do not clear the whole origin.
+1. **Preflight.** On Steve, build and test the isolated launcher, units,
+   route configuration and rollback against disposable fixtures. On wxclock
+   verify current services, routes, disk space, mounts and backup exclusions. Preserve
+   and validate a root-only copy of the active Caddyfile and record its
+   checksum. Stop before cutover on a material mismatch or failed check.
+2. **Separate application.** Stage a wheel built from the reviewed code, isolated environment
+   and temporary launcher in `/opt/mp-eval`. Use runtime-only systemd units
+   `mp-eval.service` and `mp-eval.socket` under `/run/systemd/system`, a
+   separate service identity and `/run/mp-eval.sock` (root:mp-ingress,
+   0660). Initialize the normal application lifespan and serve only its
+   private ASGI application. The production launcher expects a different
+   socket. Leave its checks intact. No TCP listener or development login.
+3. **Disposable data.** Initialize a fresh schema 0005_player database
+   under `/var/lib/mp-eval`. Use a one-time staging step to verify and
+   copy only the 15 approved MP-03 recordings using the existing queue
+   manifest and mount list. Use independent files, a small playlist and
+   read-only media access. No production database access, music sync or
+   prototype identity, session or trace import. Deny the running evaluator
+   access to WST and prototype storage, the original music tree and backups.
+   Deliver the existing `/etc/mp-auth/google.json` through systemd credentials.
+   Use only Charlie and Val's approved addresses, with Charlie as administrator
+   and Val as listener. Require real Google sign-in and fresh evaluation
+   sessions. Keep credentials, codes and cookies out of logs and artifacts.
+4. **Temporary ingress.** Validate a separate `/run/mp-eval-ingress/Caddyfile`
+   and use a runtime-only `mp-https.service.d/90-mp-eval.conf` override to
+   validate and run it. Leave `/etc/mp-https/Caddyfile`, the existing
+   `auth.conf`, `mp-auth.service`, `mp-auth.socket`, `/run/mp-auth.sock`,
+   prototype files and data intact. Arm a timed rollback before restarting
+   `mp-https.service`. Keep the same private hostname, binds, credentials,
+   certificate renewal, firewall, DNS and Google callback.
+5. **Window impact.** The prototype is unavailable over HTTPS during the
+   window. Close its tabs first. Root, denial and auth routes go to the
+   evaluator. The [MP-06 route allowlist](../deploy/wxclock/player/Caddyfile)
+   serves the player, installation assets, protected media and APIs, and
+   administrator-only access to the disposable WST administration interface. Prototype
+   `/protected`, `/player.js`, `/audio/1` through `/audio/15` and `/events`
+   are unavailable. Check route denials, authenticated boundaries and
+   ordinary service access before phone testing. No changes to WST v1.0.0,
+   schema 0004, port 8000, OTT or KOGR.
+6. **Rollback.** Restore immediately on a failed isolation or availability
+   check, owner request, completion or timeout. Remove only the evaluation
+   ingress override, reload systemd, restart `mp-https.service` and verify
+   the original configuration checksum, prototype sign-in and playback,
+   evaluation route withdrawal and existing service access. Stop and remove
+   only evaluation units, code, credentials supplied at runtime and disposable
+   data. Retain sanitized results. The timer provides a fallback if the
+   operator disconnects. Do not extend the window without authorization.
+
+The hostname and browser origin are shared. The prototype uses
+`__Host-mp-*` cookies and the evaluator uses `__Host-wst-*`. The browser
+can send both sets to the same host. Neither backend should consume the
+other's session. Use fresh evaluation listener IDs for local queues. At
+normal completion, sign out and remove the evaluation home-screen app
+before rollback. Do not clear the whole origin. Removing the icon may
+leave browser-local evaluation state. Emergency rollback takes priority
+over phone cleanup.
 
 ### Phone checks after authorization
 
