@@ -20,10 +20,12 @@ The owner and architect authorized the [isolated Android evaluation](docs/wst-mp
 No phones were tested December 31. Automatic rollback completed and the
 original prototype and removal of all evaluation units and data were
 verified before restaging. On January 1, 2027 a fresh 48-hour evaluation
-passed the LAN and Tailscale checks. On the Pixel 6 Pro both locked
-transitions fell silent within seconds, while the foreground test passed.
+passed the LAN and Tailscale checks. On the Pixel 6 Pro the first two
+locked transitions fell silent within seconds, while the foreground test passed.
 The [updated evaluator](docs/wst-mp06.md#evaluation-update-january-1-at-0902-pst)
-includes `5a2ad66` and `b294a29` and awaits a physical retest.
+includes `5a2ad66` and `b294a29`. The owner heard two consecutive
+automatic transitions during the locked retest. Each new song received
+one play credit.
 Restore MP-03 after phone testing
 and [device cleanup](docs/wst-mp06.md#evaluation-closeout). Automatic
 rollback is scheduled for January 3 at 08:18:57 PST. MP-07 has not started.

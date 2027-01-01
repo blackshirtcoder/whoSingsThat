@@ -370,8 +370,21 @@ the desktop Firefox and Chromium player scenarios and standalone
 Chromium installation. The running evaluation identity verified all
 three replacement hashes. LAN and Tailscale HTTPS checks passed,
 including denial of anonymous access to both scripts, media and APIs.
-No services restarted. Close and reopen the installed player to load
-the new assets. The previous paused position was 2:11 on Venus.
+No services restarted. The previous paused position was 2:11 on Venus.
+
+### Pixel 6 Pro retest, January 1
+
+The owner heard Venus advance automatically to Walking Down Your Street
+by The Bangles. The new recording remained audible past 1:15 with the
+phone still locked. At 09:06:50 PST the evaluation database already
+showed one credited play for that recording. Venus still had one credit.
+The owner then heard Big Bad Voodoo Daddy start and continue playing.
+At 09:08:57 PST the database showed one credit each for Venus, The
+Bangles and Big Bad Voodoo Daddy. The two new qualification timestamps
+were 183 seconds apart, consistent with the 182.81-second Bangles track.
+The owner confirmed audibility and the server confirmed credit. These
+two transitions are encouraging evidence for the revised build. The
+original failure mechanism remains unconfirmed.
 
 ### Evaluation closeout
 
