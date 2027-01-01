@@ -408,6 +408,14 @@ The owner paused It's My Life using the earbuds for about 20 seconds
 and resumed from the same position. At 09:17:04 PST the play count was
 still two and the qualification timestamp was unchanged.
 
+The owner paused It's My Life at 2:01 in the foreground, swiped the
+installed player away and relaunched it from the home-screen icon.
+The same song opened paused at 2:01, resumed there on Play and was
+paused again at 2:17. At 09:19:48 PST the evaluator still had one
+session dating from the original sign-in. The play count remained two
+and the last-heard time was unchanged. The owner did not separately
+report the displayed queue number.
+
 ### Evaluation closeout
 
 1. **Before normal rollback**, pause and close the installed window and

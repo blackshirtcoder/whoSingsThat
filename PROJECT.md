@@ -28,7 +28,9 @@ automatic transitions during the locked retest and a third with another
 app open. Each new song received one play credit. Lock-screen and
 notification Pause and Resume worked, and the notification updated to
 the next song. Bluetooth earbuds passed Pause, Resume, Next and both
-Previous behaviors.
+Previous behaviors. Relaunch from the home screen retained the session
+and restored the same song paused at 2:01 without duplicate credit.
+The Pixel 11 and independent listener checks remain open.
 Restore MP-03 after phone testing
 and [device cleanup](docs/wst-mp06.md#evaluation-closeout). Automatic
 rollback is scheduled for January 3 at 08:18:57 PST. MP-07 has not started.
