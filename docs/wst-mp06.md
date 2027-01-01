@@ -399,6 +399,12 @@ The owner then heard the automatic transition to Bon Jovi, and the
 open notification shade updated to It's My Life with the correct artist.
 At 09:13:51 PST the evaluation database showed one play for each song.
 
+With Bluetooth earbuds, Next selected Def Leppard's Animal. Previous
+restarted Animal. A second Previous within the first three seconds
+returned to Bon Jovi's It's My Life. At 09:15:35 PST Animal had no
+credited plays and It's My Life had two, consistent with a short visit
+to Animal and a qualifying replay after returning to Bon Jovi.
+
 ### Evaluation closeout
 
 1. **Before normal rollback**, pause and close the installed window and
