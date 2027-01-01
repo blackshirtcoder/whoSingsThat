@@ -226,7 +226,7 @@ async function initialize() {
     if (state.index + 1 < state.rows.length) return move(state.index + 1, true);
     state.finished = true;
     save();
-    if (prefs.repeat === "all") void anotherPass(true);
+    if (prefs.repeat === "all") return anotherPass(true);
   }
   function previous() {
     if (!current() || locked) return;

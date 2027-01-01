@@ -124,19 +124,19 @@ export function transport(audio, callbacks) {
     cancel();
     wanted = failed = false;
     attempts = 0;
-    audio.pause();
+    if (!autoplay) audio.pause();
     track = item;
     seekPosition = position = resume;
     pending = resume || null;
-    audio.src = "/api/player/tracks/" + track.track_id + "/media";
-    audio.load();
     if (media && window.MediaMetadata) {
       try { media.metadata = new MediaMetadata({ title: track.title, artist: track.artist }); }
       catch { /* Metadata is optional. */ }
     }
+    audio.src = "/api/player/tracks/" + track.track_id + "/media";
+    audio.load();
+    if (autoplay) return start();
     report("paused");
     render("Ready");
-    if (autoplay) start();
   }
   function close() {
     pause();
@@ -192,15 +192,20 @@ export function transport(audio, callbacks) {
   audio.onpause = () => {
     if (wanted && !retry && audio.paused && !audio.ended && !audio.error && audio.readyState) pause();
   };
-  audio.onended = () => {
+  audio.onended = async () => {
     if (!audio.ended || !wanted || retry) return;
     if (audio.error || audio.currentTime + 1 < track.duration_seconds) return recover();
     sample(true);
     cancel();
     wanted = false;
+    // Keep the media session active across automatic transitions. Only
+    // Repeat All needs to wait for a new source before it can load a track.
+    const token = generation;
+    const refresh = callbacks.end();
+    if (refresh) await refresh;
+    if (token !== generation) return;
     report("none");
-    render("Queue finished");
-    callbacks.end();
+    if (!refresh) render("Queue finished");
   };
   audio.onerror = () => {
     if (!audio.error || !track) return;

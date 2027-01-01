@@ -20,6 +20,13 @@ ROOT = Path(__file__).resolve().parents[2]
 ACTIONS = """
 window.actions = {};
 if (navigator.mediaSession) {
+  window.states = [];
+  const session = navigator.mediaSession;
+  const state = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(session), 'playbackState');
+  Object.defineProperty(session, 'playbackState', {
+    get() { return state.get.call(this); },
+    set(value) { states.push(value); state.set.call(this, value); }
+  });
   const original = navigator.mediaSession.setActionHandler.bind(navigator.mediaSession);
   navigator.mediaSession.setActionHandler = (name, handler) => {
     actions[name] = handler;
@@ -189,9 +196,14 @@ def exercise(browser, origin, screenshots):
         title.to_have_text("Blue Horizon")
     print("Controls, credit and resume passed", flush=True)
     select(page, "collection", "Shorts")
+    page.evaluate("if (window.states) states.length = 0")
     page.click("#toggle")
     title.to_have_text("Nightfall")
     status.to_have_text("Queue finished")
+    if page.evaluate("!!navigator.mediaSession"):
+        states = page.evaluate("window.states")
+        assert states.count("playing") >= 2 and states[-1] == "none", states
+        assert set(states[:-1]) == {"playing"}, states
     count(page, 6, 1)
     count(page, 7, 1)
     expect(page.locator("#next")).to_be_disabled()

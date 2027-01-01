@@ -60,7 +60,8 @@ The account menu shows the listener and, for administrators, the role and
 Administration link. Sign out revokes the session. The subsequent Google
 sign-in requests account selection. The dedicated Switch account control
 is gone. The server still enforces the [MP-04 boundary](wst-mp04.md#process-and-ingress).
-The MP-05 audio transport, queue and credit modules are unchanged.
+The presentation build retained the MP-05 audio transport, queue and
+credit modules. See the [subsequent playback test](#second-locked-transition-january-1).
 
 ## App identity and installation
 
@@ -320,13 +321,38 @@ remains open.
 On Steve the player now clears the play warning on a new occurrence,
 labels a delayed failure as an earlier play and clears that warning on a
 successful current credit without removing unrelated notices. This change
-does not alter retries, playback or credit accounting. The running
-evaluation still uses the original wheel. Steve passed 162 JavaScript
+does not alter retries, playback or credit accounting. The initial phone
+runs used the original wheel. Steve passed 162 JavaScript
 tests, 28 focused Python tests and the desktop Firefox and Chromium
 player scenarios. The new test delays a rejection across a replay of
 the same recording and verifies that the next successful save clears
 only the credit warning. It passed separately on Firefox after correcting
 test timing. Chromium also passed its standalone installation check.
+
+### Second locked transition, January 1
+
+Undercover Angel resumed from 1:20 and finished normally with the phone
+locked. Bananarama's Venus began automatically. The owner timed less than
+four seconds of audible playback before silence. On unlock the owner
+heard Venus resume without tapping Play, saw about 0:48 and a brief
+buffering message, then saw the previous save warning. The owner paused
+at 2:11.
+
+The third recording decoded through 228.65 seconds with audio at the
+reported interruption. Both services stayed up. At 08:57:52 PST Venus
+had zero credits. At 08:58:13 the server had received one credit with
+a qualification timestamp near 08:57:11. This is evidence of a delayed
+submission and client-reported progress. It cannot establish how much
+audio reached the listener. Both locked transitions failed while the
+foreground comparison passed.
+
+Desktop Firefox and Chromium showed the player explicitly setting Media
+Session to playing, none, paused, playing, none for two successive songs.
+The MP-03 prototype kept the session active during the transition. The
+candidate restores that behavior, sets metadata before changing the source
+and avoids a redundant pause and a premature queue completion announcement.
+The browser regression checks for both playing events and a single final
+stop. A physical retest is required to evaluate the effect on Android.
 
 ### Evaluation closeout
 
