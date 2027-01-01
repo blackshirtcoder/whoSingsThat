@@ -4,9 +4,9 @@
 The owner and architect approved this specification and resolved all four
 design questions.
 This specification governs v1.1.0 and supersedes conflicting feasibility
-proposals. [WST v1.0.0](wst-rel01.md) remains the released game and
-administration system with expanded recording metadata. The retained
-[experimental player](wst-mp03.md) is separate from production WST.
+proposals. At approval [WST v1.0.0](wst-rel01.md) and the
+[experimental player](wst-mp03.md) ran separately. The
+[MP-08 deployment](wst-mp08.md) supersedes both installations.
 
 | Release | Scope |
 | --- | --- |

@@ -10,7 +10,7 @@ scoring, and completed-game history. Players join in their browsers.
 Open the player in Firefox on Android, choose Install, launch the icon
 and sign in with an approved Google account. The
 [LAN game](http://wxclock.local:8000/) remains open to participants.
-Wxclock is the sole operational host.
+Wxclock is the sole operational host. See the [deployment and recovery evidence](docs/wst-mp08.md).
 Use [wxclock over Tailscale](http://100.126.165.88:8000/) when traveling.
 [DBX-05](docs/wst-dbx05.md) covers Steve’s retirement, isolated development
 and the standalone MusicBrainz lookup on wxclock.

@@ -1,6 +1,12 @@
 # Who Sings That? — PROJECT.md
 
-**MP-08 underway.** Preparing [v1.1.0](docs/release-notes-v1.1.0.md) from the accepted MP-07 implementation. Production verification and joint acceptance pending.
+**[MP-08 release and deployment](docs/wst-mp08.md) · January 1, 2027.**
+Wxclock runs [v1.1.0](docs/release-notes-v1.1.0.md) on `0005_player`.
+The [player](https://wxclock-ts.tail0ef8e2.ts.net/) and
+[administration](https://wxclock-ts.tail0ef8e2.ts.net/admin) use private
+Google sign-in. Game participants still join without Google. The prototype
+has been retired. Production phone checks and formal owner and architect
+acceptance remain pending. Earlier sections describe their own checkpoints.
 
 **WST-REL-01 closed December 31, 2026 — [v1.0.0 released](docs/release-notes-v1.0.0.md).**
 Charlie and the architect concluded candidate evaluation after DBX-16.
@@ -76,13 +82,13 @@ MP-05 remembers which plays have already received credit on restore
 even after the [30-day retry window](docs/music-player.md#listening-statistics)
 expires. MP-06 verified Google sign-in and physical playback in isolation.
 [Production integration and recovery rehearsals](docs/wst-mp04.md#integration-still-required)
-remain outstanding.
+were pending at that checkpoint.
 
 **WST-MP-DESIGN accepted and closed December 31, 2026.** The owner and
 architect resolved all four questions in the [v1.1.0 product specification](docs/music-player.md).
-Retain the isolated experimental player on wxclock
-until the authorized production transition. No prototype data migration is
-required. Production administration still uses the v1.0.0 access model.
+The isolated experimental player remained on wxclock until the authorized
+production transition. No prototype data migrated. At design approval
+administration used the v1.0.0 access model.
 
 [MP-01 architecture](docs/wst-mp01.md), [MP-02A private HTTPS](docs/wst-mp02a.md),
 [MP-02B Google OIDC](docs/wst-mp02b.md) and [MP-03 mobile playback](docs/wst-mp03.md)
@@ -265,7 +271,7 @@ and [recovery runbook](docs/wxclock-recovery.md). The feature freeze continues.
 
 v1.0.0 completes the game and administration work, including expanded
 catalog metadata. The [music player specification](docs/music-player.md)
-governs the next releases. Cross-device listening-session resumption and
+governs v1.1.0. Cross-device listening-session resumption and
 genre classification remain future enhancements subject to approval.
 The current database initialization policy is in roadmap Assignment E.
 
@@ -290,7 +296,7 @@ administrative song preview.
 | v1.0.0-rc.2 | Playlist preparation fix | Released 2026-12-21 |
 | v1.0.0-rc.3 | Administration and gameplay enhancements | Published December 28, 2026. See [RC3](docs/release-notes-v1.0.0-rc.3.md). |
 | v1.0.0 | Game, administration and expanded metadata | Released and deployed December 30, 2026 Pacific. See [REL-01](docs/wst-rel01.md). |
-| v1.1.0 | Personal player, Google OIDC, listener management, authenticated WST administration, standalone PWA, ratings and listening statistics | Specification approved |
+| v1.1.0 | Personal player, Google OIDC, listener management, authenticated WST administration, standalone PWA, ratings and listening statistics | Deployed January 1, 2027. [MP-08](docs/wst-mp08.md) pending acceptance. |
 | v1.2.0 | Personal ratings and listening statistics in catalog and playlist curation | Planned |
 
 The annotated `v0.2.0` tag points to release commit
