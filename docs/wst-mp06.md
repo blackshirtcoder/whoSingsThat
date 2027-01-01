@@ -386,6 +386,12 @@ The owner confirmed audibility and the server confirmed credit. These
 two transitions are encouraging evidence for the revised build. The
 original failure mechanism remains unconfirmed.
 
+During Big Bad Voodoo Daddy the owner woke the locked screen, paused
+from the media card and let the screen go dark. After about 15 seconds
+the owner woke the screen and resumed from the card without unlocking.
+Playback continued normally. At 09:10:59 PST the recording still had
+one credit with the original qualification time.
+
 ### Evaluation closeout
 
 1. **Before normal rollback**, pause and close the installed window and
