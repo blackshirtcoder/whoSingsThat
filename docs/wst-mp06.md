@@ -134,7 +134,7 @@ PYTHONPATH="$PWD" uv run --locked --with playwright==1.56.0 python \
 48-hour window on January 1, 2027. The host confirmed automatic rollback
 for **January 3 at 08:18:57 PST** before and after the HTTPS restart.
 Restore the original experimental environment as soon as physical testing
-and device cleanup are complete. Phone results remain pending.
+and device cleanup are complete. Physical acceptance remains pending.
 The [evaluation files](../deploy/wxclock/mp-eval)
 are separate from the WST distribution. The procedure uses the existing
 [private ingress](wst-mp02a.md), [Google sign-in](wst-mp02b.md) and
@@ -268,6 +268,23 @@ recording to shorten the wait for a natural transition.
   queue while the first phone plays, then a locked transition and resume.
   Record any browser handoff or layout differences. Keep the known
   [Chrome limitation](wst-mp03.md) separate from Firefox results.
+
+### Initial phone observation, January 1
+
+The owner installed the PWA, launched it from the Android home screen,
+signed in with Google and started the Listening test playlist. After
+seeking to about 20 seconds before the first song ended and locking
+the phone, the owner heard the transition and about 3–5 seconds of the
+second song, followed by silence. This transition does not establish
+sustained locked playback.
+
+Before unlock, HTTPS and the evaluation worker were active with no
+restarts. Only the first sequential recording had a credited play.
+The second evaluation copy decoded locally for 217.44 seconds. Each
+of the first 45 seconds contained audio. Neither the credit count nor
+the server checks identify what happened on the phone. This build has
+no MP-03 event trace. Check the lock-screen media card, player position
+and response to wake and unlock before changing playback.
 
 ### Evaluation closeout
 
