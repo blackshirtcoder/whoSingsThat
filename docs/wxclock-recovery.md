@@ -90,8 +90,8 @@ A separate private verification copy runs with query_only after opening
 a writable file so SQLite evaluates CHECK constraints. Verification
 compares the exact schema and revision pair, integrity, foreign keys,
 row counts and M02 logical hashes of every table including sequences.
-The v1.0.0 verifier recognizes the original production baseline,
-`0002_recording_metadata`, `0003_neither_score` and `0004_deck_release_year`. Keep this reader
+The v1.1.0 verifier recognizes the original production baseline,
+`0002_recording_metadata`, `0003_neither_score`, `0004_deck_release_year` and `0005_player`. Keep this reader
 for old and new generations.
 A release label alone does not determine the database revision.
 Canonical JSON uses sorted keys, compact separators, unescaped Unicode
@@ -138,7 +138,7 @@ sudo /usr/local/sbin/wst-backup replicate --kind deployment
 ```
 
 v1.0.0 retains format 1 and the DBX-16 file list.
-The reader checks v1.0.0, RC1, RC2, the notification build, DBX-09, DBX-12, DBX-15 and DBX-16 against
+The reader checks v1.1.0, v1.0.0, RC1, RC2, the notification build, DBX-09, DBX-12, DBX-15 and DBX-16 against
 their own pinned artifacts. Keep it when rolling back the application.
 Review pins for every retained release before any
 later upgrade. Never relabel prior snapshots.
@@ -239,6 +239,11 @@ mkdir recovery
 cd recovery
 tar -xf "$archive" --no-same-owner
 case "$(cat SOURCE-REVISION)" in
+  "def73ccf53b36bdfcf6739bf712a529b3d54a7df")
+    version=1.1.0
+    archive_sha=4415a1ae223aca18a0f700b60d64915c6b403c27c07601964c3b20704048fa10
+    inner_sha=ef6be6ce31e39551796aaeac62bb187be830a27e46a2ad21e63ccc65aed54d17
+    ;;
   "9fc7be28c8ac0908b8a1b2f6e700c50e34d7f133")
     version=1.0.0
     archive_sha=ceb77fa8680a1f9c6c19d0951046e174e1b6b1145a16cee11dbab8c82a5e29b1
@@ -294,7 +299,7 @@ venv/bin/python -I -m pip check
 venv/bin/python -IB -c 'import sys, importlib.metadata as m; print(sys.version, m.version("whosingsthat"))'
 ```
 
-5. Expect CPython 3.14.10, WST matching the selected release and 59 applicable dependency
+5. Expect CPython 3.14.10, WST matching the selected release and 64 applicable dependency pins for v1.1.0, 59
    pins for v1.0.0, DBX-16, DBX-15, DBX-12 and DBX-09 (58 for earlier builds). Compare each recovered
    host file with the manifest. For a replacement host rebuild the venv at its final path. Recreate the
    non-login wst account and M03 ownership and confinement. Use the
@@ -324,7 +329,7 @@ venv/bin/python -IB -c 'import sys, importlib.metadata as m; print(sys.version, 
 
 Reserve a quiet window, verify no game or maintenance is active and
 record the existing service and timer states. Pause only WST backup jobs
-and stop WST gracefully. Confirm no open SQLite handles. Preserve the
+and stop mp-https, WST and wst-private.socket gracefully. Keep the certificate timer from restarting ingress during recovery and restore it afterward. Confirm no open SQLite handles. Preserve the
 whole displaced database directory, including any WAL, SHM and journal
 files, as a protected rollback generation. Never mix sidecars. Prepare
 a fresh sibling directory on the same filesystem with wst:wst 0700
@@ -343,7 +348,7 @@ Escalate discrepancies to Charlie. Keep recovery copies until acceptance.
 The 1.0.0rc2+notify.1 helper verifies the original RC1 and RC2 packages
 and the wxclock notification build. Format 1, schema, backup schedules,
 storage and retention stay unchanged.
-Use the v1.0.0 reader for all retained identities.
+Use the v1.1.0 reader for all retained identities.
 For the notification build, SOURCE-REVISION identifies the
 base commit and the SHA-256 of the build input manifest in the offline
 bundle. It was built before a release commit. Verify the pinned bundle
@@ -476,10 +481,27 @@ database. Replacing it with the stopped copy in
 separate approval. The DBX-16 provider rollback above applies only to
 the earlier transition from DBX-15.
 
-## MP-04 preparation for schema 0005
+## v1.1.0 and schema 0005
 
-Development only. Follow the [transition and owner recovery procedure](wst-mp04.md)
-at an authorized rollout. Preserve the existing 0004 release and its stopped
+Use /root/wst-mp08/release and the verification steps above. Recover
+the shared mp-https base services, mp-ingress group, restricted network,
+DNS, Tailscale certificate timer and Caddy binary separately per MP-02A.
+Restore the four private ingress files from the deployment with no
+prototype overrides. Provision /etc/wst-private (root 0700) and google.json
+(root 0600, only client_id and client_secret from the registered web client).
+Keep the exact HTTPS callback /auth/callback. Preserve the DBX-16 provider.
+Enable wst.service and mp-https-cert.timer. WST requires its socket and
+the certificate job starts ingress. Verify root:mp-ingress 0660 on
+/run/wst-private.sock, both private addresses, sign-in, admin denial
+for ordinary listeners and HTTP game discovery.
+
+With ingress, WST and socket stopped, run as wst using
+`/opt/wst/venv/bin/python -I -m who_sings_that.database.listeners /var/lib/wst/wst.sqlite3 list`.
+Use bootstrap instead of list only on initial upgrade with no listeners.
+For lockout privately verify the owner UUID and address before using recover.
+It resets the binding and revokes owner sessions while keeping the UUID.
+See the [operator procedure](wst-mp04.md#later-installation-and-recovery).
+Preserve the existing 0004 release and its stopped
 backup. Verify the new schema digest, listener approvals, settings and
 personal counts after a test restore. The new capture clears sessions
 only in the snapshot. Run operator `revoke-all` on any alternative recovery
@@ -488,7 +510,9 @@ Treat email addresses and listening information as private plaintext.
 Keep /etc/wst-private/google.json and all TLS key material outside both
 backup classes. Reprovision them separately. The 1.1 deployment allowlist
 includes the private socket, WST and ingress drop-ins and Caddyfile.
-Register the release checksums only at release time.
+The separate cutover package under /var/backups/wst/mp08 and
+/mnt/synology01/Other/backups/WST/mp08 is outside daily rotation.
+Use standalone extraction above. Prefer newer verified 0005 dailies.
 
 ### Player rollback decision
 
@@ -500,7 +524,14 @@ If newer data exists, obtain an explicit owner decision on recovery and
 possible data loss before restoring the older snapshot. Prefer recovering
 forward on 0005. Never run a downgrade or overwrite the newer copy.
 
-Restore the matching runtime, units, ingress and credential arrangement
+Restoring 0004 loses all production player accounts, ratings, preferences,
+listening data and any later game or catalog changes. Use the stopped
+/var/backups/wst/pre-mp08/wst.sqlite3 and /opt/wst/venv.pre-mp08
+at the original paths after approval. Restore REL-01 base units, remove
+the player drop-ins and socket, reload systemd and keep private ingress
+and its start timer stopped. The former LAN admin has no login. Review
+that exposure before restarting. Retain the current backup reader
+for both generations. Restore the matching runtime and access configuration
 and verify access and data before resuming backups. A same-day daily
 capture can reuse an earlier generation. Inspect the restored revision
 and logical inventory before relying on it. See the [MP-07 rehearsal](wst-mp07.md#migration-backup-and-rollback).

@@ -342,6 +342,7 @@ def test_deployment(job, nas, monkeypatch):
     (release / "bundle").write_bytes(b"offline")
     monkeypatch.setitem(b.ARTIFACTS, b.RELEASE, {"bundle": b.sha(b"offline")})
     monkeypatch.setattr(b, "HOST_FILES", [str(file).lstrip("/")])
+    monkeypatch.setattr(b, "deployment_files", lambda release: b.HOST_FILES)
     original = Path.lstat
 
     def info(path):
@@ -372,7 +373,8 @@ def test_deployment(job, nas, monkeypatch):
 
 @pytest.mark.parametrize("kind", [b.DB, b.DEP])
 def test_previous_release_restores_and_replicates(job, nas, monkeypatch, kind):
-    previous = "1.0.0rc1"
+    previous = "1.0.0"
+    monkeypatch.setattr(b, "deployment_files", lambda release: [])
     monkeypatch.setattr(b, "HOST_FILES", [])
     monkeypatch.setitem(b.ARTIFACTS, previous, {"old": b.sha(b"rc1")})
     monkeypatch.setitem(b.ARTIFACTS, b.RELEASE, {"current": b.sha(b"rc2")})
@@ -413,7 +415,8 @@ def test_utc_backup_day(slot):
 
 
 def test_music_transition_archive_layouts(job, nas, monkeypatch):
-    monkeypatch.setitem(b.ARTIFACTS, b.RELEASE, {"bundle": b.sha(b"offline")})
+    release = "1.0.0"
+    monkeypatch.setitem(b.ARTIFACTS, release, {"bundle": b.sha(b"offline")})
     current = dict.fromkeys(b.HOST_FILES, (0o600, b"fixture"))
     current["bundle"] = (0o600, b"offline")
     legacy = current.copy()
@@ -424,17 +427,18 @@ def test_music_transition_archive_layouts(job, nas, monkeypatch):
     legacy[condition] = legacy[publisher] = (0o600, b"old")
     for index, files in enumerate((legacy, current)):
         name = f"20260101T00000000000{index}Z"
-        job.stage(b.DEP, name, b.archive(files))
+        data = b.package(b.DEP, name, job.scope, b.archive(files), job.base, release=release)
+        b.entry(job.base / b.DEP, name).write_bytes(data)
         job.replicate(b.DEP)
     for name, files in zip(b.names(nas / b.DEP, b.DEP), (legacy, current), strict=True):
-        assert b.unpack(job.restore(b.DEP, name, True).read_bytes()) == files
+        assert b.unpack(job.restore(b.DEP, name, True).read_bytes(), release) == files
     for files in (
         current | legacy,
         current | {condition: legacy[condition]},
         {n: v for n, v in legacy.items() if n != condition},
     ):
         with pytest.raises(b.Refused):
-            b.unpack(b.archive(files))
+            b.unpack(b.archive(files), release)
 
 
 def test_player_deployment_membership(monkeypatch):
