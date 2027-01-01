@@ -432,6 +432,12 @@ off for Val and still on for Charlie. Val had one play of Al Stewart's
 On the Border. Charlie still had eight total plays, including two for
 Bon Jovi. Both sessions remained active.
 
+With the Pixel 6 Pro paused and unlocked, the owner locked the Pixel 11.
+The owner heard Undercover Angel start automatically at approximately
+09:33:22 PST and continue for at least 40 seconds. At 09:34:10 PST
+Val had one credit each for On the Border and Undercover Angel.
+Charlie's count remained at eight.
+
 ### Evaluation closeout
 
 1. **Before normal rollback**, pause and close the installed window and
