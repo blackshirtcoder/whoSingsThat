@@ -5,6 +5,7 @@ import { setupBrowser } from "./player-browser.js";
 const $ = id => document.getElementById(id);
 const time = n => Math.floor(n / 60) + ":" + String(Math.floor(n % 60)).padStart(2, "0");
 const notice = text => $("notice").textContent = text;
+const creditNotice = text => $("credit-notice").textContent = text;
 function status(text) {
   $("status").textContent = text;
   $("status").classList.toggle("sr", ["Ready", "Playing", "Paused"].includes(text));
@@ -91,7 +92,7 @@ async function initialize() {
     state.pending.push(packet);
     if (state.pending.length > 32) {
       state.pending.shift();
-      notice("Some older listening statistics could not be saved.");
+      creditNotice("Some older listening statistics could not be saved.");
     }
     save();
     void flush();
@@ -113,12 +114,15 @@ async function initialize() {
         save();
         try {
           const result = await api("/tracks/" + item.id + "/plays", { method: "POST", body: item.body });
+          if (item.body.occurrence === state.event.credit) creditNotice("");
           const row = state.rows.find(t => t.track_id === item.id);
           if (row) row.last_heard_ms = result.last_heard_ms;
         } catch (error) {
           if (error.status === 401) { item.attempts--; save(); break; }
           if (![404, 422].includes(error.status) && retryable(item)) continue;
-          notice("A play could not be saved.");
+          // A late failure can belong to a previous pass of the same song.
+          creditNotice(item.body.occurrence === state.event.credit
+            ? "This play could not be saved." : "An earlier play could not be saved.");
         }
         state.pending = state.pending.filter(entry => entry !== item);
         save();
@@ -145,6 +149,7 @@ async function initialize() {
   }
   function load(autoplay) {
     const t = current();
+    creditNotice("");
     const version = ++detailVersion;
     dragging = false;
     $("source").textContent = state.source.label;

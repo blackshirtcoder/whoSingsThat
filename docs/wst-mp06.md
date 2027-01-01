@@ -301,6 +301,33 @@ not resubmit the credit. This is one way to produce the warning. The
 phone's media error code and request outcomes remain unknown because the
 evaluation build has no MP-03 event trace.
 
+### Foreground comparison, January 1
+
+The owner reselected the playlist on the same phone, sought near the end
+of the Al Stewart recording and kept the installed player visible and the
+phone unlocked. The transition completed normally. Undercover Angel played
+continuously until the owner paused at 1:20. The warning was visible by
+1:10. Its onset was unknown.
+
+The evaluation database showed that the first song advanced from one
+credited play to two and the second from zero to one. Both submissions
+succeeded in this run. The evaluation build leaves a previous credit
+failure visible through playlist selection, automatic advancement and a
+successful submission. This explains why the warning could remain even
+when the new play was credited. The cause of the locked interruption
+remains open.
+
+On Steve the player now clears the play warning on a new occurrence,
+labels a delayed failure as an earlier play and clears that warning on a
+successful current credit without removing unrelated notices. This change
+does not alter retries, playback or credit accounting. The running
+evaluation still uses the original wheel. Steve passed 162 JavaScript
+tests, 28 focused Python tests and the desktop Firefox and Chromium
+player scenarios. The new test delays a rejection across a replay of
+the same recording and verifies that the next successful save clears
+only the credit warning. It passed separately on Firefox after correcting
+test timing. Chromium also passed its standalone installation check.
+
 ### Evaluation closeout
 
 1. **Before normal rollback**, pause and close the installed window and

@@ -341,6 +341,58 @@ def exercise(browser, origin, screenshots):
     context.close()
 
 
+def credit_warnings(browser, origin):
+    """A new queue must not inherit an unrelated play failure."""
+    context = browser.new_context(ignore_https_errors=True)
+    page = context.new_page()
+    page.set_default_timeout(8000)
+    page.goto(origin)
+    page.click("text=Alex")
+    warning = expect(page.locator("#credit-notice"))
+    # Hold the first two submissions until the test chooses which pass is active.
+    page.evaluate("""() => {
+        const send = window.fetch;
+        let remaining = 2;
+        window.fetch = (url, init) => {
+            if (!String(url).endsWith('/plays') || remaining-- <= 0) return send(url, init);
+            return new Promise(resolve => {
+                window.rejectPlay = () => {
+                    delete window.rejectPlay;
+                    resolve(new Response(null, {status: 422}));
+                };
+            });
+        };
+    }""")
+
+    def start():
+        select(page, "collection", "Big Band Favorites")
+        page.click("#next")
+        expect(page.locator("#title")).to_have_text("In the Mood")
+        warning.to_be_empty()
+        page.click("#toggle")
+
+    start()
+    page.wait_for_function("!!window.rejectPlay")
+    page.evaluate("rejectPlay()")
+    warning.to_have_text("This play could not be saved.")
+    page.click("#toggle")
+    warning.to_have_text("This play could not be saved.")
+    start()
+    page.wait_for_function("!!window.rejectPlay")
+    page.click("#toggle")
+    start()
+    page.evaluate("rejectPlay()")
+    warning.to_have_text("An earlier play could not be saved.")
+    page.route("**/rating", lambda route: route.fulfill(status=503))
+    page.click("#liked")
+    expect(page.locator("#notice")).to_contain_text("Rating could not be saved")
+    warning.to_be_empty()
+    expect(page.locator("#notice")).to_contain_text("Rating could not be saved")
+    assert not page.evaluate("audio.paused")
+    context.close()
+    print("Current, stale and delayed play warnings passed", flush=True)
+
+
 def presentation(browser, origin, screenshots):
     """Check actual controls and layout without depending on device emulation."""
     context = browser.new_context(ignore_https_errors=True, has_touch=True)
@@ -601,6 +653,7 @@ def main():
                         presentation(browser, origin, output)
                         if not args.presentation_only:
                             exercise(browser, origin, output)
+                            credit_warnings(browser, origin)
                     finally:
                         browser.close()
                     if args.install and name == "chromium":
