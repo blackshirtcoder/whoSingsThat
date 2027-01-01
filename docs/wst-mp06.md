@@ -413,8 +413,9 @@ installed player away and relaunched it from the home-screen icon.
 The same song opened paused at 2:01, resumed there on Play and was
 paused again at 2:17. At 09:19:48 PST the evaluator still had one
 session dating from the original sign-in. The play count remained two
-and the last-heard time was unchanged. The owner did not separately
-report the displayed queue number.
+and the last-heard time was unchanged. The owner confirmed the restored
+queue position was 6 of 15. The standalone window showed the Android
+notification bar without Firefox's address bar or navigation controls.
 
 ### Evaluation closeout
 
