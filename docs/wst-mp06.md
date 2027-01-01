@@ -434,9 +434,17 @@ Bon Jovi. Both sessions remained active.
 
 With the Pixel 6 Pro paused and unlocked, the owner locked the Pixel 11.
 The owner heard Undercover Angel start automatically at approximately
-09:33:22 PST and continue for at least 40 seconds. At 09:34:10 PST
+09:33:22 PST and continue for 75 seconds while locked, timed with a
+stopwatch. At 09:34:10 PST
 Val had one credit each for On the Border and Undercover Angel.
 Charlie's count remained at eight.
+
+The owner unlocked the Pixel 11 after 75 seconds, paused Undercover Angel
+at 1:22, swiped the app away and reopened it from the home-screen icon.
+It opened paused on the same recording at 1:22. At 09:36:16 PST Val's
+original session remained active, Skip disliked songs was still off in
+the database and both play counts were unchanged. Charlie's session,
+preference and eight credited plays were unaffected.
 
 ### Evaluation closeout
 
