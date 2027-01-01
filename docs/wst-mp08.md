@@ -1,6 +1,7 @@
 # MP-08 · Who Sings That? v1.1.0 on wxclock
 
-**Deployed January 1, 2027 Pacific. Pending owner and architect acceptance.**
+**Deployed January 1, 2027 Pacific. Formally accepted and closed by Charlie
+and the architect the same day. The v1.1.0 development program is complete.**
 See the [release notes](release-notes-v1.1.0.md) for installation, use and limitations.
 
 ## Household access and field checks
@@ -12,13 +13,25 @@ See the [release notes](release-notes-v1.1.0.md) for installation, use and limit
 | [Short bookmark](http://wxclock-ts:8000/admin) | Fixed 307 to private HTTPS administration |
 | [LAN game](http://wxclock.local:8000/) and [travel game](http://100.126.165.88:8000/) | No Google login |
 
-Charlie’s production check is pending. In Firefox on the Pixel, open the
-player, choose Install, launch from the new icon and sign in. Confirm the
-real catalog, audible playback from a collection or playlist and access to
-Administration and Music Player Listeners. When convenient, Val should
-confirm Google sign-in and ordinary listening access with no administration.
-Neither a Google callback with a household account nor audible production
-playback is claimed here.
+Charlie installed the permanent production player on his Pixel and confirmed
+successful operation. He installed the permanent PWA on Val’s Pixel 11,
+launched it from the home-screen icon and heard recordings by Alan Jackson
+and George Strait from the replacement Country collection. This completes
+household playback and catalog acceptance.
+
+A read-only query of the live wxclock database at closeout confirmed exactly
+two enabled listeners with Google issuer and subject bindings. Charlie is
+the sole administrator. Val has listening privileges only. This confirms
+the grants independently of the phone observations. The unbound profiles
+described under cutover were the initial bootstrap state.
+
+[WST-MAINT-01](wst-maint01.md) replaced the 500 Country recordings after
+cutover. The final catalog has 9,644 recordings, including 4,484 Country,
+and zero catalog problems. The 5,660-track verification and backup results
+below describe the deployment before maintenance. The subsequent
+[playlist investigation](wst-maint02.md) found no reproducible defect.
+
+## Earlier physical evidence and nonblocking observations
 
 [MP-06](wst-mp06.md) covers standalone presentation, locked playback, Bluetooth,
 controls, listener isolation and queue restoration. [MP-07](wst-mp07.md)

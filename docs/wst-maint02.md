@@ -1,5 +1,9 @@
 # WST-MAINT-02 — Playlist collection filters
 
+**Accepted by Charlie and the architect and closed January 1, 2027.**
+[WST-MAINT-01](wst-maint01.md) documents the production memberships
+that prompted this investigation and their removal during catalog maintenance.
+
 Local investigation of checkout `eff7487` on January 1, 2027. No defect
 reproduced. The tests show how a mixed direct playlist can result from
 the existing controls. They cannot identify which actions produced the

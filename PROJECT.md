@@ -1,5 +1,22 @@
 # Who Sings That? — PROJECT.md
 
+**WST v1.1.0 complete · January 1, 2027.** Charlie and the architect
+formally accepted and closed [MP-08](docs/wst-mp08.md) and
+[WST-MAINT-01](docs/wst-maint01.md). Wxclock alone runs
+[v1.1.0](docs/release-notes-v1.1.0.md) on `0005_player`. The permanent
+[player](https://wxclock-ts.tail0ef8e2.ts.net/) and
+[administration](https://wxclock-ts.tail0ef8e2.ts.net/admin) use private
+Google sign-in. Charlie is the administrator and Val has listening access
+only. Game participants still join without Google. The prototype is retired.
+
+Charlie confirmed operation on his Pixel and audible playback of Alan Jackson
+and George Strait from the home-screen PWA on Val’s Pixel 11. The replacement
+Country collection accounts for 4,484 of 9,644 recordings. There are no
+catalog problems. [Recovery materials](docs/wst-maint01.md#retained-recovery-materials)
+remain in place. [Wxclock LocalSearch maintenance](docs/wxclock-maint01.md)
+is a separate accepted host change. Earlier counts and evaluations below
+describe their own checkpoints.
+
 **[WST-MAINT-02 playlist collection filter investigation](docs/wst-maint02.md)
 accepted by Charlie and the architect and closed January 1, 2027.**
 Local Firefox and API checks found no defect. Source → Songs → Directory
@@ -7,14 +24,6 @@ controls playlist additions independently of Catalog Songs and Destination
 filters. The historical cause remains unknown. The [Firefox regression
 suite](docs/development.md#firefox-regressions) now covers nine collection
 workflows. No application change or deployment was required.
-
-**[MP-08 release and deployment](docs/wst-mp08.md) · January 1, 2027.**
-Wxclock runs [v1.1.0](docs/release-notes-v1.1.0.md) on `0005_player`.
-The [player](https://wxclock-ts.tail0ef8e2.ts.net/) and
-[administration](https://wxclock-ts.tail0ef8e2.ts.net/admin) use private
-Google sign-in. Game participants still join without Google. The prototype
-has been retired. Production phone checks and formal owner and architect
-acceptance remain pending. Earlier sections describe their own checkpoints.
 
 **WST-REL-01 closed December 31, 2026 — [v1.0.0 released](docs/release-notes-v1.0.0.md).**
 Charlie and the architect concluded candidate evaluation after DBX-16.
@@ -110,7 +119,7 @@ administration, settles the dislike and play-count defaults and moves
 personal metadata-driven curation to v1.2.0. The fixed queue and separate
 store belong to the prototype.
 
-**[Implementation roadmap](docs/music-player.md#implementation-roadmap).**
+**[Completed implementation roadmap](docs/music-player.md#implementation-roadmap).**
 MP-04 production foundation and authenticated administration, MP-05 player
 functionality, MP-06 presentation and standalone PWA, MP-07 integrated
 acceptance, MP-08 release. MP-04 replaces the withdrawn preservation study.
@@ -258,7 +267,7 @@ rerun to completion. Temporary inconsistency is accepted. Catalog work
 stays in WST Administration and each host retains its own database.
 DBX-04 retired the wxclock M04 systemd drop-in before direct updates.
 The backup reader accepts complete old and new deployment layouts.
-Backup schedules and pending acceptance work are unchanged.
+Backup schedules and pending acceptance work were unchanged at that checkpoint.
 
 On December 24 the wxclock backup helper and timers from e33a4d8 were
 installed after 1,445 tests passed. Capture at 09:45 UTC and replicate at
@@ -279,7 +288,9 @@ and [recovery runbook](docs/wxclock-recovery.md). The feature freeze continues.
 
 v1.0.0 completes the game and administration work, including expanded
 catalog metadata. The [music player specification](docs/music-player.md)
-governs v1.1.0. Cross-device listening-session resumption and
+was fulfilled with the accepted v1.1.0 release. Personal ratings and listening
+history for catalog and playlist curation remain planned for v1.2.0.
+Development has not started. Cross-device listening-session resumption and
 genre classification remain future enhancements subject to approval.
 The current database initialization policy is in roadmap Assignment E.
 
@@ -304,7 +315,7 @@ administrative song preview.
 | v1.0.0-rc.2 | Playlist preparation fix | Released 2026-12-21 |
 | v1.0.0-rc.3 | Administration and gameplay enhancements | Published December 28, 2026. See [RC3](docs/release-notes-v1.0.0-rc.3.md). |
 | v1.0.0 | Game, administration and expanded metadata | Released and deployed December 30, 2026 Pacific. See [REL-01](docs/wst-rel01.md). |
-| v1.1.0 | Personal player, Google OIDC, listener management, authenticated WST administration, standalone PWA, ratings and listening statistics | Deployed January 1, 2027. [MP-08](docs/wst-mp08.md) pending acceptance. |
+| v1.1.0 | Personal player, Google OIDC, listener management, authenticated WST administration, standalone PWA, ratings and listening statistics | Deployed, accepted and closed January 1, 2027. See [MP-08](docs/wst-mp08.md) and [MAINT-01](docs/wst-maint01.md). |
 | v1.2.0 | Personal ratings and listening statistics in catalog and playlist curation | Planned |
 
 The annotated `v0.2.0` tag points to release commit
