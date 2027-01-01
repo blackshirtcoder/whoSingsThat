@@ -11,7 +11,8 @@ of both retained deployments from wxclock and the NAS.
 
 **The owner and architect formally accepted the [MP-06 presentation](docs/wst-mp06.md#presentation-review)
 on December 31, 2026, including all screenshots and icon variants. MP-06
-remains open pending physical acceptance.** Checkpoints `8e32770` (player,
+remains open for owner and architect review of the physical results.**
+Checkpoints `8e32770` (player,
 icons and manifest), `75d4a7b` (browser and install verification) and
 `332476f` (review gallery and engineering record).
 Desktop Firefox and Chromium passed the player scenarios. An isolated
@@ -23,7 +24,7 @@ verified before restaging. On January 1, 2027 a fresh 48-hour evaluation
 passed the LAN and Tailscale checks. On the Pixel 6 Pro the first two
 locked transitions fell silent within seconds, while the foreground test passed.
 The [updated evaluator](docs/wst-mp06.md#evaluation-update-january-1-at-0902-pst)
-includes `5a2ad66` and `b294a29`. The owner heard two consecutive
+included `5a2ad66` and `b294a29`. The owner heard two consecutive
 automatic transitions during the locked retest and a third with another
 app open. Each new song received one play credit. Lock-screen and
 notification Pause and Resume worked, and the notification updated to
@@ -35,10 +36,11 @@ listener access. The two listeners had independent preferences and play
 counts. Pausing the Pixel 6 Pro left the Pixel 11 playing. On the Pixel 11
 the next song played audibly for 75 seconds while locked. Relaunch
 retained Val's session and preference, restored song 2 of 15 paused at
-1:22 and resumed there without duplicate credit. The planned phone
-checks are complete. Restore MP-03 after
-[device cleanup](docs/wst-mp06.md#evaluation-closeout). Automatic
-rollback is scheduled for January 3 at 08:18:57 PST. MP-07 has not started.
+1:22 and resumed there without duplicate credit. The owner completed
+cleanup on both phones. [Rollback and verification](docs/wst-mp06.md#evaluation-closeout)
+finished January 1. MP-03 is back on private HTTPS. The disposable
+application, data and timer are gone. Production WST stayed on v1.0.0
+and schema 0004. MP-07 has not started.
 
 **[WST-MP-05 functional player](docs/wst-mp05.md) formally accepted and
 closed by the owner and architect December 31, 2026.** The owner confirmed

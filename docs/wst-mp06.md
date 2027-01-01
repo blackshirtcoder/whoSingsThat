@@ -2,11 +2,12 @@
 
 **Presentation formally accepted by the owner and architect on December 31,
 2026.** All supplied screenshots and icon variants are approved. No further
-presentation changes were requested. MP-06 remains open pending physical
-acceptance. The [v1.1.0 specification](music-player.md)
+presentation changes were requested. The planned phone checks and cleanup
+are complete. MP-06 remains open pending owner and architect review of
+the physical results. The [v1.1.0 specification](music-player.md)
 and [owner feedback](wst-mp05.md#owner-feedback-for-mp-06) guide this work.
-Wxclock still serves v1.0.0 on schema 0004. The authorized evaluation
-temporarily takes the independent MP-03 prototype's place on private HTTPS.
+Wxclock still serves v1.0.0 on schema 0004. The independent MP-03
+prototype is back on private HTTPS.
 
 ## Presentation review
 
@@ -115,7 +116,7 @@ PYTHONPATH="$PWD" uv run --locked --with playwright==1.56.0 python \
   412×780, 412×915, 448×998, 600×960, 768×1024, 1366×900, 1920×1080,
   640×360 and 915×412. Additional checks covered 320×480 search scrolling
   and the 844×390 artist grid. The phone sizes approximate small and large
-  Pixel layouts. Device scaling and browser chrome still need field checks.
+  Pixel layouts. See the physical results below for the installed apps.
 - Checks included 44-pixel minimum interactive areas, horizontal overflow,
   accessible names, keyboard activation, Escape, restored focus, touch
   controls, long text, account visibility, manifest parsing and icon pixels.
@@ -134,8 +135,9 @@ PYTHONPATH="$PWD" uv run --locked --with playwright==1.56.0 python \
 **Authorized by the owner and architect.** The owner requested a fresh
 48-hour window on January 1, 2027. The host confirmed automatic rollback
 for **January 3 at 08:18:57 PST** before and after the HTTPS restart.
-Restore the original experimental environment as soon as physical testing
-and device cleanup are complete. Physical acceptance remains pending.
+Testing and device cleanup finished early. The original experimental
+environment was [restored January 1](#evaluation-closeout) and the
+fallback timer retired. Physical acceptance remains pending.
 The [evaluation files](../deploy/wxclock/mp-eval)
 are separate from the WST distribution. The procedure uses the existing
 [private ingress](wst-mp02a.md), [Google sign-in](wst-mp02b.md) and
@@ -352,7 +354,7 @@ The MP-03 prototype kept the session active during the transition. The
 candidate restores that behavior, sets metadata before changing the source
 and avoids a redundant pause and a premature queue completion announcement.
 The browser regression checks for both playing events and a single final
-stop. A physical retest is required to evaluate the effect on Android.
+stop. See the [Pixel 6 Pro retest](#pixel-6-pro-retest-january-1) below.
 
 ### Evaluation update, January 1 at 09:02 PST
 
@@ -360,10 +362,10 @@ After the second locked interruption the disposable application received
 `player.html`, `player.js` and `player-audio.js` from `b294a29`, including
 the warning correction in `5a2ad66`. The original wheel and installed
 backend stayed in place. Only the evaluator's static files changed.
-The original three files and before/after checksums are under
-`/opt/mp-eval/protected/handoff` for reversal within this window. Normal
-rollback removes these along with the evaluation tree. The systemd
-deadline and original ingress configuration are unchanged.
+The original three files and before/after checksums were kept under
+`/opt/mp-eval/protected/handoff` for reversal within this window.
+Rollback removed these with the evaluation tree. The update preserved
+the systemd deadline and original ingress configuration.
 
 Steve passed 162 JavaScript tests, 28 focused Python tests, Ruff,
 the desktop Firefox and Chromium player scenarios and standalone
@@ -450,11 +452,35 @@ The owner confirmed the restored Listening test queue showed 2 of 15
 and Skip disliked songs remained unchecked. Play resumed at 1:22 and
 the owner paused again at 1:32. At 09:37:59 PST Val still had exactly
 one play of each recording, with the same last-heard times. Charlie
-still had eight credits and Skip disliked songs enabled. This completes
-the planned phone checks. Device cleanup, restoration and formal review
-remain outstanding.
+still had eight credits and Skip disliked songs enabled. This completed
+the planned phone checks.
 
 ### Evaluation closeout
+
+**January 1, 2027, all times PST.** The owner confirmed both phones
+were cleaned up, both home-screen icons removed and WST tabs closed.
+Unrelated Firefox tabs on Val's phone stayed open. At 09:44:50 the
+disposable database had zero sessions, passed SQLite integrity checks
+and had no foreign-key violations.
+
+The authorized rollback service completed successfully at 09:45:01.
+Only the HTTPS proxy restarted. The original Caddyfile checksum matched,
+and MP-03 and WST kept their original backend processes. From Steve, LAN
+and Tailscale HTTPS both returned the MP-03 sign-in page and required
+authentication for the player script and all 15 audio routes. The tested
+evaluation pages, assets, cleanup and API paths returned 404. The WST
+game and administration pages on port 8000 both returned 200.
+
+By 09:45:23 all four evaluation units, including the fallback timer,
+were absent. No evaluation override, staging area, private socket,
+runtime credentials, application, copied recordings or state directory
+remained on wxclock. The original ingress controls and certificate timer
+were active. All 15 original read-only mounts matched the prototype
+inventory. The installed MP-03 media handler returned exact 1,024-byte
+middle ranges with HTTP 206 for every recording under the original service
+identity. No authenticated phone playback was repeated after restoration.
+
+### Procedure used for the isolated window
 
 1. **Before normal rollback**, pause and close the installed window and
    all other player tabs so they cannot save state again. On each phone
