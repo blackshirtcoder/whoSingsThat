@@ -110,6 +110,14 @@ def update(engine, listener, track_id, *, rating=None, play=None):
             if existing is not None and existing != track_id:
                 raise ValueError("Occurrence belongs to another recording.")
             if existing is None:
+                # Two restored tabs can qualify the same saved UUID at different
+                # milliseconds before either receives the other's storage event.
+                if sql(
+                    """SELECT 1 FROM play_receipts
+                       WHERE listener=? AND substr(occurrence,15)=? LIMIT 1""",
+                    (listener, play.occurrence[14:]),
+                ).first():
+                    raise ValueError("Occurrence already has a qualification time.")
                 threshold = sql(
                     "SELECT threshold_seconds FROM player_settings"
                 ).scalar_one()

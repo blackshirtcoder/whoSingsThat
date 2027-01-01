@@ -184,13 +184,17 @@ async function initialize() {
     load(autoplay);
   }
   async function select(source, first, valid, repeat = null) {
-    await Promise.all([preferences, rating]);
+    const settings = preferences, ratings = rating;
+    await Promise.all([settings, ratings]);
     if (!valid()) return false;
     const me = await api("/me");
     const mode = repeat ? state.mode : me.preferences.ordering;
     if (mode === "lrh") await sending;
     const result = await api("/source?" + new URLSearchParams({ kind: source.kind, value: source.value }));
     if (!valid() || locked) return false;
+    // A pass refresh can overlap controls on the still visible player.
+    // Never install a stale order, preference or rating snapshot.
+    if (settings !== preferences || ratings !== rating) return select(source, first, valid, repeat);
     const rows = buildQueue(result.tracks, mode, me.preferences.skip_disliked, first);
     if (!rows.length) return false;
     if (player.wanted) player.pause();
@@ -278,6 +282,7 @@ async function initialize() {
   };
   $("skip").onchange = () => changePreference("skip_disliked", $("skip").checked);
   $("repeat").onclick = () => {
+    if (rebuilding) player.pause();
     changePreference("repeat", repeats[(repeats.indexOf(prefs.repeat) + 1) % repeats.length]);
     $("next").disabled = !current() || (state.index === state.rows.length - 1 && prefs.repeat !== "all");
   };

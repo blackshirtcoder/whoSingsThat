@@ -712,3 +712,52 @@ def test_standalone_launch_and_install_assets(provider, val):
         height = int.from_bytes(image.content[20:24])
         assert icon["sizes"] == f"{width}x{height}"
         assert provider.game.get(icon["src"]).status_code == 404
+
+
+def test_restored_tabs_cannot_retimestamp_one_occurrence(provider, val, music):
+    now = time.time_ns() // 1_000_000
+    occurrence = uuid4()
+    body = {"played_seconds": 31, "completed": False}
+
+    def submit(ms):
+        return val.post(
+            TRACK + "/plays", json={**body, "occurrence": f"{ms}.{occurrence}"}
+        ).status_code
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(submit, [now - 1, now])) == [200, 422]
+    assert val.get(TRACK).json()["play_count"] == 1
+
+
+def test_every_admin_operation_is_protected(provider, admin, val):
+    import re
+
+    anon = provider.client()
+    operations = [
+        (method, re.sub(r"\{[^}]+\}", "1", route.path))
+        for router in (private.admin_router, private.listener_router)
+        for route in router.routes
+        for method in route.methods
+    ]
+    assert operations
+    for method, path in operations:
+        assert path.startswith("/api/admin/")
+        assert anon.request(method, path).status_code == 401
+        assert val.request(method, path).status_code == 403
+        assert (
+            provider.game.request(
+                method,
+                path,
+                headers={
+                    **HEADERS,
+                    "host": app.HOST,
+                    "cookie": f"{app.SESSION}={admin.cookies[app.SESSION]}",
+                },
+            ).status_code
+            == 404
+        )
+        if method not in {"GET", "HEAD"}:
+            assert (
+                admin.request(method, path, headers={"origin": "null"}).status_code
+                == 403
+            )

@@ -332,6 +332,21 @@ def exercise(browser, origin, screenshots):
     page.click("#toggle")
     status.to_contain_text("No playable")
     assert page.evaluate("audio.paused")
+    # An outstanding Repeat All refresh must not undo a later order choice.
+    select(page, "search", "Nightfall", "night")
+    held = []
+    page.route("**/api/player/source?*", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/player/source?*"):
+        page.click("#next")
+    status.to_have_text("Refreshing source…")
+    page.check("#shuffle")
+    held.pop().continue_()
+    expect(page.locator("#count")).to_have_text("1 of 2")
+    expect(page.locator("#shuffle")).to_be_checked()
+    assert cursor(page)["queue"]["mode"] == "shuffle"
+    assert page.evaluate("audio.paused")
+    page.check("#sequential")
+    select(page, "search", "Quiet Miles", "quiet")
     # A stale player tab must not replace the new tab's credit or cursor.
     second = context.new_page()
     second.goto(origin + "/player")
