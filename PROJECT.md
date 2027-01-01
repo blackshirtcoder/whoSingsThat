@@ -9,6 +9,14 @@ of both retained deployments from wxclock and the NAS.
 
 ## Personal music player
 
+**[WST-MP-07 integrated review](docs/wst-mp07.md) open January 1, 2027.**
+Candidate `c41f8e7` corrects duplicate credit across conflicting tabs
+and stale pass refreshes. The protected 0004 migration and recovery
+rehearsal passed. MP-07 temporarily routes private HTTPS to the isolated
+evaluator. The 48-hour rollback deadline is January 3 at 10:51:33 PST.
+Production WST remains on 1.0.0 and schema 0004. Field results, restoration
+and owner and architect acceptance remain outstanding.
+
 **[WST-MP-06 presentation and PWA installation](docs/wst-mp06.md)
 formally accepted and closed by the owner and architect January 1, 2027.**
 The December 31 presentation approval covered all screenshots and icon
@@ -22,12 +30,12 @@ record). The owner and architect approved the stale play-credit warning
 correction in `5a2ad66` and Media Session transition fix in `b294a29`.
 Both Pixels sustained locked playback across track changes on the
 revised build and restored independent paused queues without duplicate
-credit. The original MP-03 prototype is back on private HTTPS. Production
+credit. MP-06 restored the original MP-03 prototype on private HTTPS. Production
 WST stayed on v1.0.0 and schema 0004.
 
 [Carry the accepted phone evidence forward](docs/wst-mp06.md#evidence-for-mp-07).
 Include a sustained locked-screen listening session on the final integrated
-build without repeating the full physical test matrix. MP-07 has not started.
+build without repeating the full physical test matrix.
 
 **[WST-MP-05 functional player](docs/wst-mp05.md) formally accepted and
 closed by the owner and architect December 31, 2026.** The owner confirmed

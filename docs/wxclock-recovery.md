@@ -489,3 +489,18 @@ Keep /etc/wst-private/google.json and all TLS key material outside both
 backup classes. Reprovision them separately. The 1.1 deployment allowlist
 includes the private socket, WST and ingress drop-ins and Caddyfile.
 Register the release checksums only at release time.
+
+### Player rollback decision
+
+A v1.0.0 rollback requires a matching 0004 recovery point. Stop ingress,
+WST and its socket and preserve the entire newer database and sidecars
+separately, with an independently verified snapshot. Compare the recovery
+point with subsequent listener, catalog, settings and game activity.
+If newer data exists, obtain an explicit owner decision on recovery and
+possible data loss before restoring the older snapshot. Prefer recovering
+forward on 0005. Never run a downgrade or overwrite the newer copy.
+
+Restore the matching runtime, units, ingress and credential arrangement
+and verify access and data before resuming backups. A same-day daily
+capture can reuse an earlier generation. Inspect the restored revision
+and logical inventory before relying on it. See the [MP-07 rehearsal](wst-mp07.md#migration-backup-and-rollback).
