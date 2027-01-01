@@ -1,0 +1,9 @@
+[Unit]
+Description=Temporary MP-06 socket
+
+[Socket]
+ListenStream=/run/mp-eval.sock
+SocketUser=root
+SocketGroup=mp-ingress
+SocketMode=0660
+RemoveOnStop=yes

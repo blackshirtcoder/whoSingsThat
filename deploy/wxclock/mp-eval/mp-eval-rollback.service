@@ -1,0 +1,11 @@
+[Unit]
+Description=Restore MP-03 and retire the disposable MP-06 backend
+ConditionPathExists=/run/mp-eval-ingress/armed
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /run/mp-eval-ingress/restore.sh
+TimeoutStartSec=120
+Restart=on-failure
+RestartSec=15

@@ -1,0 +1,29 @@
+[Unit]
+Description=Temporary MP-06 evaluation, private socket only
+Requires=mp-eval.socket
+After=mp-eval.socket
+OnFailure=mp-eval-rollback.service
+
+[Service]
+Type=exec
+DynamicUser=yes
+User=mp-eval
+StateDirectory=mp-eval
+StateDirectoryMode=0700
+UMask=0077
+WorkingDirectory=/opt/mp-eval
+LoadCredential=google.json:/etc/mp-auth/google.json
+ExecStart=/opt/mp-eval/env/bin/python -IB /opt/mp-eval/launcher.py
+BindReadOnlyPaths=/opt/mp-eval/protected/media:/opt/mp-eval/media
+InaccessiblePaths=-/srv/wst -/var/lib/wst -/etc/wst -/opt/wst -/opt/mp-auth -/etc/mp-auth -/var/lib/mp-auth -/run/mp-auth.sock
+InaccessiblePaths=-/mnt/synology01 -/var/backups/wst -/opt/musicMetadata -/run/mp-https-tls -/run/tailscale -/var/lib/tailscale
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+StandardOutput=null
+StandardError=null
+LimitCORE=0

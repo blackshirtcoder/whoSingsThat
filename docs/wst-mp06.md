@@ -5,7 +5,8 @@
 presentation changes were requested. MP-06 remains open pending physical
 acceptance. The [v1.1.0 specification](music-player.md)
 and [owner feedback](wst-mp05.md#owner-feedback-for-mp-06) guide this work.
-Wxclock still serves v1.0.0 on schema 0004 and the independent MP-03 prototype.
+Wxclock still serves v1.0.0 on schema 0004. The authorized evaluation
+temporarily takes the independent MP-03 prototype's place on private HTTPS.
 
 ## Presentation review
 
@@ -127,13 +128,50 @@ PYTHONPATH="$PWD" uv run --locked --with playwright==1.56.0 python \
   Caddy CSP, Unix-socket routing, installation assets, protected JS, denied
   routes and revocation. No production credentials were used.
 
-## Proposed physical evaluation and rollback
+## Physical evaluation and rollback
 
-**Awaiting separate owner authorization.** This is a proposed two-hour
-window starting at HTTPS cutover. The plan uses the repository records
-for [private ingress](wst-mp02a.md), [Google sign-in](wst-mp02b.md) and
-[the experimental player](wst-mp03.md#isolation). Confirm actual host
-state before staging. No MP-06 host change or physical test has occurred.
+**Authorized by the owner and architect.** On December 31, 2026 the
+two-hour window opened at 18:27 PST. The host confirmed a rollback
+deadline of **20:27:44 PST** before and after HTTPS restart. Phone results
+and actual restoration are pending. The [evaluation files](../deploy/wxclock/mp-eval)
+are separate from the WST distribution. The procedure uses the existing
+[private ingress](wst-mp02a.md), [Google sign-in](wst-mp02b.md) and
+[experimental player](wst-mp03.md#isolation).
+
+### Deployment evidence
+
+- Steve built the wheel from `2e8a2eb` with the existing distribution
+  version. Its SHA-256 is
+  `a466b8d66ed906f37c7f3c30a55349eaf4e6b7a128aa2386bbcd338c0717b3d4`.
+  The offline install, package hashes, dependency check, Ruff, shell
+  syntax and 28 focused player tests passed.
+- [checks.py](../deploy/wxclock/mp-eval/checks.py) passed on Steve with
+  synthetic tracks, test credentials and local Caddy TLS. It checked
+  changed-source rejection, the rollback script with temporary paths
+  and simulated service commands, real socket routing, a 15-entry playlist,
+  HTTP 206 and scoped Firefox cleanup including session revocation.
+  Run unprivileged with `CADDY` and `WST_TEST_FIREFOX` pointing to test
+  executables, `CREDENTIALS_DIRECTORY` containing a disposable localhost
+  certificate and key as `chain.pem` and `key.pem`, and
+  `uv run --locked --with playwright==1.56.0 python deploy/wxclock/mp-eval/checks.py`.
+- Wxclock validated both Caddy configurations and the runtime systemd units.
+  The evaluation Caddyfile changes the player template's socket to
+  `/run/mp-eval.sock`. Verified the dynamic service user's access to its
+  private database and read-only media mount and denial of the original
+  music, service storage, backup, TLS and configuration paths. The new
+  database passed integrity and foreign-key checks with 15 recordings,
+  two authorized listeners with the expected roles and zero initial sessions.
+- The private socket passed before switching. After switching, Steve checked
+  TLS over both LAN and Tailscale. Root, manifest, standalone settings,
+  three PNGs, Google discovery and authorization redirect with PKCE and
+  account selection passed. Cross-origin sign-in was rejected. Unauthenticated
+  requests to player assets, media, cleanup and administration were denied
+  or led to sign-in. Prototype, documentation and game socket paths returned
+  404. Port 8000 still served the game and original administration. Neither
+  the WST nor MP-03 backend process restarted. Google completion and Android
+  behavior require the phones.
+
+### Isolation procedure
 
 1. **Preflight.** On Steve, build and test the isolated launcher, units,
    route configuration and rollback against disposable fixtures. On wxclock
@@ -183,22 +221,15 @@ state before staging. No MP-06 host change or physical test has occurred.
    data. Retain sanitized results. The timer provides a fallback if the
    operator disconnects. Do not extend the window without authorization.
 
-The hostname and browser origin are shared. The prototype uses
-`__Host-mp-*` cookies and the evaluator uses `__Host-wst-*`. The browser
-can send both sets to the same host. Neither backend should consume the
-other's session. Use fresh evaluation listener IDs for local queues. At
-normal completion, sign out and remove the evaluation home-screen app
-before rollback. Do not clear the whole origin. Removing the icon may
-leave browser-local evaluation state. Emergency rollback takes priority
-over phone cleanup.
-
-### Phone checks after authorization
+### Phone checks
 
 Only during the approved window, use normal Firefox on Android at
 <https://wxclock-ts.tail0ef8e2.ts.net/>. Follow [Mozilla's installation
 instructions](https://support.mozilla.org/en-US/kb/use-web-apps-firefox-android)
 to choose Install from the menu and add the icon. Check the launcher mask
 and open from the home screen. Record device, Firefox version and outcome.
+Choose **Playlist → Listening test** and play. Seek near the end of a
+recording to shorten the wait for a natural transition.
 
 - On the Pixel 6 Pro verify a standalone window without browser navigation,
   Google selection and return, session reuse, ordinary playback, automatic
@@ -209,6 +240,43 @@ and open from the home screen. Record device, Firefox version and outcome.
   queue while the first phone plays, then a locked transition and resume.
   Record any browser handoff or layout differences. Keep the known
   [Chrome limitation](wst-mp03.md) separate from Firefox results.
+
+### Evaluation closeout
+
+1. **Before normal rollback**, pause and close the installed window and
+   all other player tabs so they cannot save state again. On each phone
+   use the same regular Firefox profile to open
+   [evaluation cleanup](https://wxclock-ts.tail0ef8e2.ts.net/api/player/cleanup).
+   If signed out, sign in at the root as the tested listener and return
+   to cleanup. Tap **Remove evaluation queue and sign out** and verify the
+   Google sign-in screen returns. Repeat for every tested listener in
+   each profile. Remove the evaluation home-screen app and close its tabs.
+   Report any removal error or separate app storage before ending the test.
+2. The evaluation-only page requires a session. The button removes and
+   verifies the current listener's `wst.player.v1.<uuid>` and `.queue`
+   entries, including pending plays, then uses normal logout. The prototype
+   uses `__Host-mp-*` cookies and the evaluator uses `__Host-wst-*` on the
+   same origin. Preserve the prototype cookies, `mp03-recent`, other listeners
+   and Google accounts. Do not clear the whole origin. Emergency rollback
+   takes priority. If the window has closed, the cleanup page is unavailable.
+   Record any remaining device cleanup separately. Server retirement
+   invalidates the evaluation sessions but cannot remove local queues.
+3. On completion request `systemctl start mp-eval-rollback.service` on
+   wxclock while armed. The timer and evaluator failure trigger the same
+   [restore script](../deploy/wxclock/mp-eval/restore.sh) independently.
+   Check the `completed` marker in `/run/mp-eval-ingress`, absence of the
+   override, evaluation socket, service credentials, state and application,
+   and the original Caddyfile SHA-256
+   `39bf66bfa14c589fd4a9a3e84351362631eb029ac115f420cd416935878e131a`.
+   A reboot drops the runtime units and override. Check for residual
+   evaluation files and their identity before removing them in that case.
+4. From Steve recheck both HTTPS addresses for original sign-in, protected
+   MP-03 routes including audio and withdrawal of evaluation routes.
+   Recheck WST on port 8000. Confirm prototype playback with a retained
+   session where available. Once verified, stop the evaluation timer,
+   remove only the staged runtime units and ingress staging directory,
+   reload systemd and record the result. Preserve the original services,
+   configuration, databases, recordings and backups.
 
 Carry accepted evidence into MP-07 with the tested build IDs. Start later
 integrated review with outstanding issues, authentication and administration

@@ -16,9 +16,13 @@ icons and manifest), `75d4a7b` (browser and install verification) and
 `332476f` (review gallery and engineering record).
 Desktop Firefox and Chromium passed the player scenarios. An isolated
 Chromium installation passed standalone launch, resume and playback.
-The [isolated Android evaluation](docs/wst-mp06.md#proposed-physical-evaluation-and-rollback)
-awaits separate owner authorization before any change on wxclock.
-The prototype and production installation are unchanged. MP-07 has not started.
+The owner and architect authorized the [isolated Android evaluation](docs/wst-mp06.md#physical-evaluation-and-rollback).
+On December 31 the temporary HTTPS route went live at 18:27 PST with
+automatic rollback scheduled for 20:27 PST. Both private addresses passed
+the installation asset and access checks. Production and the original
+prototype continued running separately. Phone evidence, [device cleanup
+and rollback verification](docs/wst-mp06.md#evaluation-closeout) remain
+outstanding. MP-07 has not started.
 
 **[WST-MP-05 functional player](docs/wst-mp05.md) formally accepted and
 closed by the owner and architect December 31, 2026.** The owner confirmed
