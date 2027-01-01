@@ -9,38 +9,25 @@ of both retained deployments from wxclock and the NAS.
 
 ## Personal music player
 
-**The owner and architect formally accepted the [MP-06 presentation](docs/wst-mp06.md#presentation-review)
-on December 31, 2026, including all screenshots and icon variants. MP-06
-remains open for owner and architect review of the physical results.**
-Checkpoints `8e32770` (player,
-icons and manifest), `75d4a7b` (browser and install verification) and
-`332476f` (review gallery and engineering record).
-Desktop Firefox and Chromium passed the player scenarios. An isolated
-Chromium installation passed standalone launch, resume and playback.
-The owner and architect authorized the [isolated Android evaluation](docs/wst-mp06.md#physical-evaluation-and-rollback).
-No phones were tested December 31. Automatic rollback completed and the
-original prototype and removal of all evaluation units and data were
-verified before restaging. On January 1, 2027 a fresh 48-hour evaluation
-passed the LAN and Tailscale checks. On the Pixel 6 Pro the first two
-locked transitions fell silent within seconds, while the foreground test passed.
-The [updated evaluator](docs/wst-mp06.md#evaluation-update-january-1-at-0902-pst)
-included `5a2ad66` and `b294a29`. The owner heard two consecutive
-automatic transitions during the locked retest and a third with another
-app open. Each new song received one play credit. Lock-screen and
-notification Pause and Resume worked, and the notification updated to
-the next song. Bluetooth earbuds passed Pause, Resume, Next and both
-Previous behaviors. Standalone relaunch retained the session and restored
-song 6 of 15 paused at 2:01 without duplicate credit.
-Val's Pixel 11 launched standalone with an empty queue and ordinary
-listener access. The two listeners had independent preferences and play
-counts. Pausing the Pixel 6 Pro left the Pixel 11 playing. On the Pixel 11
-the next song played audibly for 75 seconds while locked. Relaunch
-retained Val's session and preference, restored song 2 of 15 paused at
-1:22 and resumed there without duplicate credit. The owner completed
-cleanup on both phones. [Rollback and verification](docs/wst-mp06.md#evaluation-closeout)
-finished January 1. MP-03 is back on private HTTPS. The disposable
-application, data and timer are gone. Production WST stayed on v1.0.0
-and schema 0004. MP-07 has not started.
+**[WST-MP-06 presentation and PWA installation](docs/wst-mp06.md)
+formally accepted and closed by the owner and architect January 1, 2027.**
+The December 31 presentation approval covered all screenshots and icon
+variants. Final acceptance includes installation, Google authentication,
+physical playback, listener isolation, queue restoration, listening
+statistics and [evaluation cleanup](docs/wst-mp06.md#evaluation-closeout).
+
+Checkpoints `8e32770` (player, icons and manifest), `75d4a7b` (browser
+and installation checks) and `332476f` (review gallery and engineering
+record). The owner and architect approved the stale play-credit warning
+correction in `5a2ad66` and Media Session transition fix in `b294a29`.
+Both Pixels sustained locked playback across track changes on the
+revised build and restored independent paused queues without duplicate
+credit. The original MP-03 prototype is back on private HTTPS. Production
+WST stayed on v1.0.0 and schema 0004.
+
+[Carry the accepted phone evidence forward](docs/wst-mp06.md#evidence-for-mp-07).
+Include a sustained locked-screen listening session on the final integrated
+build without repeating the full physical test matrix. MP-07 has not started.
 
 **[WST-MP-05 functional player](docs/wst-mp05.md) formally accepted and
 closed by the owner and architect December 31, 2026.** The owner confirmed
@@ -72,8 +59,9 @@ field checks.
 
 MP-05 remembers which plays have already received credit on restore
 even after the [30-day retry window](docs/music-player.md#listening-statistics)
-expires. Live authentication, physical devices, production integration and
-recovery rehearsal remain [open for later assignments](docs/wst-mp04.md#integration-still-required).
+expires. MP-06 verified Google sign-in and physical playback in isolation.
+[Production integration and recovery rehearsals](docs/wst-mp04.md#integration-still-required)
+remain outstanding.
 
 **WST-MP-DESIGN accepted and closed December 31, 2026.** The owner and
 architect resolved all four questions in the [v1.1.0 product specification](docs/music-player.md).

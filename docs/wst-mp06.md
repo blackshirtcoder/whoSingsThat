@@ -1,11 +1,16 @@
 # MP-06 — Player presentation and standalone installation
 
-**Presentation formally accepted by the owner and architect on December 31,
-2026.** All supplied screenshots and icon variants are approved. No further
-presentation changes were requested. The planned phone checks and cleanup
-are complete. MP-06 remains open pending owner and architect review of
-the physical results. The [v1.1.0 specification](music-player.md)
-and [owner feedback](wst-mp05.md#owner-feedback-for-mp-06) guide this work.
+**WST-MP-06 formally accepted and closed by the owner and architect
+January 1, 2027.** They approved the presentation, all screenshots and
+icon variants on December 31, 2026. Final acceptance covers standalone
+PWA installation, physical playback, authentication, listener isolation,
+queue restoration, listening statistics and evaluation cleanup.
+Both corrections are approved. Commit `5a2ad66` prevents stale play-credit
+warnings from carrying over to a new play. Commit `b294a29` keeps the
+Media Session active during automatic recording changes.
+
+The [v1.1.0 specification](music-player.md) and
+[owner feedback](wst-mp05.md#owner-feedback-for-mp-06) guided the work.
 Wxclock still serves v1.0.0 on schema 0004. The independent MP-03
 prototype is back on private HTTPS.
 
@@ -137,7 +142,7 @@ PYTHONPATH="$PWD" uv run --locked --with playwright==1.56.0 python \
 for **January 3 at 08:18:57 PST** before and after the HTTPS restart.
 Testing and device cleanup finished early. The original experimental
 environment was [restored January 1](#evaluation-closeout) and the
-fallback timer retired. Physical acceptance remains pending.
+fallback timer retired.
 The [evaluation files](../deploy/wxclock/mp-eval)
 are separate from the WST distribution. The procedure uses the existing
 [private ingress](wst-mp02a.md), [Google sign-in](wst-mp02b.md) and
@@ -317,8 +322,8 @@ credited play to two and the second from zero to one. Both submissions
 succeeded in this run. The evaluation build leaves a previous credit
 failure visible through playlist selection, automatic advancement and a
 successful submission. This explains why the warning could remain even
-when the new play was credited. The cause of the locked interruption
-remains open.
+when the new play was credited. The [locked retest](#pixel-6-pro-retest-january-1)
+passed after the Media Session correction.
 
 On Steve the player now clears the play warning on a new occurrence,
 labels a delayed failure as an earlier play and clears that warning on a
@@ -517,7 +522,27 @@ identity. No authenticated phone playback was repeated after restoration.
    reload systemd and record the result. Preserve the original services,
    configuration, databases, recordings and backups.
 
-Carry accepted evidence into MP-07 with the tested build IDs. Start later
-integrated review with outstanding issues, authentication and administration
-boundaries, gameplay coexistence and [recovery rehearsals](wst-mp04.md#integration-still-required).
-MP-07 has not started.
+## Evidence for MP-07
+
+Carry forward the [Pixel 6 Pro retest](#pixel-6-pro-retest-january-1)
+and [Pixel 11 evaluation](#pixel-11-evaluation-january-1), including the
+original interruptions and the successful retests. The phones used the
+isolated `2e8a2eb` wheel with the [three updated player assets](#evaluation-update-january-1-at-0902-pst)
+from `b294a29`, including `5a2ad66`. The Pixel 6 Pro sustained two
+consecutive locked transitions and a background transition. The Pixel 11
+stayed audible for 75 seconds after a locked transition. Both phones
+restored their respective song, queue position and paused playback time.
+The exact cause of the initial interruptions was not established.
+
+**Include a sustained locked-screen listening session on the final
+integrated build.** Use the installed player on Android and leave the
+phone locked across successive natural track changes. Record the build,
+device, browser version, elapsed listening time, audible transitions and
+any interruptions. Check the corresponding play credits separately.
+The earlier trials showed that a play credit alone cannot establish
+audibility. Retain the accepted results for the other scenarios without
+repeating the entire physical test matrix.
+
+The isolated evaluation leaves integrated administration and gameplay
+coexistence, migration, backup and [recovery rehearsals](wst-mp04.md#integration-still-required)
+for later review. MP-07 has not started.
