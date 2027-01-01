@@ -2,5 +2,5 @@
 Description=MP-06 automatic HTTPS rollback deadline
 
 [Timer]
-OnActiveSec=2h
+OnActiveSec=48h
 AccuracySec=1s

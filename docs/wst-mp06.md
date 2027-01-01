@@ -130,13 +130,39 @@ PYTHONPATH="$PWD" uv run --locked --with playwright==1.56.0 python \
 
 ## Physical evaluation and rollback
 
-**Authorized by the owner and architect.** On December 31, 2026 the
-two-hour window opened at 18:27 PST. The host confirmed a rollback
-deadline of **20:27:44 PST** before and after HTTPS restart. Phone results
-and actual restoration are pending. The [evaluation files](../deploy/wxclock/mp-eval)
+**Authorized by the owner and architect.** The owner requested a fresh
+48-hour window on January 1, 2027. The host confirmed automatic rollback
+for **January 3 at 08:18:57 PST** before and after the HTTPS restart.
+Restore the original experimental environment as soon as physical testing
+and device cleanup are complete. Phone results remain pending.
+The [evaluation files](../deploy/wxclock/mp-eval)
 are separate from the WST distribution. The procedure uses the existing
 [private ingress](wst-mp02a.md), [Google sign-in](wst-mp02b.md) and
 [experimental player](wst-mp03.md#isolation).
+
+### Window history
+
+- **December 31, 2026.** No physical testing took place. The two-hour
+  timer fired at 20:27:44 PST. Systemd recorded successful completion at
+  20:27:46. The original HTTPS configuration was restored, the evaluation
+  service and socket stopped and the disposable application, recordings,
+  credentials and database were removed.
+- **January 1, 2027, before restaging.** Verified the completion markers,
+  original configuration and application checksums and 15 readable,
+  read-only media mounts under the prototype's service identity. From
+  Steve both private addresses returned the MP-03 sign-in page, 401 for
+  protected JS and all 15 audio routes, and 404 for evaluation routes.
+  Authenticated audio playback was not exercised. Port 8000 served WST.
+  Stopped the elapsed timer and removed the verified temporary unit files
+  and ingress staging directory. Confirmed all four units absent after
+  reload and no remaining evaluation paths on wxclock.
+- **January 1 at 08:18:57 PST.** Armed the new timer with a fresh
+  evaluation identifier. Reused the verified wheel below with a new
+  installation, database, listener IDs and independent recording copies.
+  Repeated the Firefox cleanup and rollback rehearsal, offline package
+  checks, systemd and Caddy validation, database and isolation checks,
+  private socket and both live HTTPS checks. All passed. The original
+  MP-03 and WST processes remained running.
 
 ### Deployment evidence
 
@@ -212,8 +238,10 @@ are separate from the WST distribution. The procedure uses the existing
    are unavailable. Check route denials, authenticated boundaries and
    ordinary service access before phone testing. No changes to WST v1.0.0,
    schema 0004, port 8000, OTT or KOGR.
-6. **Rollback.** Restore immediately on a failed isolation or availability
-   check, owner request, completion or timeout. Remove only the evaluation
+6. **Rollback.** Restore on failed isolation, evaluation service failure,
+   owner request, testing and cleanup completion or timeout. Continuous
+   WST availability is optional during development and acceptance testing.
+   Preserve production data and the original installation. Remove only the evaluation
    ingress override, reload systemd, restart `mp-https.service` and verify
    the original configuration checksum, prototype sign-in and playback,
    evaluation route withdrawal and existing service access. Stop and remove
