@@ -1,4 +1,4 @@
-# WST Music Player — v1.1.0 product specification
+# WST Music Player — product specification
 
 **WST-MP-DESIGN · Accepted and closed December 31, 2026.**
 The owner and architect approved this specification and resolved all four
@@ -7,6 +7,10 @@ This specification governs v1.1.0 and supersedes conflicting feasibility
 proposals. At approval [WST v1.0.0](wst-rel01.md) and the
 [experimental player](wst-mp03.md) ran separately. The
 [MP-08 deployment](wst-mp08.md) supersedes both installations.
+
+**WST-111-01 · Planned for v1.1.1.** The player displays Least Recently
+Played (LRP). Existing preferences and saved queues continue to use `lrh`.
+The ordering and qualifying-play rules are unchanged.
 
 | Release | Scope |
 | --- | --- |
@@ -113,7 +117,7 @@ This example illustrates the structure. Exact layout and spacing can vary.
 ```text
 WST Music Player                         Listener/account
 Collection          Playlist          Artist       Search
-( ) Sequential         ( ) Shuffle          ( ) LRH
+( ) Sequential         ( ) Shuffle          ( ) LRP
 
 Selected source                                 31 of 125
                         Song title
@@ -157,7 +161,7 @@ below when building each new queue.
 | --- | --- | --- |
 | Sequential | Sort by artist, then title. | Selected song first, then subsequent titles by that artist in order. Omit earlier songs for this pass. |
 | Shuffle | Random order without duplicates. | Selected song first, then shuffle the artist's remaining songs without duplicates. |
-| Least Recently Heard (LRH) | Never heard first, then oldest personal last-heard time first. Randomize all ties. | Selected song first, then apply LRH to the artist's remaining songs. |
+| Least Recently Played (LRP) | Songs with no qualifying plays for this listener come first. Sort the rest by the listener’s last qualifying play, oldest first. Randomize all ties. | Selected song first, then apply LRP to the artist's remaining songs. |
 
 Browsing and backing out leave the current session untouched. Confirming
 a source replaces the queue with a complete ordered list. Wait for explicit
@@ -196,7 +200,7 @@ Remember the listener's repeat preference. First use defaults to **Off**.
 | Mode | Behavior |
 | --- | --- |
 | Off | Stop at queue exhaustion. |
-| All | At each pass boundary build a fresh queue from the selected source with current preferences and ordering mode. Resolve current playlist membership. Generate a new random order for Shuffle or recalculate priorities for LRH. |
+| All | At each pass boundary build a fresh queue from the selected source with current preferences and ordering mode. Resolve current playlist membership. Generate a new random order for Shuffle or recalculate priorities for LRP. |
 | One | Repeat the current recording until the listener changes mode or navigates manually. Each qualifying replay counts separately. |
 
 After a song selection in Search, every subsequent **Repeat All** pass
@@ -234,7 +238,7 @@ the end does not qualify.
 | Navigate away from a recording and return, begin another Repeat One pass, or construct a new queue | Start a new occurrence. Each occurrence must independently qualify for credit. |
 
 At qualification, atomically increment that listener's play count for the
-recording and update its last-heard timestamp. Preserve enough occurrence
+recording and update the time of its last qualifying play. Preserve enough occurrence
 state to avoid duplicate credit across network retries, duplicate requests,
 reopening and queue restoration. Gameplay, administrative previews and
 media requests alone never contribute. Avoid permanent per-play histories.

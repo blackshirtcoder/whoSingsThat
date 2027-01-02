@@ -25,7 +25,7 @@ test("sequential API ranks, deduplication and explicit Search exemption on first
   }
 });
 
-test("LRH randomizes both never-heard and equal-time tiers", () => {
+test("LRP randomizes both never-played and equal-time tiers", () => {
   const unchanged = ordered(rows, "lrh", () => .999);
   const varied = ordered(rows, "lrh", () => .2);
   assert.equal(ids(unchanged), "352416");

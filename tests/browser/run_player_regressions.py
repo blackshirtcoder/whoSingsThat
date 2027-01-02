@@ -174,8 +174,17 @@ def exercise(browser, origin, screenshots):
     page.click("#previous")
     page.wait_for_function("audio.currentTime < .1")
     assert cursor(page)["event"]["uuid"] == before["event"]["uuid"]
-    page.check("#lrh")
-    assert cursor(page)["queue"]["mode"] == "lrh"
+    lrp = page.get_by_role("radio", name="LRP (Least Recently Played)", exact=True)
+    with page.expect_response(
+        lambda r: r.url.endswith("/api/player/preferences") and r.request.method == "PATCH"
+    ) as saved:
+        lrp.check()
+    assert saved.value.ok
+    queue = cursor(page)["queue"]
+    assert queue["mode"] == "lrh"
+    page.reload()
+    expect(lrp).to_be_checked()
+    assert cursor(page)["queue"] == queue
     page.check("#sequential")
     page.click("#next")
     title.to_have_text("Café Lights")
@@ -457,7 +466,9 @@ def presentation(browser, origin, screenshots):
     page.goto(origin)
     page.get_by_text("Alex").click()
     expect(page.locator("#app")).to_be_visible()
-    expect(page.get_by_role("radio", name="LRH (Least Recently Heard)")).to_be_visible()
+    label = page.get_by_title("Least Recently Played", exact=True)
+    expect(label.get_by_role("radio", name="LRP (Least Recently Played)", exact=True)).to_be_visible()
+    expect(label).to_have_text("LRP (Least Recently Played)")
     assert page.locator("[action='/auth/switch']").count() == 0
     assert page.evaluate("isSecureContext && !navigator.serviceWorker.controller")
     if browser.browser_type.name == "chromium":

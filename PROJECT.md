@@ -1,5 +1,16 @@
 # Who Sings That? — PROJECT.md
 
+**WST-111-01 · Planned for v1.1.1.** The [player specification](docs/music-player.md)
+and player controls now call the ordering mode Least Recently Played (LRP).
+Existing listener preferences and saved queues retain `lrh`. Ordering and
+playback qualification are unchanged. Wxclock remains on v1.1.0.
+
+**Deferred battery investigation.** Charlie noticed possible increased
+battery use and phone warmth during extended screen-on playback. Whether
+the app causes abnormal battery use is unknown. Charlie will observe
+screen-off playback during normal use before deciding whether to investigate.
+No instrumentation, optimization or playback lifecycle changes are authorized.
+
 **WST v1.1.0 complete · January 1, 2027.** Charlie and the architect
 formally accepted and closed [MP-08](docs/wst-mp08.md) and
 [WST-MAINT-01](docs/wst-maint01.md). Wxclock alone runs
